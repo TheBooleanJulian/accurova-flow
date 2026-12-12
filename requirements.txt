@@ -1,0 +1,6 @@
+# Runtime. Every dependency is justified in docs/TECHNICAL_DECISIONS.md (D13).
+fastapi==0.168.0
+uvicorn==0.54.0
+rawpy==0.28.0
+Pillow==13.0.0
+numpy==2.5.3
