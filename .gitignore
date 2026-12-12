@@ -1,0 +1,31 @@
+# Seeded by tbj-brand (only written when a repo has no .gitignore).
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
+
+# Local tool state (Claude Code allowlists can hold secrets; Wrangler caches)
+.claude/
+.wrangler/
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+*.sqlite3
+*.db
+dist/
+build/
+
+# Accurova Studio local data (catalogue, previews, logs). Never commit client photos.
+data/
+*.sqlite3
+*.sqlite3-*
+*.NEF
+*.nef
