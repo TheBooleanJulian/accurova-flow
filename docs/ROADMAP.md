@@ -1,0 +1,95 @@
+# Roadmap
+
+Each ticket is small enough for one PR into `dev`, ships with tests, and leaves the app runnable. ✅ = done in the Phase 0 scaffold (PR #1).
+
+## Phase 0: research and architecture ✅
+
+PRD, architecture, database, roadmap, technical decisions, repository findings, runnable scaffold.
+
+## Phase 1: functional workflow MVP
+
+**Acceptance:** a photographer imports 1,000+ photos, organises them, edits them, syncs adjustments, exports selected batches, and resumes interrupted jobs.
+
+### Recommended order
+
+```mermaid
+flowchart LR
+  A[P1-01..09 ✅<br/>shell, catalogue, import,<br/>previews, queue, cull] --> B[P1-20 benchmark<br/>on real D850 files]
+  B --> C[P1-10 card ingest<br/>VaultFlow port]
+  B --> D[P1-12 develop engine]
+  D --> E[P1-13 develop UI]
+  D --> F[P1-14 recipes + history]
+  F --> G[P1-15 presets]
+  F --> H[P1-16 batch sync]
+  D --> I[P1-17 export]
+  I --> J[P1-18 rename]
+  C --> K[P1-11 similar frames]
+  I --> L[P1-21 packaging]
+```
+
+Benchmark first, because D850 numbers decide the proxy size and worker count. Card ingest and develop can then run in parallel.
+
+### Tickets
+
+| # | Ticket | Acceptance | Size |
+|---|---|---|---|
+| P1-01 ✅ | Repository, CI, local server, UI shell (Unified UI, dark/light) | `python -m studio` opens the app; CI runs pytest | S |
+| P1-02 ✅ | Catalogue schema and migration runner | Migrations apply once, additively; UTC timestamps | S |
+| P1-03 ✅ | Projects and clients: create, list, archive | Dashboard and project cards show counts | S |
+| P1-03b | Edit and rename projects and clients; seed command | Edits persist; seed is idempotent | S |
+| P1-04 ✅ | Import a folder by reference: recursive, resumable, dedupe by fingerprint | Re-import adds nothing; interrupted scan resumes; originals untouched (tests) | M |
+| P1-05 ✅ | EXIF extraction (camera, lens, exposure, capture time with offset) | Values match the file; orientation handled | S |
+| P1-05b | Lens names from Nikon maker notes via ExifTool when EXIF `LensModel` is empty | D850 files show the lens | S |
+| P1-06 ✅ | Thumbnails and 2048 px previews from embedded JPEGs, LibRaw fallback | Atomic writes; failed decode flagged, not fatal | S |
+| P1-07 ✅ | Persistent job queue: priority, progress, pause, resume, retry, cancel, recovery | Tests for retry, permanent failure, lease recovery, cancel | M |
+| P1-08 ✅ | Cull grid and loupe: ratings, pick/reject, colour labels, multi-select, keyboard | Lightroom-style keys; flags never touch files | M |
+| P1-09 ✅ | Basic quality metrics: sharpness, clipping, brightness; "soft" marker; sort softest first | Sharp > soft in tests | S |
+| P1-10 | Card ingest (port VaultFlow): detect card, split shoots by time gap, atomic copy to vault, verify, copyright tag, then import | VaultFlow's tests pass against the port; "safe to format" only after verify | L |
+| P1-10b | Relink moved or missing originals (pick the new folder; match by fingerprint) | Missing assets recover without re-import | S |
+| P1-11 | Similar-frame grouping and best-frame suggestion (perceptual hash + capture-time gap + sharpness) | Bursts collapse into stacks; best frame marked; overrideable | M |
+| P1-11b | Culling profiles per genre: weights for sharpness, clipping and (later) faces | Changing genre re-ranks; weights editable | S |
+| P1-12 | Develop engine v1: LibRaw linear decode, proxy cache, WB, exposure, contrast, highlights/shadows/whites/blacks, vibrance/saturation, curves, histogram, clipping | Golden-image tests per operation; < 100 ms per slider on proxy | L |
+| P1-13 | Develop UI: right-hand panel, before/after, zoom/pan with 1:1 tiles, reset per control, copy/paste settings | Keyboard-first; undo/redo | M |
+| P1-14 | Recipes and history tables (migration 0002), undo/redo, virtual copies | History survives restart | M |
+| P1-12b | Develop engine v2: HSL, colour grading wheels, clarity, texture, dehaze, vignette, grain, sharpening, noise reduction, crop/rotate, lens correction (LibRaw/lensfun, licence check) | Golden-image tests | L |
+| P1-15 | Presets and LUTs: create, categories, favourites, previews, intensity, stacking, import/export, .cube support; starter presets | Preset ≠ LUT in the data model; LUT maths tested | M |
+| P1-16 | Batch sync: Full, Selective, Adaptive (keep per-photo exposure and WB) | Crops, masks and retouches never sync unless selected | M |
+| P1-17 | Export engine: full-res render in jobs, JPEG/TIFF/PNG, sRGB/Display P3/Adobe RGB, resize, quality, output sharpening, watermark, metadata and copyright (ExifTool), naming templates (`ACC_20261212_0001.jpg`), collision prevention, manifest | Export of a batch survives a restart; manifest lists every file with hash | L |
+| P1-18 | Batch rename (Exifinator port), including the event preset | Preview before apply; never renames originals, only exports | S |
+| P1-19 | Dashboard: per-batch progress, recent exports, active jobs | Matches catalogue counts | S |
+| P1-20 | Benchmark on real D850 NEFs; 1,000-photo acceptance run | Numbers recorded in `docs/benchmarks.md` | S |
+| P1-21 | Windows launcher: a `.bat` file now, a packaged installer later | Double-click starts Studio and opens the browser | S |
+| P1-22 | XMP sidecar read/write for rating, label, flag and keywords (Lightroom-compatible) | Lightroom reads Studio ratings and the reverse | M |
+
+## Phase 2: client delivery
+
+**Acceptance:** deliver one batch while another is unfinished.
+
+Contact sheets (PDF and web, numbered thumbnails, filenames, ratings, quality markers, QR codes); watermark renderer; `DeliveryTarget` interface; `apps/gallery` on Workers + Supabase + R2 with Preview and Proofing modes, passwords, expiry, favourites, comments and selection limits; staged publishing per batch; replacing previews with finals while keeping item identity; LuxSync delivery link for finals.
+
+## Phase 3: AI retouching
+
+**Acceptance:** select a person, apply a retouch, review it; the original is unchanged.
+
+Face detection and landmarks, closed-eye and expression signals for culling; person, face, skin, hair, teeth, clothing and background masks; skin smoothing with texture preservation; blemish and object removal (inpainting); eyes, teeth and hair adjustments; clothing dewrinkle that keeps texture and seams; review queue so every AI change is approved before export. Every model passes the licence check in [D11](TECHNICAL_DECISIONS.md#d11) first.
+
+## Phase 4: cloud
+
+Supabase schema `accurova_studio` with a least-privilege role; metadata sync (recipes, ratings, batches, selections, comments, statuses); conflict detection; version history; offline editing; device management; remote review.
+
+## Phase 5: automation
+
+Drive upload into `Accurova/Clients/<Client>/<Project>/04_FINAL/Batch_X/` with verification, retries and file ID mapping; LuxSync publish (build URL, optionally call `/api/admin/prepare`); notifications through the Telegram bot fleet; delivery verification.
+
+## Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Colour quality of a home-built RAW pipeline versus Lightroom/Adobe profiles | Edits look worse than Lightroom | Accept "clean and neutral" as v1; build presets that match Accurova's look; compare against Lightroom exports in golden tests |
+| Python develop pipeline too slow at 45.7 MP | Laggy sliders, slow exports | Edit on a 2048 px proxy; tiled full-res export in background jobs; OpenCV for the hot operations; native extension only if measured necessary |
+| Licences of AI model weights (face parsing especially) | Cannot ship Phase 3 features commercially | Licence check gates each model ticket; prefer Apache/MIT weights; budget time to find or train alternatives |
+| AI retouch quality (dewrinkle, skin) | Plastic-looking results | Mask-guided, intensity-limited operations; review before export; frequency separation rather than blur |
+| Scope: the brief equals several commercial products, and one person maintains it | Never reaches daily use | Phase 1 must replace Julian's current culling and export before anything else is built |
+| External drives disconnecting | Failed jobs, missing previews | Assets flagged `missing`; jobs fail with a clear message; one-click retry; relink (P1-10b) |
+| Google Drive per-file download caps (seen in LuxSync) | Delivery failures | Keep LuxSync's R2 mirror for finals; verify uploads; retry with backoff |
+| Packaging rawpy, onnxruntime and OpenCV on Windows | Hard installs | Python venv plus launcher first; PyInstaller later; pin versions |
