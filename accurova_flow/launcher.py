@@ -269,7 +269,9 @@ def run(settings: Settings, mode: str = "auto") -> None:
     port = sock.getsockname()[1]
     url = f"http://{host}:{port}/"
     app = create_app(settings)
-    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="warning"))
+    # log_config=None: uvicorn logs through Flow's handlers (data/flow.log) and never touches the
+    # console, which pythonw does not have.
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="warning", log_config=None))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, name="flow-server", daemon=True)
     thread.start()
     for _ in range(200):  # up to 20 s
