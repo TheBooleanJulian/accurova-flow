@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.2 (2026-12-14)
+
+- Fixed: Flow never started from `Run Accurova Flow.bat` or the shortcuts. These start it with `pythonw` (no console window), which leaves Python without a console, and the web server's log setup crashed on that before the window opened, without writing an error. Flow now runs without a console, and the web server logs into `data\flow.log`.
+- If Flow cannot start, it now says why in a message box and in `data\flow.log` (which also records the version and the Python it started with), instead of silently doing nothing.
+
 ## 0.8.1 (2026-12-14)
 
 - Fixed: the Flow window could still show another local project (stark-armoury). Early versions shared port 8765 with it, so the window's saved cache could hold that project's page for Flow's address and show it without asking Flow. The window now uses a new profile (the old ones are removed; this resets the theme choice once), opens a fresh address on every start, checks after loading that it shows Accurova Flow and reloads if not, and Flow's own files are always revalidated, so a `git pull` shows the new version.
