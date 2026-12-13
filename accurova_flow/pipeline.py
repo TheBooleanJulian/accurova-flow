@@ -51,7 +51,10 @@ def iter_files(root: Path, recursive: bool):
                 yield path
 
 
-def start_import(conn: sqlite3.Connection, project_id: str, source: str, recursive: bool = True) -> str:
+def start_import(conn: sqlite3.Connection, project_id: str, source: str, recursive: bool = True,
+                 paths: list[str] | None = None) -> str:
+    """Import a folder, or with `paths`, exactly those files (source is then the folder
+    they are in, for display). Card ingests use `paths` so only what they copied comes in."""
     path = Path(source).expanduser()
     if not path.is_dir():
         raise ValueError(f"Folder not found: {source}")
@@ -61,7 +64,10 @@ def start_import(conn: sqlite3.Connection, project_id: str, source: str, recursi
         "id": import_id, "project_id": project_id, "source_path": str(path.resolve()),
         "recursive": int(recursive), "status": "queued", "created_at": now, "updated_at": now,
     })
-    jobs.enqueue(conn, "import_scan", {"import_id": import_id}, project_id, priority=PRIORITY_SCAN, max_attempts=5)
+    payload: dict = {"import_id": import_id}
+    if paths is not None:
+        payload["paths"] = [str(p) for p in paths]
+    jobs.enqueue(conn, "import_scan", payload, project_id, priority=PRIORITY_SCAN, max_attempts=5)
     return import_id
 
 
@@ -84,7 +90,10 @@ def import_scan(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, runn
         raise jobs.PermanentError(f"Folder is not reachable: {root}")
 
     db.update(conn, "imports", imp["id"], {"status": "scanning", "error": None})
-    files = list(iter_files(root, bool(imp["recursive"])))
+    if "paths" in payload:
+        files = [Path(p) for p in payload["paths"] if imaging.file_format(Path(p))]
+    else:
+        files = list(iter_files(root, bool(imp["recursive"])))
     added = duplicates = skipped = 0
     for i, path in enumerate(files):
         running.progress(i / max(1, len(files)))
