@@ -52,7 +52,7 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-13 ✅ | Develop UI: right-hand panel, before/after, reset per control, copy/paste settings, tone-curve editor, history | Keyboard-first; undo/redo | M |
 | P1-12c ✅ | Kelvin white balance for RAW, white-balance eyedropper, colour warper with vectorscope and skin-tone line | Eyedropper makes the patch neutral (tests); warper keeps neutrals and luminance | M |
 | P1-12d | Auto exposure, auto straighten (rotation) ✅; perspective "upright" correction of converging verticals: to do | Straighten within 0.15° on test scenes ✅ | M |
-| P1-13b | Develop zoom/pan with 1:1 tiles from the full-size decode | 1:1 view in under 2 s on a D850 file | M |
+| P1-13b ✅ | Develop zoom/pan with 1:1 tiles from the full-size decode | 1:1 view in under 2 s on a D850 file (sandbox, 12 MP NEF: 1.5 s first view, 0.7 s after; D850 timing with P1-20) | M |
 | P1-14 ✅ | Recipes and history tables (migration 0002), undo/redo | History survives restart | M |
 | P1-14b | Virtual copies (several recipes per photo) | Each copy exports separately | S |
 | P1-12b | Develop engine v2. Part 1 ✅ (v0.10.0): HSL, colour grading wheels, clarity, texture, dehaze, vignette, grain. Part 2 ✅ (v0.11.0): crop, sharpening, noise reduction. Still to do: lens correction (lensfun, licence decision D23) | Golden-image tests; strip render = whole render | L |

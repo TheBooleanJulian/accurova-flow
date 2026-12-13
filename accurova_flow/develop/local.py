@@ -37,10 +37,11 @@ GRAIN_KEYS = ("grain_amount", "grain_size")
 
 @dataclass(frozen=True)
 class Region:
-    """Where the pixels being rendered sit: rows y0.. of a full_h x full_w frame."""
+    """Where the pixels being rendered sit: rows y0.. (and columns x0..) of a full_h x full_w frame."""
     y0: int
     full_h: int
     full_w: int
+    x0: int = 0
 
 
 def needs_maps(r: dict[str, Any]) -> bool:
@@ -116,24 +117,21 @@ def build_maps(e: np.ndarray, r: dict[str, Any]) -> dict[str, np.ndarray]:
 
 
 def _sample(m: np.ndarray, region: Region, h: int, w: int) -> np.ndarray:
-    """The part of a guide map covering rows region.y0..+h of the full frame, at w x h."""
+    """A guide map, bilinearly sampled at the centres of the h x w pixels starting at
+    (region.y0, region.x0) of the full frame. The same arithmetic for the whole image, an
+    export strip or a zoom tile, so they all agree."""
     mh, mw = m.shape
     if (mh, mw) == (region.full_h, region.full_w):
-        return m[region.y0:region.y0 + h]
-    sy = mh / region.full_h
-    top = region.y0 * sy
-    bottom = (region.y0 + h) * sy
-    r0 = max(0, int(np.floor(top)) - 1)
-    r1 = min(mh, int(np.ceil(bottom)) + 2)
-    piece = Image.fromarray(np.ascontiguousarray(m[r0:r1]), mode="F")
-    # Resize the piece so that its rows line up with the full frame's rows.
-    full_rows = int(round((r1 - r0) / sy))
-    big = np.asarray(piece.resize((w, max(1, full_rows)), Image.Resampling.BILINEAR), dtype=np.float32)
-    off = int(round((top - r0) / sy))
-    out = big[off:off + h]
-    if out.shape[0] < h:  # rounding at the bottom edge
-        out = np.concatenate([out, np.repeat(out[-1:], h - out.shape[0], axis=0)])
-    return out
+        return m[region.y0:region.y0 + h, region.x0:region.x0 + w]
+    ys = (np.arange(region.y0, region.y0 + h, dtype=np.float64) + 0.5) * (mh / region.full_h) - 0.5
+    xs = (np.arange(region.x0, region.x0 + w, dtype=np.float64) + 0.5) * (mw / region.full_w) - 0.5
+    ys, xs = np.clip(ys, 0, mh - 1), np.clip(xs, 0, mw - 1)
+    r0, c0 = np.floor(ys).astype(np.intp), np.floor(xs).astype(np.intp)
+    r1, c1 = np.minimum(r0 + 1, mh - 1), np.minimum(c0 + 1, mw - 1)
+    fy, fx = (ys - r0).astype(np.float32)[:, None], (xs - c0).astype(np.float32)[None, :]
+    top = m[r0][:, c0] * (1 - fx) + m[r0][:, c1] * fx
+    bottom = m[r1][:, c0] * (1 - fx) + m[r1][:, c1] * fx
+    return (top * (1 - fy) + bottom * fy).astype(np.float32)
 
 
 def _smoothstep(a: float, b: float, x: np.ndarray) -> np.ndarray:
@@ -150,10 +148,11 @@ def _hash_noise(ix: np.ndarray, iy: np.ndarray) -> np.ndarray:
     return (h.astype(np.float32) / np.float32(4294967295.0)) * 2 - 1
 
 
-def grain_field(region: Region, h: int, w: int, size: float) -> np.ndarray:
-    cell = (1.0 + size / 100 * 3.0) * max(region.full_h, region.full_w) / GRAIN_REF_EDGE
-    ys = (np.arange(region.y0, region.y0 + h, dtype=np.float64) + 0.5) / cell
-    xs = (np.arange(w, dtype=np.float64) + 0.5) / cell
+def grain_field(ys: np.ndarray, xs: np.ndarray, long_edge: float, size: float) -> np.ndarray:
+    """Grain at frame positions (pixel centres, in full-resolution frame pixels). The cell size is
+    relative to the frame's long edge, so grain looks the same at every output size."""
+    cell = (1.0 + size / 100 * 3.0) * long_edge / GRAIN_REF_EDGE
+    ys, xs = np.asarray(ys, dtype=np.float64) / cell, np.asarray(xs, dtype=np.float64) / cell
     y0, x0 = np.floor(ys).astype(np.int64), np.floor(xs).astype(np.int64)
     fy, fx = (ys - y0).astype(np.float32)[:, None], (xs - x0).astype(np.float32)[None, :]
     Y0, X0 = y0[:, None] + 100000, x0[None, :] + 100000
@@ -251,28 +250,42 @@ def apply(e: np.ndarray, r: dict[str, Any], maps: dict[str, np.ndarray] | None =
     return out.astype(np.float32)
 
 
-def finish(img: np.ndarray, r: dict[str, Any], chunk: int = 512) -> np.ndarray:
+@dataclass(frozen=True)
+class Frame:
+    """Where an image sits in the finished (straightened, cropped) frame: its top-left at
+    (x0, y0) frame pixels, a frame of fw x fh pixels, and `scale` output pixels per frame pixel."""
+    x0: float
+    y0: float
+    fw: float
+    fh: float
+    scale: float = 1.0
+
+
+def finish(img: np.ndarray, r: dict[str, Any], frame: Frame | None = None, chunk: int = 512) -> np.ndarray:
     """Vignette and grain on the finished (straightened, cropped) 8-bit frame, in row chunks so
-    a 45 MP export never needs a float copy of the whole image."""
+    a 45 MP export never needs a float copy of the whole image. For a zoom tile, frame says
+    where the tile is."""
     if not finish_active(r):
         return img
     h, w = img.shape[:2]
+    frame = frame or Frame(0, 0, w, h, 1.0)
     out = np.empty_like(img)
+    xs = frame.x0 + (np.arange(w, dtype=np.float64) + 0.5) / frame.scale
     for y in range(0, h, chunk):
         e = img[y:y + chunk].astype(np.float32) / 255
         n = e.shape[0]
-        region = Region(y, h, w)
+        ys = frame.y0 + (np.arange(y, y + n, dtype=np.float64) + 0.5) / frame.scale
         if r.get("vignette_amount"):
-            ys = (np.arange(y, y + n, dtype=np.float32) + 0.5) / h * 2 - 1
-            xs = (np.arange(w, dtype=np.float32) + 0.5) / w * 2 - 1
-            rad = np.sqrt(xs[None, :] ** 2 + ys[:, None] ** 2) / np.sqrt(2)   # 0 centre .. 1 corners
+            ny = (ys / frame.fh * 2 - 1).astype(np.float32)
+            nx = (xs / frame.fw * 2 - 1).astype(np.float32)
+            rad = np.sqrt(nx[None, :] ** 2 + ny[:, None] ** 2) / np.sqrt(2)   # 0 centre .. 1 corners
             start = 0.15 + r.get("vignette_midpoint", 50) / 100 * 0.7
             width = 0.05 + r.get("vignette_feather", 50) / 100 * 0.9
             v = _smoothstep(start, start + width, rad)[..., None]
             a = r["vignette_amount"] / 100
             e = e * (1 + a * v) if a < 0 else e + a * v * (1 - e)
         if r.get("grain_amount"):
-            noise = grain_field(region, n, w, r.get("grain_size", 25))
+            noise = grain_field(ys, xs, max(frame.fw, frame.fh), r.get("grain_size", 25))
             lum = luma(e)
             amp = (r["grain_amount"] / 100) * 0.12 * (0.35 + 0.65 * 4 * lum * (1 - lum))
             e = e + (amp * noise)[..., None]
