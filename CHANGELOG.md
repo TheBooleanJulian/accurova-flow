@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0 (2026-12-14)
+
+Develop tools, part 2 (P1-12b):
+
+- **Crop** (R, or Crop… under Geometry): drag the box or its handles on the straightened photo, with rule-of-thirds lines. Aspect presets: Free, Original, 1:1, 4:5, 5:4, 2:3, 3:2, 16:9, 9:16; X swaps portrait and landscape. Enter applies, Esc cancels. A crop is never copied by Sync or presets unless Geometry is chosen.
+- **Detail:** Sharpening (amount, radius in full-resolution pixels, masking so smooth areas such as skin and sky are spared), Noise (luminance, edge-preserving) and Colour noise. They work at full resolution; the preview shows them scaled down until 1:1 zoom arrives.
+- Vignette and grain now apply after the crop, to the finished frame (post-crop vignette, as in Lightroom).
+- The white-balance eyedropper now picks the right spot on straightened and cropped photos.
+- Exports render overlapping strips for sharpening and noise reduction, so there are no seams.
+
 ## 0.10.0 (2026-12-14)
 
 Develop tools, part 1 (P1-12b):
