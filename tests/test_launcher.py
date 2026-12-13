@@ -167,3 +167,34 @@ def test_ui_files_are_revalidated(client):
     assert client.get("/static/app.js").headers["cache-control"] == "no-cache"
     assert client.get("/").headers["cache-control"] == "no-cache"
     assert client.get("/?launch=1").status_code == 200
+
+
+def test_starts_without_a_console(tmp_path):
+    """Reproduces pythonw.exe (the .bat and the shortcuts): no stdout or stderr at all.
+    Before 0.8.2 Flow died here before opening a window, without writing an error."""
+    import os
+    import subprocess
+    import sys
+    import time
+
+    code = ("import sys, runpy; sys.stdout = None; sys.stderr = None; "
+            "sys.argv = ['accurova_flow', '--mode', 'none']; runpy.run_module('accurova_flow', run_name='__main__')")
+    env = {**os.environ, "FLOW_DATA_DIR": str(tmp_path), "FLOW_PORT": "auto"}
+    proc = subprocess.Popen([sys.executable, "-c", code], env=env, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+    log = tmp_path / "flow.log"
+    try:
+        url = None
+        for _ in range(150):
+            lock = tmp_path / "flow.instance.json"
+            if lock.is_file():
+                url = json.loads(lock.read_text())["url"]
+                if launcher.is_flow(url):
+                    break
+            assert proc.poll() is None, log.read_text() if log.exists() else "no log"
+            time.sleep(0.2)
+        assert url and launcher.is_flow(url), log.read_text()
+        assert "starting Accurova Flow" in log.read_text()
+    finally:
+        proc.terminate()
+        proc.wait(10)
