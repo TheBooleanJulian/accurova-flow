@@ -143,3 +143,13 @@ body { overflow: hidden; }
 .dev-stage.is-picking img { cursor: crosshair; }
 .dev-scopes h3 { white-space: nowrap; }
 .dev-mini { height: 16px; padding: 0 6px; font-size: 9.5px; }
+
+/* Deliver */
+.deliver { display: grid; grid-template-columns: minmax(520px, 1.3fr) 1fr; gap: var(--space-4); align-items: start; }
+.deliver-form { max-width: none; }
+.deliver-form .row { align-items: flex-end; }
+.deliver-tokens, .deliver-meta { font-size: 11.5px; }
+.deliver-preview { min-height: 36px; padding: var(--space-2) var(--space-3); background: var(--surface-raised); border-radius: var(--radius-sm); font-size: 12px; overflow-wrap: anywhere; }
+.deliver-job { display: grid; gap: 6px; padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+.deliver-job:last-child { border-bottom: 0; }
+.deliver-form .row > .btn { flex: 0 0 auto; }

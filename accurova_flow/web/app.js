@@ -54,12 +54,14 @@ async function route() {
   document.querySelectorAll(".nav[data-view]").forEach((a) => a.classList.toggle("is-active", a.dataset.view === (view || "dashboard")));
   $("#nav-cull").href = lastProject ? `#/cull/${lastProject}` : "#/projects";
   $("#nav-develop").href = lastProject ? `#/develop/${lastProject}` : "#/projects";
+  $("#nav-deliver").href = lastProject ? `#/deliver/${lastProject}` : "#/deliver";
   main.classList.remove("main--flush");
   $("#context").textContent = "";
   try {
     if (view === "projects") await viewProjects(arg === "new");
     else if (view === "cull") await viewCull(arg || lastProject);
     else if (view === "develop") await viewDevelop(arg || lastProject, location.hash.split("/")[3]);
+    else if (view === "deliver") await viewDeliver(arg || lastProject, location.hash.split("/")[3]);
     else if (view === "settings") await viewSettings();
     else if (view === "jobs") await viewJobs();
     else await viewDashboard();
@@ -194,6 +196,7 @@ async function viewCull(projectId) {
       <button class="btn btn--sm" id="sort-sharp" title="Show the softest frames first">Softest first</button>
       <button class="btn btn--sm" id="new-batch">New batch</button>
       <button class="btn btn--sm" id="to-batch" title="Add selection to a batch (B)">Add to batch</button>
+      <button class="btn btn--sm" id="to-export" title="Export the batch shown, or all photos">Export…</button>
       <span class="sep"></span>
       <label class="muted mono" style="font-size:11.5px">Size <input type="range" id="size" min="110" max="360" value="180"></label>
       <span class="queuebar__spacer"></span>
@@ -433,6 +436,7 @@ async function viewCull(projectId) {
   $("#f-batch").onchange = (e) => { state.filter.batch_id = e.target.value; state.selected.clear(); load(); };
   $("#sort-sharp").onclick = (e) => { sortSoft = !sortSoft; e.target.textContent = sortSoft ? "Capture order" : "Softest first"; load(); };
   $("#to-batch").onclick = addToBatch;
+  $("#to-export").onclick = () => (location.hash = `#/deliver/${projectId}${state.filter.batch_id ? "/" + state.filter.batch_id : ""}`);
   $("#new-batch").onclick = async () => {
     const name = prompt("Batch name, for example Highlights or Speeches");
     if (!name) return;
@@ -952,6 +956,129 @@ async function viewDevelop(projectId, assetId) {
   teardown = () => { st.alive = false; document.removeEventListener("keydown", onKey); window.removeEventListener("resize", onResize); };
 
   await open(idx);
+}
+
+// ------------------------------------------------------------------ deliver (export)
+
+async function viewDeliver(projectId, batchId) {
+  const projects = await api("/api/projects");
+  if (!projects.length) { main.innerHTML = `<div class="panel empty">Create a project and import photos first.</div>`; return; }
+  projectId = projectId && projects.some((p) => p.id === projectId) ? projectId : projects[0].id;
+  lastProject = projectId;
+  const [project, prof] = await Promise.all([api(`/api/projects/${projectId}`), api("/api/export-profiles")]);
+  $("#context").textContent = `${project.name} · Deliver`;
+  const fields = { ...prof.profiles[0].settings };
+  let destTouched = false;
+
+  main.innerHTML = `
+    <div class="page-head"><div><h1>Deliver</h1><p>Export full-resolution files, one batch at a time. Originals are never changed; existing files are never overwritten.</p></div></div>
+    <div class="deliver">
+      <div class="panel form deliver-form">
+        <div class="row">
+          <label class="field"><span class="field__label label">Project</span>
+            <select class="input select" id="ex-project">${projects.map((p) => `<option value="${p.id}" ${p.id === projectId ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
+          <label class="field"><span class="field__label label">Photos</span>
+            <select class="input select" id="ex-source">
+              ${project.batches.map((b) => `<option value="batch:${b.id}" ${b.id === batchId ? "selected" : ""}>Batch: ${esc(b.name)} (${b.asset_count})</option>`).join("")}
+              <option value="picks" ${!batchId ? "selected" : ""}>Picks only</option>
+              <option value="all">All photos (rejects are never exported)</option>
+            </select></label>
+        </div>
+        <label class="field"><span class="field__label label">Preset</span>
+          <select class="input select" id="ex-preset">${prof.profiles.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join("")}</select></label>
+        <div class="row">
+          <label class="field"><span class="field__label label">Format</span><select class="input select" data-f="format"><option value="jpeg">JPEG</option><option value="tiff">TIFF (8-bit)</option><option value="png">PNG</option></select></label>
+          <label class="field"><span class="field__label label">Quality</span><input class="input input--mono" data-f="quality" type="number" min="1" max="100"></label>
+          <label class="field"><span class="field__label label">Long edge (px)</span><input class="input input--mono" data-f="long_edge" type="number" min="64" placeholder="full size"></label>
+          <label class="field"><span class="field__label label">Sharpen</span><select class="input select" data-f="sharpen"><option>none</option><option>low</option><option>standard</option><option>high</option></select></label>
+        </div>
+        <div class="row">
+          <label class="field" style="flex:2"><span class="field__label label">Filename</span><input class="input input--mono" data-f="template" title="Tokens: ${prof.tokens.map((t) => "{" + t + "}").join(" ")}"></label>
+          <label class="field"><span class="field__label label">Prefix</span><input class="input input--mono" data-f="prefix"></label>
+          <label class="field"><span class="field__label label">Start at</span><input class="input input--mono" data-f="seq_start" type="number" min="0"></label>
+        </div>
+        <div class="muted mono deliver-tokens">Tokens: ${prof.tokens.map((t) => "{" + t + "}").join(" ")}. {date} is the project's event date.</div>
+        <div class="row">
+          <label class="field"><span class="field__label label">Artist</span><input class="input" data-f="artist"></label>
+          <label class="field"><span class="field__label label">Copyright</span><input class="input" data-f="copyright"></label>
+        </div>
+        <label class="field"><span class="field__label label">Export to folder (created if needed)</span>
+          <div class="row"><input class="input input--mono" id="ex-dest" style="flex:1"><button class="btn btn--sm" id="ex-browse" type="button">Browse…</button></div></label>
+        <div class="deliver-preview mono" id="ex-preview"></div>
+        <div class="row"><button class="btn btn--primary" id="ex-start" type="button">Export</button></div>
+      </div>
+      <div class="panel deliver-jobs"><div class="panel__title">Exports</div><div id="ex-jobs"></div></div>
+    </div>`;
+
+  const formEls = main.querySelectorAll("[data-f]");
+  const fillForm = () => formEls.forEach((el) => { const v = fields[el.dataset.f]; el.value = v == null ? "" : v; });
+  const readForm = () => {
+    formEls.forEach((el) => {
+      const k = el.dataset.f;
+      fields[k] = el.type === "number" ? (el.value === "" ? null : Number(el.value)) : el.value;
+    });
+    return { ...fields };
+  };
+  const selection = () => {
+    const v = $("#ex-source").value;
+    return v.startsWith("batch:") ? { batch_id: v.slice(6) } : { only_picks: v === "picks" };
+  };
+  fillForm();
+
+  let previewTimer = null;
+  async function preview() {
+    try {
+      const body = { project_id: projectId, ...selection(), profile: readForm(), dest_dir: destTouched ? $("#ex-dest").value : null };
+      const p = await api("/api/exports/preview", { method: "POST", body });
+      if (!destTouched) $("#ex-dest").value = p.dest_dir;
+      $("#ex-preview").innerHTML = p.count
+        ? `${fmt.n(p.count)} photo${p.count === 1 ? "" : "s"} → ${p.filenames.map(esc).join(", ")}${p.count > p.filenames.length ? ", …" : ""}`
+        : `<span style="color:var(--danger)">No photos match. Pick or add photos to a batch first.</span>`;
+      $("#ex-start").disabled = !p.count;
+    } catch (err) { $("#ex-preview").innerHTML = `<span style="color:var(--danger)">${esc(err.message)}</span>`; $("#ex-start").disabled = true; }
+  }
+  const schedule = () => { clearTimeout(previewTimer); previewTimer = setTimeout(preview, 250); };
+  main.querySelector(".deliver-form").addEventListener("input", schedule);
+  $("#ex-dest").addEventListener("input", () => { destTouched = true; });
+  $("#ex-source").onchange = () => { destTouched = false; schedule(); };
+  $("#ex-preset").onchange = (e) => { Object.assign(fields, prof.profiles[+e.target.value].settings); fillForm(); schedule(); };
+  $("#ex-project").onchange = (e) => (location.hash = `#/deliver/${e.target.value}`);
+  $("#ex-browse").onclick = async () => {
+    const start = $("#ex-dest").value;
+    const folder = await pickFolder(start.split(/[\\/]Export[\\/]/)[0] || start);
+    if (folder) { $("#ex-dest").value = folder; destTouched = true; schedule(); }
+  };
+  $("#ex-start").onclick = async () => {
+    $("#ex-start").disabled = true;
+    try {
+      await api("/api/exports", { method: "POST", body: { project_id: projectId, ...selection(), profile: readForm(), dest_dir: $("#ex-dest").value } });
+      toast("Export started. It carries on in the background, and resumes if Flow is closed.");
+      loadJobs(); preview();
+    } catch (err) { toast(err.message, true); $("#ex-start").disabled = false; }
+  };
+
+  async function loadJobs() {
+    const list = await api(`/api/exports?project_id=${projectId}`).catch(() => []);
+    if (!$("#ex-jobs")) return;
+    $("#ex-jobs").innerHTML = list.length ? list.map((j) => {
+      const done = j.counts.done || 0, failed = j.counts.failed || 0, pct = Math.round(((done + failed) / Math.max(1, j.total)) * 100);
+      const live = j.status === "queued" || j.status === "running";
+      return `<div class="deliver-job">
+        <div class="row" style="justify-content:space-between"><strong>${esc(j.name)}</strong><span class="mono muted">${esc(j.status.replaceAll("_", " "))}</span></div>
+        <div class="progress__track"><div class="progress__fill" style="width:${pct}%"></div></div>
+        <div class="mono muted deliver-meta">${done}/${j.total} written${failed ? ` · <span style="color:var(--danger)">${failed} failed</span>` : ""} · ${esc(j.profile.format.toUpperCase())}${j.profile.long_edge ? ` ${j.profile.long_edge}px` : " full size"}</div>
+        <div class="mono deliver-meta" title="Export folder">${esc(j.dest_dir)}</div>
+        ${j.manifest_path ? `<div class="mono muted deliver-meta">Manifest: ${esc(j.manifest_path.split(/[\\/]/).pop())}</div>` : ""}
+        ${j.errors.length ? `<div class="mono deliver-meta" style="color:var(--danger)">${esc(j.errors[0].filename)}: ${esc(j.errors[0].error)}</div>` : ""}
+        <div class="row">${live ? `<button class="btn btn--sm" data-cancel="${j.id}">Cancel</button>` : ""}${failed || j.counts.cancelled ? `<button class="btn btn--sm" data-retry="${j.id}">Retry the rest</button>` : ""}</div>
+      </div>`;
+    }).join("") : `<p class="muted">No exports for this project yet.</p>`;
+    $("#ex-jobs").querySelectorAll("[data-cancel]").forEach((b) => (b.onclick = async () => { await api(`/api/exports/${b.dataset.cancel}/cancel`, { method: "POST" }); loadJobs(); }));
+    $("#ex-jobs").querySelectorAll("[data-retry]").forEach((b) => (b.onclick = async () => { await api(`/api/exports/${b.dataset.retry}/retry`, { method: "POST" }); loadJobs(); }));
+  }
+  await Promise.all([preview(), loadJobs()]);
+  const poll = setInterval(loadJobs, 2000);
+  teardown = () => clearInterval(poll);
 }
 
 // ------------------------------------------------------------------ jobs and settings
