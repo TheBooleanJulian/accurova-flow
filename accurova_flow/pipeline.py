@@ -10,6 +10,8 @@ import os
 import sqlite3
 from pathlib import Path
 
+from PIL import Image
+
 from . import db, imaging, jobs
 from .config import Settings
 
@@ -145,14 +147,26 @@ def asset_previews(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, r
         db.update(conn, "assets", asset["id"], {"missing": 1})
         raise jobs.PermanentError(f"Original not found at {path}. Reconnect the drive and retry.")
     paths = cache_paths(ctx.settings, asset["id"])
+    from .develop import edits, proxy_cache, render  # local import keeps import-time cost low
+
+    settings = edits.recipe_for_render(conn, asset["id"])
     try:
-        img = imaging.open_display_image(
-            path, min_long_edge=ctx.settings.preview_size // 2, target_long_edge=ctx.settings.preview_size)
+        if settings is not None:
+            # Edited: thumbnails show the develop render, like Lightroom's grid.
+            src = proxy_cache(ctx.settings.cache_dir).get(asset["id"], path)
+            img = Image.fromarray(render.render(src, settings))
+        else:
+            img = imaging.open_display_image(
+                path, min_long_edge=ctx.settings.preview_size // 2, target_long_edge=ctx.settings.preview_size)
     except imaging.DecodeError as exc:
         db.update(conn, "assets", asset["id"], {"preview_state": "failed"})
         raise jobs.PermanentError(str(exc)) from exc
     imaging.save_jpeg(img, paths["preview"], ctx.settings.preview_size, quality=88)
     imaging.save_jpeg(img, paths["thumb"], ctx.settings.thumb_size, quality=80)
+    db.update(conn, "assets", asset["id"], {"preview_state": "ready", "missing": 0})
+    if payload.get("edited") or settings is not None:
+        # Quality scores describe the capture, so they come from the unedited image only.
+        return {"size": list(img.size), "edited": settings is not None}
     scores = imaging.analyse(img)
     conn.execute(
         "INSERT INTO culling_results (id, asset_id, analyser, sharpness, clipped_highlights, clipped_shadows,"
@@ -163,7 +177,6 @@ def asset_previews(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, r
         (db.new_id(), asset["id"], scores["sharpness"], scores["clipped_highlights"],
          scores["clipped_shadows"], scores["mean_luma"], db.dumps({"source_size": img.size}), db.now_iso()),
     )
-    db.update(conn, "assets", asset["id"], {"preview_state": "ready", "missing": 0})
     return {"size": list(img.size), **scores}
 
 
