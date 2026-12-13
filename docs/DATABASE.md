@@ -61,7 +61,7 @@ erDiagram
 | **edit_operations** | Edit history; undo/redo | recipe_id, seq, label, before_json, after_json, undone | 0002 |
 | presets | Named recipes | name, category, favourite, recipe_json, lut_id, intensity default | 0003 (P1-15) |
 | luts | 3D LUT files (.cube) by reference | name, path, size, sha256 | 0003 |
-| **export_profiles** | Saved export presets (3 seeded: client JPEG, web 2048 px, print TIFF) | name, settings_json | 0003 |
+| **export_profiles** | Saved export presets (3 seeded: client JPEG, web 2048 px, print TIFF; Accurova naming since 0004) | name, settings_json | 0003, 0004 |
 | **export_jobs** | One export of a batch or selection; profile copied in | batch_id, dest_dir, profile_json, status, total, manifest_path | 0003 |
 | **export_items** | One file per photo: planned filename, status, size, SHA-256 | export_job_id, asset_id, seq, filename, status, sha256 | 0003 |
 | storage_references | Where a rendition lives outside this machine | asset_version_id, provider (`local`, `r2`, `gdrive`), key, file_id, sha256, verified_at | 0004 |

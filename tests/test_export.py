@@ -27,11 +27,26 @@ def _project(conn, ctx, tmp_path, n=3, name="Gala", event_date="2026-12-12"):
 # --------------------------------------------------------------------------- names and profiles
 
 
-def test_default_template_matches_the_brief():
+def test_default_names_follow_the_camera_file_like_accurova_does():
     prof = export.normalize_profile(None)
+    names = export.plan_filenames(prof, {"event_date": "2026-12-12", "name": "Gala"}, None,
+                                  [{"original_filename": n} for n in ("850_8885.NEF", "850_8886.NEF", "850_9001.NEF")],
+                                  None)
+    assert names == ["Accurova_850_8885.jpg", "Accurova_850_8886.jpg", "Accurova_850_9001.jpg"]
+
+
+def test_sequential_template_still_available():
+    prof = export.normalize_profile({"template": "{prefix}_{date}_{seq}", "prefix": "ACC"})
     names = export.plan_filenames(prof, {"event_date": "2026-12-12", "name": "Gala"}, None,
                                   [{"original_filename": f"DSC_{i}.NEF"} for i in range(3)], None)
     assert names == ["ACC_20261212_0001.jpg", "ACC_20261212_0002.jpg", "ACC_20261212_0003.jpg"]
+
+
+def test_seeded_presets_use_accurova_naming(conn):
+    rows = conn.execute("SELECT settings_json FROM export_profiles").fetchall()
+    assert len(rows) == 3
+    assert all(json.loads(r[0])["template"] == "{prefix}_{original}" and json.loads(r[0])["prefix"] == "Accurova"
+               for r in rows)
 
 
 def test_templates_tokens_and_sanitising():
@@ -52,11 +67,11 @@ def test_profile_validation(bad):
 
 
 def test_names_never_clash_with_existing_files(tmp_path):
-    (tmp_path / "ACC_20261212_0001.jpg").write_bytes(b"someone else's file")
+    (tmp_path / "Accurova_850_8885.jpg").write_bytes(b"someone else's file")
     prof = export.normalize_profile(None)
     names = export.plan_filenames(prof, {"event_date": "2026-12-12"}, None,
-                                  [{"original_filename": "a.NEF"}, {"original_filename": "b.NEF"}], tmp_path)
-    assert names == ["ACC_20261212_0001-2.jpg", "ACC_20261212_0002.jpg"]
+                                  [{"original_filename": "850_8885.NEF"}, {"original_filename": "850_8886.NEF"}], tmp_path)
+    assert names == ["Accurova_850_8885-2.jpg", "Accurova_850_8886.jpg"]
 
 
 def test_duplicate_names_from_original_token_are_made_unique():
@@ -90,18 +105,18 @@ def test_export_batch_writes_files_manifest_and_statuses(conn, ctx, tmp_path):
     assert job["status"] == "done" and job["counts"] == {"done": 2}
 
     files = sorted(f.name for f in dest.iterdir())
-    assert files[:2] == ["ACC_20261212_0001.jpg", "ACC_20261212_0002.jpg"]
+    assert files[:2] == ["Accurova_DSC_0000.jpg", "Accurova_DSC_0001.jpg"]
     assert not any(f.endswith(".part") for f in files)
     manifest = json.loads(Path(job["manifest_path"]).read_text())
     assert [f["file"] for f in manifest["files"]] == files[:2] and all(len(f["sha256"]) == 64 for f in manifest["files"])
 
-    with Image.open(dest / "ACC_20261212_0001.jpg") as im:
+    with Image.open(dest / "Accurova_DSC_0000.jpg") as im:
         exif = im.getexif()
         assert exif[0x013B] == "Julian" and exif[0x8298] == "Accurova" and exif[0x0110] == "NIKON D850"
         assert im.info.get("icc_profile")
         # rotated 3 degrees and cropped, so smaller than the 600x400 original
         assert im.size[0] < 600 and abs(im.size[0] / im.size[1] - 1.5) < 0.02
-    with Image.open(dest / "ACC_20261212_0002.jpg") as im:
+    with Image.open(dest / "Accurova_DSC_0001.jpg") as im:
         assert im.size == (600, 400)
 
     statuses = {a["id"]: a["status"] for a in catalogue.list_assets(conn, p["id"])}
@@ -144,10 +159,10 @@ def test_export_never_overwrites_a_file_that_appears_later(conn, ctx, tmp_path):
     dest = tmp_path / "out"
     job = export.create(conn, p["id"], None, str(dest))
     dest.mkdir()
-    (dest / "ACC_20261212_0001.jpg").write_bytes(b"precious")
+    (dest / "Accurova_DSC_0000.jpg").write_bytes(b"precious")
     jobs.run_pending(ctx)
-    assert (dest / "ACC_20261212_0001.jpg").read_bytes() == b"precious"
-    assert (dest / "ACC_20261212_0001-2.jpg").is_file()
+    assert (dest / "Accurova_DSC_0000.jpg").read_bytes() == b"precious"
+    assert (dest / "Accurova_DSC_0000-2.jpg").is_file()
     assert export.get(conn, job["id"])["status"] == "done"
 
 
@@ -161,7 +176,7 @@ def test_interrupted_export_resumes_without_duplicates(conn, ctx, tmp_path):
                  "ORDER BY created_at LIMIT 1)", (time.time() - 1,))
     jobs.run_pending(ctx)
     files = sorted(f.name for f in dest.glob("*.jpg"))
-    assert files == ["ACC_20261212_0001.jpg", "ACC_20261212_0002.jpg", "ACC_20261212_0003.jpg"]
+    assert files == ["Accurova_DSC_0000.jpg", "Accurova_DSC_0001.jpg", "Accurova_DSC_0002.jpg"]
     assert export.get(conn, job["id"])["status"] == "done"
 
 
@@ -198,7 +213,7 @@ def test_export_raw_full_size(sample_raw, conn, ctx, tmp_path):
         pytest.skip("set FLOW_SAMPLE_RAW to a NEF file to run")
     card = tmp_path / "card"
     card.mkdir()
-    shutil.copy(sample_raw, card / "DSC_0001.NEF")
+    shutil.copy(sample_raw, card / "850_8885.NEF")
     p = catalogue.create_project(conn, "Raw", event_date="2026-12-12")
     pipeline.start_import(conn, p["id"], str(card))
     jobs.run_pending(ctx)
@@ -207,7 +222,7 @@ def test_export_raw_full_size(sample_raw, conn, ctx, tmp_path):
     dest = tmp_path / "out"
     export.create(conn, p["id"], {"quality": 85}, str(dest))
     jobs.run_pending(ctx)
-    with Image.open(dest / "ACC_20261212_0001.jpg") as im:
+    with Image.open(dest / "Accurova_850_8885.jpg") as im:
         assert max(im.size) == max(full["width"], full["height"])
         assert 10 < np.asarray(im).mean() < 245
 
@@ -220,7 +235,7 @@ def test_export_api(client, conn, ctx, tmp_path):
     profiles = client.get("/api/export-profiles").json()
     assert len(profiles["profiles"]) == 3 and "seq" in profiles["tokens"]
     prev = client.post("/api/exports/preview", json={"project_id": p["id"]}).json()
-    assert prev["count"] == 2 and prev["filenames"][0] == "ACC_20261212_0001.jpg"
+    assert prev["count"] == 2 and prev["filenames"][0] == "Accurova_DSC_0000.jpg"
     assert prev["dest_dir"].endswith(str(Path("2026_12_12 Gala") / "Export" / "All"))
     bad = client.post("/api/exports", json={"project_id": p["id"], "profile": {"format": "bmp"}})
     assert bad.status_code == 400
