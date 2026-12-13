@@ -41,7 +41,7 @@ from .develop import edits, proxy_cache
 from .develop import recipe as R
 from .develop.local import HALO, Region, detail_active
 from .develop.render import finish_frame, guide_maps, render
-from .develop.source import Source, srgb_to_linear
+from .develop.source import Source, full_linear
 
 STRIP_ROWS = 384
 _render_slots = threading.BoundedSemaphore(max(1, int(os.environ.get("FLOW_EXPORT_PARALLEL", "1"))))
@@ -275,22 +275,11 @@ def render_full(path: Path, settings: dict | None, proxy: Source) -> np.ndarray:
     r = R.normalize(settings)
     maps = guide_maps(proxy, r)   # clarity/texture/dehaze compare against the proxy's guide maps
     halo = HALO if detail_active(r) else 0
-    fmt = imaging.file_format(path)
-    if fmt == "raw":
-        import rawpy
+    full = full_linear(path)
 
-        with rawpy.imread(str(path)) as raw:
-            full = raw.postprocess(half_size=False, use_camera_wb=True, no_auto_bright=True, gamma=(1, 1),
-                                   output_bps=16, output_color=rawpy.ColorSpace.sRGB,
-                                   highlight_mode=rawpy.HighlightMode.Blend)
+    def strip(a: int, b: int) -> np.ndarray:
+        return full[a:b].astype(np.float32) / 65535.0
 
-        def strip(a: int, b: int) -> np.ndarray:
-            return full[a:b].astype(np.float32) / 65535.0
-    else:
-        full = np.asarray(imaging.open_display_image(path), dtype=np.uint8)
-
-        def strip(a: int, b: int) -> np.ndarray:
-            return srgb_to_linear(full[a:b] / 255.0)
     h, w = full.shape[:2]
     out = np.empty((h, w, 3), dtype=np.uint8)
     for y in range(0, h, STRIP_ROWS):

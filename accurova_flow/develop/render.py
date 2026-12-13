@@ -117,7 +117,12 @@ def render(src: Source, recipe: dict[str, Any] | None, maps: dict[str, np.ndarra
     then run once on the assembled image (finish_frame). Develop renders whole images.
     """
     r = normalize(recipe)
-    scale = src.rgb.shape[1] / max(1, src.full_size[0]) if src.full_size else 1.0
+    # Detail radii are in full-resolution pixels. A strip or tile placed in the full frame (region)
+    # is full resolution; a whole image may be a downscaled proxy.
+    if region is not None or not src.full_size:
+        scale = 1.0
+    else:
+        scale = src.rgb.shape[1] / max(1, src.full_size[0])
     e = local.apply(render_point(src, r), r, maps, region, min(1.0, scale))
     out = (e * 255 + 0.5).astype(np.uint8)
     return finish_frame(out, r) if finish else out

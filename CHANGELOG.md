@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0 (2026-12-14)
+
+- **1:1 zoom in Develop** (P1-13b): click the photo to see that spot at 100 %, drag to move around, click again or press Z / Esc to fit. The zoom menu in the toolbar also has 50 % and 200 %. Zoomed views are rendered from the full-size file, through exactly the same steps as an export, so sharpening, noise reduction and grain can be judged properly.
+- The first zoom on a photo decodes it at full size (shown in the status line); after that, moving around only renders what is on screen. One photo is kept decoded (about 270 MB for a D850 file); `FLOW_FULL_CACHE=2` keeps two.
+- The eyedropper works while zoomed, and Before/After too.
+- Fixed: sharpening and noise reduction in export strips and zoom tiles always use full-resolution radii.
+
 ## 0.11.0 (2026-12-14)
 
 Develop tools, part 2 (P1-12b):
