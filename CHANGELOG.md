@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0 (2026-12-14)
+
+- **Ingest** (new, first in the sidebar): copy a memory card into the dated vault, check every file, then bring the photos into Flow. This is VaultFlow Ingest's engine brought into Flow with its tests: same vault layout (`YYYY_MM\YYYY_MM_DD Name\RAW\CAM_RAW|JPG|VIDEO|AUDIO|MISC`, `PX01`, `LR01`), true-duplicate skipping, atomic copies, copyright written into the RAW/JPG copies with ExifTool, verification with a cache-bypassing re-read sample, and "Safe to format" only when everything checks out.
+- A dry run comes first. It shows each shoot (30-minute gaps) with three thumbnails, its time, file counts and the folder it will land in, plus duplicates, files not copied and free space.
+- Name each shoot's folder and choose where its photos go: a new project (dated from the shoot), an existing project, or nowhere. Flow imports exactly the files that landed in the vault, so it points at the vault copy, never the card.
+- Verify card vs vault: a full SHA-256 comparison on demand.
+- Vault settings, including taking over VaultFlow's `vaultflow_config.json`.
+- The ingest refuses to start if the card changed since the dry run, runs one card job at a time, survives long card reads (the job keeps its lease alive) and stops mid-file when you press Stop, without leaving a partial file.
+
 ## 0.7.0 (2026-12-14)
 
 - Bursts in Cull (K): frames taken seconds apart that look the same collapse into one tile showing the sharpest frame, with a ×n badge to expand them.

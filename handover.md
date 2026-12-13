@@ -1,9 +1,10 @@
 # Handover: accurova-flow
 
-_Last updated: 2026-12-13_
+_Last updated: 2026-12-14_
 
 ## Your next steps
 
+- [ ] **Ingest a real card.** Open Ingest, click Vault settings, and either load VaultFlow's settings (paste the VaultFlow Ingest folder) or set the vault, ExifTool path and copyright. Insert a D850 card, Dry run, name the shoots, Start ingest. Compare the vault with what VaultFlow would have made, and the time it takes with your card reader. Keep VaultFlow as a fallback until this has worked on a few real cards.
 - [ ] **Try Develop on real D850 NEFs.** Press D on a photo in Cull. Compare the default render with the camera preview (\\ toggles before/after) and tell Claude what looks off: too flat, too contrasty, colours. The base look (D15) was tuned on sample NEFs only.
 - [ ] **Try it on a real shoot.** Double-click `Run Accurova Flow.bat`, create a project, import a vault day folder of D850 NEFs, and cull with the keys. Tell Claude what feels wrong.
 - [ ] **Benchmark a D850 file** (P1-20), from the repo folder:
@@ -23,7 +24,7 @@ _Last updated: 2026-12-13_
 
 ## Next tickets
 
-P1-20 benchmark and base-look tuning on real D850 files (including export time per D850 file); then P1-15 presets and P1-16 batch sync; P1-10 card ingest in parallel; Phase 2 galleries after that. The order and acceptance criteria are in `docs/ROADMAP.md`.
+P1-10 card ingest is done (v0.8.0). P1-20 benchmark and base-look tuning on real D850 files (including export time per D850 file); then P1-15 presets and P1-16 batch sync; P1-10 card ingest in parallel; Phase 2 galleries after that. The order and acceptance criteria are in `docs/ROADMAP.md`.
 
 ## Open questions / not done
 
