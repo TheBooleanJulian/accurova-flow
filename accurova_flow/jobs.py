@@ -19,7 +19,8 @@ import logging
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -69,6 +70,42 @@ class Running:
         ).fetchone()
         if row is not None and row["status"] == "cancelled":
             raise Cancelled()
+
+
+@contextmanager
+def heartbeat(ctx: Context, job_id: str, on_cancel: Callable[[], None] | None = None,
+              interval: float = 5.0) -> Iterator[None]:
+    """Keep a long job's lease alive from a side thread, for handlers that can go minutes
+    between progress reports (hashing a 4 GB clip on a slow card). Without it the lease
+    could expire and a second worker would start the same job. Calls `on_cancel` once
+    when the job is cancelled, so the handler can stop mid-file."""
+    stop = threading.Event()
+
+    def beat() -> None:
+        conn = ctx.connect()
+        cancelled = False
+        try:
+            while not stop.wait(interval):
+                row = conn.execute(
+                    "UPDATE jobs SET lease_until = ? WHERE id = ? RETURNING status",
+                    (time.time() + LEASE_SECONDS, job_id),
+                ).fetchone()
+                if row is not None and row["status"] == "cancelled" and not cancelled:
+                    cancelled = True
+                    if on_cancel:
+                        on_cancel()
+        except Exception:  # noqa: BLE001 - a heartbeat problem must not kill the job
+            log.exception("heartbeat for job %s stopped", job_id)
+        finally:
+            conn.close()
+
+    thread = threading.Thread(target=beat, name=f"heartbeat-{job_id[:8]}", daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(timeout=interval + 5)
 
 
 def handler(kind: str):

@@ -167,3 +167,29 @@ dialog label { display: block; font-size: 13px; }
   background: var(--scrim); color: var(--cyan-ink); font: 600 10px/16px var(--font-mono); cursor: pointer; }
 .thumb__stack--member { border-color: var(--line-strong); color: var(--ink-muted); cursor: default; }
 .thumb.in-stack { border-style: dashed; }
+
+/* Ingest: memory card -> vault -> Flow */
+.ingest { display: grid; gap: var(--space-4); max-width: 1100px; }
+.ingest-cards { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.ingest .row > .input { flex: 1; }
+.ingest .alert { margin-top: var(--space-3); }
+.ingest-current { font-size: 11.5px; min-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ingest-imports { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0; }
+.ingest-log { margin-top: var(--space-3); }
+.ingest-log summary { cursor: pointer; }
+.ingest-log pre { max-height: 320px; overflow: auto; margin: var(--space-2) 0 0; padding: var(--space-3); background: var(--surface-overlay);
+  border-radius: var(--radius-md); font: 400 11.5px/16px var(--font-mono); color: var(--ink); white-space: pre-wrap; }
+.ingest-log .lv-dim { color: var(--ink-muted); }
+.ingest-log .lv-warn { color: var(--warning); }
+.ingest-log .lv-error { color: var(--danger); }
+.ingest-log .lv-ok { color: var(--success); }
+.ingest-log .lv-accent { color: var(--cyan-ink); }
+.ingest-shoots { display: grid; gap: var(--space-3); }
+.ingest-shoot { display: grid; grid-template-columns: minmax(240px, 300px) 1fr; gap: var(--space-4); padding: var(--space-3);
+  border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); }
+.ingest-shoot__body { display: grid; gap: var(--space-2); align-content: start; }
+.ingest-shoot__body .row > .field { flex: 1; }
+.ingest-thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; align-content: start; }
+.ingest-thumbs img { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: var(--radius-sm); background: var(--surface-overlay); }
+.ingest-dest { font-size: 11.5px; }
+.table tr.is-selected td { background: var(--cyan-tint); }

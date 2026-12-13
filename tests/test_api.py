@@ -11,7 +11,7 @@ def test_health(client):
 
 def test_ui_is_served(client):
     r = client.get("/")
-    assert r.status_code == 200 and "Accurova Flow" in r.text
+    assert r.status_code == 200 and "Accurova Flow" in r.text and "#/ingest" in r.text
     assert client.get("/static/app.js").status_code == 200
 
 

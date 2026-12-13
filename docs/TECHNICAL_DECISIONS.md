@@ -188,6 +188,15 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - Grouping is computed when asked (Cull → Bursts, key K), not stored, so changing the thresholds later never leaves stale stacks behind.
 - Capture times have 1 s resolution in EXIF `DateTimeOriginal`. Sub-second times (`SubSecTimeOriginal`) would separate fast bursts from the next pose more precisely: a follow-up.
 
+## D21. Card ingest is VaultFlow's engine, vendored (accepted, 2026-12-14)
+
+- **Port, not rewrite.** VaultFlow Ingest 1.8.0's engine (`scan`, `files`, `verify`, `exiftool`, `ingest`, `report`, `config`, `util`) is copied into `accurova_flow/vault` with its 39 engine tests (`tests/test_vault_engine.py`). Same author and licence (AGPLv3/commercial). The only changes are listed at the top of `vault/ingest.py`: the result also records shoots, which shoot each file belongs to, and where each file landed (or which vault file it duplicates); the ExifTool thumbnail preview can be skipped. Fixes should move between the two copies until VaultFlow is retired.
+- **Behaviour kept from VaultFlow:** vault layout `YYYY_MM\YYYY_MM_DD[ Name]\RAW\{CAM_RAW,JPG,VIDEO,AUDIO,MISC}` plus empty `PX01`/`LR01`; day folder from the file's modified time (the camera's local capture time); shoots split at gaps over 30 minutes; duplicate = same name, size and SHA-256 (a same-name file with other content becomes `name_1.ext`); copies go through `.part` and keep the card's mtime; copyright written into RAW/JPG copies only, with ExifTool; verify by size, image-data hash for tagged copies, and a ~10 % re-read from disk with the OS cache bypassed; "safe to format" only when all of that passes.
+- **Flow rules on top:** a live ingest must name a finished dry run of the same card and vault (VaultFlow locks Live until a dry run), and is refused if the card's shoot count changed since. One card job at a time. Runs are jobs (`card_ingest`, migration 0007) with their log in `card_ingest_log`; a heartbeat thread keeps the job lease alive through long card reads and stops the engine mid-file on cancel.
+- **Import exactly what landed.** After the copy, Flow imports the vault paths of the copied files (and of files that were already in the vault) per shoot into a new project (named after the folder, dated from the shoot), an existing project, or nowhere. Imports gained an explicit file list for this. Videos are copied but not imported.
+- **ExifTool stays external and optional** (as in VaultFlow): needed only for the copyright. Without it, a live ingest with a copyright is refused before it starts; without a copyright, copying and verifying work. It is not bundled, so no licence question arises (Perl Artistic/GPL, run as a separate program).
+- Not taken: VaultFlow's per-file thumbnail strip (three thumbnails per shoot instead, read by Flow, not ExifTool); its Tk GUI.
+
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)
 

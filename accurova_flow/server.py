@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -37,6 +37,19 @@ class ProjectIn(BaseModel):
     client_id: str | None = None
     client_name: str | None = None
     notes: str | None = None
+
+
+class CardIn(BaseModel):
+    card_root: str
+
+
+class LiveIn(BaseModel):
+    plan_id: str
+    options: dict[str, Any] = Field(default_factory=dict)
+
+
+class PathIn(BaseModel):
+    path: str
 
 
 class ImportIn(BaseModel):
@@ -529,6 +542,69 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         changed = preset_guard(presets_mod.sync, conn, body.source_id, body.target_ids, body.mode, body.keys,
                                body.match_exposure, src_for)
         return {"changed": changed}
+
+    # ------------------------------------------------------------------ card ingest (VaultFlow port)
+
+    from . import cards
+
+    def card_guard(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except cards.Busy as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except catalogue.NotFound as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except (catalogue.Invalid, ValueError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/cards")
+    def card_list():
+        """Memory cards (drives with a DCIM folder) currently connected."""
+        return {"cards": cards.detect_cards()}
+
+    @app.get("/api/card-ingest/settings")
+    def card_settings(conn: sqlite3.Connection = Conn):
+        return cards.get_settings(conn)
+
+    @app.put("/api/card-ingest/settings")
+    def card_settings_save(body: dict[str, Any], conn: sqlite3.Connection = Conn):
+        return card_guard(cards.save_settings, conn, body)
+
+    @app.post("/api/card-ingest/settings/vaultflow")
+    def card_settings_vaultflow(body: PathIn, conn: sqlite3.Connection = Conn):
+        return card_guard(cards.import_vaultflow_settings, conn, body.path)
+
+    @app.get("/api/card-ingests")
+    def card_ingests(limit: int = 10, conn: sqlite3.Connection = Conn):
+        return {"ingests": cards.recent(conn, max(1, min(50, limit)))}
+
+    @app.post("/api/card-ingests/dry-run", status_code=202)
+    def card_dry_run(body: CardIn, conn: sqlite3.Connection = Conn):
+        return {"id": card_guard(cards.start_dry_run, conn, body.card_root)}
+
+    @app.post("/api/card-ingests/live", status_code=202)
+    def card_live(body: LiveIn, conn: sqlite3.Connection = Conn):
+        return {"id": card_guard(cards.start_live, conn, body.plan_id, body.options)}
+
+    @app.post("/api/card-ingests/verify", status_code=202)
+    def card_verify(body: CardIn, conn: sqlite3.Connection = Conn):
+        return {"id": card_guard(cards.start_verify, conn, body.card_root)}
+
+    @app.get("/api/card-ingests/{ingest_id}")
+    def card_ingest(ingest_id: str, after: int = -1, conn: sqlite3.Connection = Conn):
+        return guard(cards.get, conn, ingest_id, after)
+
+    @app.post("/api/card-ingests/{ingest_id}/cancel")
+    def card_cancel(ingest_id: str, conn: sqlite3.Connection = Conn):
+        return {"ok": guard(cards.cancel, conn, ingest_id)}
+
+    @app.get("/api/card-ingests/{ingest_id}/thumb")
+    def card_thumb(ingest_id: str, path: str, conn: sqlite3.Connection = Conn):
+        try:
+            data = guard(cards.sample_thumbnail, conn, ingest_id, path)
+        except OSError as exc:
+            raise HTTPException(404, "Could not read that file from the card.") from exc
+        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=600"})
 
     # ------------------------------------------------------------------ export
 
