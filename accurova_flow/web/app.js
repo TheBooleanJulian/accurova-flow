@@ -897,7 +897,7 @@ async function viewDevelop(projectId, assetId) {
     const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
     setPicking(false);
     try {
-      const changes = await api(`/api/assets/${assets[idx].id}/wb-pick`, { method: "POST", body: { x, y } });
+      const changes = await api(`/api/assets/${assets[idx].id}/wb-pick`, { method: "POST", body: { x, y, settings: st.settings } });
       st.settings = { ...st.settings, ...changes };
       await save(changes, "white balance");
       rerender();
