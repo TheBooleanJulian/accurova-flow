@@ -523,7 +523,8 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
 
     @app.get("/api/presets")
     def presets_list(conn: sqlite3.Connection = Conn):
-        return {"presets": presets_mod.list_presets(conn), "groups": recipe_mod.GROUPS}
+        return {"presets": presets_mod.list_presets(conn), "groups": recipe_mod.GROUPS,
+                "sliders": {k: {"default": d, "min": lo, "max": hi} for k, (d, lo, hi) in recipe_mod.SLIDERS.items()}}
 
     @app.post("/api/presets", status_code=201)
     def presets_create(body: PresetIn, conn: sqlite3.Connection = Conn):

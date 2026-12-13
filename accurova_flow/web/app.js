@@ -1257,20 +1257,204 @@ async function viewDeliver(projectId, batchId) {
 
 // ------------------------------------------------------------------ presets page
 
-async function viewPresets() {
-  const { presets } = await api("/api/presets");
-  main.innerHTML = `<div class="page-head"><div><h1>Presets</h1><p>Apply presets in Develop (hover to preview). Starter presets can be favourited but not deleted.</p></div>
+async function viewPresets(focusId) {
+  const [{ presets, sliders }, { assets: samples }] = await Promise.all([api("/api/presets"), api("/api/presets/samples")]);
+  const store = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  const load = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const st = {
+    id: focusId || load("flow_preset_sel"),
+    sample: load("flow_preset_sample"),
+    amount: 100, split: 50, editing: null, seq: 0,
+  };
+  if (!presets.some((p) => p.id === st.id)) st.id = presets[0]?.id;
+  if (!samples.some((a) => a.id === st.sample)) st.sample = samples[0]?.id || null;
+  const byId = Object.fromEntries(presets.map((p) => [p.id, p]));
+  const SLIDER_ORDER = ["temperature", "tint", "exposure", "contrast", "highlights", "shadows", "whites", "blacks", "vibrance", "saturation"];
+  const fine = (k) => k === "exposure";
+  const summary = (s) => Object.entries(s).map(([k, v]) =>
+    k === "curve" ? "tone curve" : k === "warp" ? `colour warper (${v.length})` : k === "kelvin" ? (v ? `${v} K` : "WB as shot")
+      : `${(LABEL[k] || k).toLowerCase()} ${v > 0 ? "+" : ""}${v}`).join(" · ");
+
+  const cats = {};
+  presets.forEach((p) => (cats[p.favourite ? "★ Favourites" : p.category] ||= []).push(p));
+  main.innerHTML = `<div class="page-head"><div><h1>Presets</h1><p>Compare a preset on one of your photos, then spin off your own version. Apply presets in Develop.</p></div>
       <div class="row"><button class="btn" id="pr-import">Import…</button><button class="btn" id="pr-export">Export all</button><input type="file" id="pr-file" accept=".json,application/json" hidden></div></div>
-    <div class="panel"><table class="table"><thead><tr><th>★</th><th>Name</th><th>Category</th><th>Settings</th><th></th></tr></thead><tbody>
-    ${presets.map((p) => `<tr><td><button class="btn btn--sm btn--ghost" data-fav="${p.id}" data-on="${p.favourite ? 1 : 0}" title="Favourite">${p.favourite ? "★" : "☆"}</button></td>
-      <td>${esc(p.name)}</td><td>${esc(p.category)}</td>
-      <td class="mono muted" style="font-size:11.5px">${Object.entries(p.settings).map(([k, v]) => `${k} ${Array.isArray(v) ? "…" : v}`).join(", ")}</td>
-      <td>${p.builtin ? "" : `<button class="btn btn--sm" data-del="${p.id}" data-name="${esc(p.name)}">Delete</button>`}</td></tr>`).join("")}
-    </tbody></table></div>`;
-  main.querySelectorAll("[data-fav]").forEach((b) => (b.onclick = async () => { await api(`/api/presets/${b.dataset.fav}`, { method: "PATCH", body: { favourite: b.dataset.on !== "1" } }); viewPresets(); }));
-  main.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
-    if (!confirm(`Delete the preset "${b.dataset.name}"? Photos it was applied to keep their settings.`)) return;
-    try { await api(`/api/presets/${b.dataset.del}`, { method: "DELETE" }); viewPresets(); } catch (err) { toast(err.message, true); }
+    <div class="presets-page">
+      <div class="panel presets-list">${Object.entries(cats).map(([cat, list]) => `<div class="presets-cat label">${esc(cat)}</div>
+        ${list.map((p) => `<div class="preset-row ${p.id === st.id ? "is-selected" : ""}" data-sel="${p.id}" tabindex="0">
+          <div class="preset-row__text"><div class="preset-row__name">${esc(p.name)}</div>
+            <div class="muted preset-row__meta">${p.builtin ? "Starter" : esc(p.category)} · ${esc(summary(p.settings))}</div></div>
+          <button class="fav-btn ${p.favourite ? "is-on" : ""}" data-fav="${p.id}" title="${p.favourite ? "Remove from favourites" : "Add to favourites"}">
+            <span class="fav-btn__star" aria-hidden="true">${p.favourite ? "★" : "☆"}</span><span>${p.favourite ? "Unfav" : "Fav"}</span></button>
+        </div>`).join("")}`).join("")}</div>
+      <div class="panel presets-viewer" id="pv"></div>
+    </div>`;
+
+  const renderViewer = () => {
+    const p = byId[st.id];
+    const pv = $("#pv");
+    if (!p) { pv.innerHTML = `<div class="empty">No presets yet.</div>`; return; }
+    const ed = st.editing;
+    pv.innerHTML = `
+      <div class="panel__title"><span>${ed ? `Spin off: ${esc(p.name)}` : esc(p.name)}</span><span>${p.builtin ? `<span class="badge">Starter</span>` : `<span class="badge badge--success">Mine</span>`}</span></div>
+      ${samples.length ? `<div class="compare" id="pv-compare" style="--split:${st.split}%">
+          <img id="pv-before" alt="Before"><img id="pv-after" alt="After">
+          <span class="compare__tag compare__tag--l">Before</span><span class="compare__tag compare__tag--r">After</span>
+          <div class="compare__line"></div>
+          <input type="range" class="compare__drag" id="pv-split" min="0" max="100" value="${st.split}" aria-label="Before/after split">
+          <div class="compare__busy" id="pv-busy">Rendering…</div></div>
+        <div class="row presets-controls">
+          <label class="field" style="flex:1"><span class="field__label label">Amount <span class="mono" id="pv-amt-v">${st.amount}%</span></span>
+            <input type="range" class="range" id="pv-amt" min="0" max="150" step="5" value="${st.amount}"></label>
+          ${ed ? "" : `<button class="btn btn--primary" id="pv-spin" title="Make your own version of this preset to adjust">Spin off…</button>
+            ${p.builtin ? "" : `<button class="btn" id="pv-edit">Edit</button><button class="btn" id="pv-rename">Rename</button><button class="btn btn--danger" id="pv-del">Delete</button>`}`}
+        </div>
+        <div class="preset-samples">${samples.map((a) => `<button class="${a.id === st.sample ? "is-selected" : ""}" data-sample="${a.id}" title="${esc(a.project_name)} · ${esc(a.original_filename)}">
+          <img loading="lazy" src="/api/assets/${a.id}/thumb.jpg" alt=""></button>`).join("")}</div>`
+        : `<div class="empty">Import a shoot first: presets are previewed on your own photos.</div>`}
+      ${ed ? spinEditor(p, ed) : `<div class="mono muted" style="font-size:12px;margin-top:var(--space-3)">${esc(summary(p.settings))}</div>`}`;
+    wireViewer(p);
+    draw();
+  };
+
+  const spinEditor = (p, ed) => `<form class="spin" id="pv-form">
+      <div class="row">
+        <label class="field" style="flex:2"><span class="field__label label">Name</span><input class="input" name="name" value="${esc(ed.name)}" required maxlength="80"></label>
+        <label class="field" style="flex:1"><span class="field__label label">Category</span><input class="input" name="category" value="${esc(ed.category)}" maxlength="40"></label>
+      </div>
+      <p class="muted" style="margin:0;font-size:12.5px">Ticked settings are in the preset; unticked ones are left as each photo has them.</p>
+      <div class="spin__grid">
+        ${spinRow("kelvin", "Temp (K), RAW", ed.settings.kelvin ?? 5500, 2000, 25000, 50)}
+        ${SLIDER_ORDER.map((k) => spinRow(k, LABEL[k] || k, ed.settings[k] ?? sliders[k].default, sliders[k].min, sliders[k].max, fine(k) ? 0.05 : 1)).join("")}
+        ${["curve", "warp"].filter((k) => p.settings[k] !== undefined).map((k) => `<label class="spin__row"><input type="checkbox" data-inc="${k}" ${ed.settings[k] !== undefined ? "checked" : ""}>
+          <span>${LABEL[k]}</span><span class="muted" style="grid-column:span 2;font-size:12px">as in ${esc(p.name)} (edit it in Develop)</span></label>`).join("")}
+      </div>
+      <div class="row" style="margin-top:var(--space-3)">
+        <button class="btn btn--primary" value="new">Save as new preset</button>
+        ${!p.builtin && ed.own ? `<button class="btn" value="update">Save changes to ${esc(p.name)}</button>` : ""}
+        <button class="btn btn--ghost" value="cancel" formnovalidate>Cancel</button>
+      </div></form>`;
+  const spinRow = (k, label, value, min, max, step) => {
+    const on = st.editing.settings[k] !== undefined && (k !== "kelvin" || st.editing.settings[k] !== null);
+    return `<label class="spin__row ${on ? "" : "is-off"}"><input type="checkbox" data-inc="${k}" ${on ? "checked" : ""}>
+      <span>${esc(label)}</span><input type="range" class="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${value}">
+      <input class="input input--mono spin__num" data-n="${k}" value="${value}"></label>`;
+  };
+
+  // The settings the preset (or the draft in the editor) holds.
+  const draftSettings = () => {
+    if (!st.editing) return byId[st.id].settings;
+    return Object.fromEntries(Object.entries(st.editing.settings).filter(([, v]) => v !== undefined));
+  };
+
+  let beforeFor = null;
+  const draw = async () => {
+    if (!st.sample || !$("#pv-after")) return;
+    const seq = ++st.seq;
+    $("#pv-busy").hidden = false;
+    try {
+      if (beforeFor !== st.sample) {
+        const b = await api(`/api/assets/${st.sample}/render`, { method: "POST", body: { width: 1400 } });
+        if (seq !== st.seq) return;
+        beforeFor = st.sample;
+        st.beforeImg = b.image;
+      }
+      $("#pv-before").src = st.beforeImg;
+      const settings = draftSettings();
+      const body = { asset_id: st.sample, intensity: st.amount / 100 };
+      const r = Object.keys(settings).length
+        ? await api("/api/presets/draft/preview", { method: "POST", body: { ...body, settings } })
+        : { settings: null };
+      if (seq !== st.seq) return;
+      const after = r.settings ? await api(`/api/assets/${st.sample}/render`, { method: "POST", body: { width: 1400, settings: r.settings } }) : { image: st.beforeImg };
+      if (seq !== st.seq) return;
+      $("#pv-after").src = after.image;
+    } catch (err) { if (seq === st.seq) toast(err.message, true); }
+    finally { if (seq === st.seq && $("#pv-busy")) $("#pv-busy").hidden = true; }
+  };
+  let drawTimer = null;
+  const drawSoon = () => { clearTimeout(drawTimer); drawTimer = setTimeout(draw, 220); };
+
+  const wireViewer = (p) => {
+    const cmp = $("#pv-compare");
+    if ($("#pv-split")) $("#pv-split").oninput = (e) => { st.split = +e.target.value; cmp.style.setProperty("--split", `${st.split}%`); };
+    if ($("#pv-amt")) $("#pv-amt").oninput = (e) => { st.amount = +e.target.value; $("#pv-amt-v").textContent = `${st.amount}%`; drawSoon(); };
+    main.querySelectorAll("[data-sample]").forEach((b) => (b.onclick = () => {
+      st.sample = b.dataset.sample; store("flow_preset_sample", st.sample);
+      main.querySelectorAll("[data-sample]").forEach((x) => x.classList.toggle("is-selected", x === b));
+      draw();
+    }));
+    const startEdit = (own) => {
+      st.editing = { own, name: own ? p.name : `${p.name} (mine)`, category: own ? p.category : "My presets", settings: { ...p.settings } };
+      renderViewer();
+    };
+    if ($("#pv-spin")) $("#pv-spin").onclick = () => startEdit(false);
+    if ($("#pv-edit")) $("#pv-edit").onclick = () => startEdit(true);
+    if ($("#pv-rename")) $("#pv-rename").onclick = async () => {
+      const name = prompt("New name for this preset:", p.name);
+      if (!name || name.trim() === p.name) return;
+      try { await api(`/api/presets/${p.id}`, { method: "PATCH", body: { name } }); viewPresets(p.id); } catch (err) { toast(err.message, true); }
+    };
+    if ($("#pv-del")) $("#pv-del").onclick = async () => {
+      if (!confirm(`Delete the preset "${p.name}"? Photos it was applied to keep their settings.`)) return;
+      try { await api(`/api/presets/${p.id}`, { method: "DELETE" }); viewPresets(); } catch (err) { toast(err.message, true); }
+    };
+    const form = $("#pv-form");
+    if (!form) return;
+    const ed = st.editing;
+    form.querySelectorAll("[data-inc]").forEach((cb) => (cb.onchange = () => {
+      const k = cb.dataset.inc;
+      if (!cb.checked) ed.settings[k] = undefined;
+      else if (k === "curve" || k === "warp") ed.settings[k] = p.settings[k];
+      else ed.settings[k] = +form.querySelector(`[data-k="${k}"]`).value;
+      cb.closest(".spin__row").classList.toggle("is-off", !cb.checked);
+      drawSoon();
+    }));
+    const setVal = (k, v) => {
+      const range = form.querySelector(`[data-k="${k}"]`);
+      v = Math.min(+range.max, Math.max(+range.min, v));
+      range.value = v;
+      form.querySelector(`[data-n="${k}"]`).value = v;
+      ed.settings[k] = v;
+      const cb = form.querySelector(`[data-inc="${k}"]`);
+      cb.checked = true;
+      cb.closest(".spin__row").classList.remove("is-off");
+      drawSoon();
+    };
+    form.querySelectorAll("[data-k]").forEach((r) => (r.oninput = () => setVal(r.dataset.k, +r.value)));
+    form.querySelectorAll("[data-n]").forEach((n) => (n.onchange = () => { if (n.value.trim() !== "" && !isNaN(+n.value)) setVal(n.dataset.n, +n.value); }));
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const action = e.submitter?.value;
+      if (action === "cancel") { st.editing = null; renderViewer(); return; }
+      const settings = draftSettings();
+      if (!Object.keys(settings).length) return toast("Tick at least one setting.", true);
+      try {
+        const saved = action === "update"
+          ? await api(`/api/presets/${p.id}`, { method: "PATCH", body: { name: form.name.value, category: form.category.value, settings } })
+          : await api(`/api/presets/${p.id}/spin-off`, { method: "POST", body: { name: form.name.value, category: form.category.value, settings } });
+        toast(action === "update" ? "Preset saved." : `"${saved.name}" added to your presets.`);
+        st.editing = null;
+        viewPresets(saved.id);
+      } catch (err) { toast(err.message, true); }
+    };
+  };
+
+  main.querySelectorAll("[data-sel]").forEach((row) => {
+    const select = () => {
+      if (st.editing && !confirm("Leave the preset you are editing without saving?")) return;
+      st.editing = null; st.id = row.dataset.sel; store("flow_preset_sel", st.id);
+      main.querySelectorAll("[data-sel]").forEach((r) => r.classList.toggle("is-selected", r === row));
+      renderViewer();
+    };
+    row.onclick = (e) => { if (!e.target.closest("[data-fav]")) select(); };
+    row.onkeydown = (e) => { if (e.key === "Enter") select(); };
+  });
+  main.querySelectorAll("[data-fav]").forEach((b) => (b.onclick = async (e) => {
+    e.stopPropagation();
+    const p = byId[b.dataset.fav];
+    try { await api(`/api/presets/${p.id}`, { method: "PATCH", body: { favourite: !p.favourite } }); viewPresets(st.id); }
+    catch (err) { toast(err.message, true); }
   }));
   $("#pr-export").onclick = async () => {
     const data = await api("/api/presets/export");
@@ -1283,9 +1467,10 @@ async function viewPresets() {
   $("#pr-file").onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    try { const r = await api("/api/presets/import", { method: "POST", body: JSON.parse(await file.text()) }); toast(`${r.added} preset${r.added === 1 ? "" : "s"} imported.`); viewPresets(); }
+    try { const r = await api("/api/presets/import", { method: "POST", body: JSON.parse(await file.text()) }); toast(`${r.added} preset${r.added === 1 ? "" : "s"} imported.`); viewPresets(st.id); }
     catch (err) { toast(err.message.includes("JSON") ? "That file is not a presets file." : err.message, true); }
   };
+  renderViewer();
 }
 
 // ------------------------------------------------------------------ ingest (memory card -> vault -> Flow)
