@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 (2026-12-13)
+
+- Export names now follow Accurova's convention by default: the camera file name with an "Accurova_" prefix, so `850_8885.NEF` exports as `Accurova_850_8885.jpg` and numbers follow the camera counter instead of restarting at 0001 per album. The three starter presets are updated (migration 0004); sequential `{seq}` templates remain available.
+
 ## 0.5.0 (2026-12-13)
 
 - Deliver: export a batch, the picks or the whole shoot (rejects never) as full-size or resized JPEG, TIFF or PNG.
