@@ -1,0 +1,182 @@
+"""Background work: import scans, previews, analysis and full hashes.
+
+Each handler is idempotent so a job that runs twice (after a crash) does no harm.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import sqlite3
+from pathlib import Path
+
+from . import db, imaging, jobs
+from .config import Settings
+
+log = logging.getLogger("flow.pipeline")
+
+# Lower runs first: thumbnails before analysis before full hashes, so the grid fills quickly.
+PRIORITY_SCAN = 10
+PRIORITY_PREVIEW = 50
+PRIORITY_ANALYSE = 80
+PRIORITY_HASH = 200
+
+
+def cache_paths(settings: Settings, asset_id: str) -> dict[str, Path]:
+    base = settings.cache_dir / asset_id[:2]
+    return {"thumb": base / f"{asset_id}_t.jpg", "preview": base / f"{asset_id}_p.jpg"}
+
+
+def iter_files(root: Path, recursive: bool):
+    """Supported image files under root, sorted for a stable order. Skips hidden
+    folders and macOS/Windows litter."""
+    if recursive:
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = sorted(d for d in dirnames if not d.startswith((".", "$")))
+            for name in sorted(filenames):
+                if name.startswith("._"):
+                    continue
+                path = Path(dirpath) / name
+                if imaging.file_format(path):
+                    yield path
+    else:
+        for path in sorted(root.iterdir()):
+            if path.is_file() and not path.name.startswith("._") and imaging.file_format(path):
+                yield path
+
+
+def start_import(conn: sqlite3.Connection, project_id: str, source: str, recursive: bool = True) -> str:
+    path = Path(source).expanduser()
+    if not path.is_dir():
+        raise ValueError(f"Folder not found: {source}")
+    import_id = db.new_id()
+    now = db.now_iso()
+    db.insert(conn, "imports", {
+        "id": import_id, "project_id": project_id, "source_path": str(path.resolve()),
+        "recursive": int(recursive), "status": "queued", "created_at": now, "updated_at": now,
+    })
+    jobs.enqueue(conn, "import_scan", {"import_id": import_id}, project_id, priority=PRIORITY_SCAN, max_attempts=5)
+    return import_id
+
+
+@jobs.handler("import_scan")
+def import_scan(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, running: jobs.Running) -> dict:
+    """Register every supported file in the folder as an asset, by reference.
+
+    Resumable: files already in the project (same fingerprint) are counted as
+    duplicates and skipped, so rerunning after an interruption only adds the rest.
+    Originals are read, never moved, renamed or written.
+    """
+    imp = conn.execute("SELECT * FROM imports WHERE id = ?", (payload["import_id"],)).fetchone()
+    if imp is None:
+        raise jobs.PermanentError("Import record not found.")
+    if imp["status"] == "cancelled":
+        return {"cancelled": True}
+    root = Path(imp["source_path"])
+    if not root.is_dir():
+        db.update(conn, "imports", imp["id"], {"status": "failed", "error": "Folder is not reachable. Is the drive connected?"})
+        raise jobs.PermanentError(f"Folder is not reachable: {root}")
+
+    db.update(conn, "imports", imp["id"], {"status": "scanning", "error": None})
+    files = list(iter_files(root, bool(imp["recursive"])))
+    added = duplicates = skipped = 0
+    for i, path in enumerate(files):
+        running.progress(i / max(1, len(files)))
+        try:
+            stat = path.stat()
+            fp = imaging.fingerprint(path)
+        except OSError as exc:
+            log.warning("skip %s: %s", path, exc)
+            skipped += 1
+            continue
+        existing = conn.execute(
+            "SELECT id FROM assets WHERE project_id = ? AND fingerprint = ?", (imp["project_id"], fp)
+        ).fetchone()
+        if existing:
+            duplicates += 1
+            continue
+        meta = imaging.read_metadata(path)
+        asset_id = db.new_id()
+        now = db.now_iso()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            db.insert(conn, "assets", {
+                "id": asset_id, "project_id": imp["project_id"], "import_id": imp["id"],
+                "original_path": str(path.resolve()), "original_filename": path.name,
+                "file_format": imaging.file_format(path), "file_ext": path.suffix.lower().lstrip("."),
+                "file_size": stat.st_size, "file_mtime": stat.st_mtime, "fingerprint": fp,
+                "captured_at": meta.captured_at, "camera_make": meta.camera_make,
+                "camera_model": meta.camera_model, "lens": meta.lens, "focal_length": meta.focal_length,
+                "aperture": meta.aperture, "shutter_seconds": meta.shutter_seconds, "iso": meta.iso,
+                "width": meta.width, "height": meta.height, "orientation": meta.orientation,
+                "exif_json": db.dumps(meta.raw or {}), "status": "pending_culling",
+                "created_at": now, "updated_at": now,
+            })
+            db.insert(conn, "asset_versions", {
+                "id": db.new_id(), "asset_id": asset_id, "kind": "original", "path": str(path.resolve()),
+                "width": meta.width, "height": meta.height, "file_size": stat.st_size, "created_at": now,
+            })
+            jobs.enqueue(conn, "asset_previews", {"asset_id": asset_id}, imp["project_id"], priority=PRIORITY_PREVIEW)
+            jobs.enqueue(conn, "asset_hash", {"asset_id": asset_id}, imp["project_id"], priority=PRIORITY_HASH)
+            conn.execute("COMMIT")
+        except sqlite3.IntegrityError:
+            conn.execute("ROLLBACK")  # another scan of the same file won the race
+            duplicates += 1
+            continue
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        added += 1
+
+    db.update(conn, "imports", imp["id"], {
+        "status": "done", "files_found": len(files), "files_added": imp["files_added"] + added,
+        "duplicates": duplicates, "skipped": skipped,
+    })
+    return {"found": len(files), "added": added, "duplicates": duplicates, "skipped": skipped}
+
+
+@jobs.handler("asset_previews")
+def asset_previews(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, running: jobs.Running) -> dict:
+    asset = conn.execute("SELECT * FROM assets WHERE id = ?", (payload["asset_id"],)).fetchone()
+    if asset is None:
+        raise jobs.PermanentError("Asset not found.")
+    path = Path(asset["original_path"])
+    if not path.is_file():
+        db.update(conn, "assets", asset["id"], {"missing": 1})
+        raise jobs.PermanentError(f"Original not found at {path}. Reconnect the drive and retry.")
+    paths = cache_paths(ctx.settings, asset["id"])
+    try:
+        img = imaging.open_display_image(
+            path, min_long_edge=ctx.settings.preview_size // 2, target_long_edge=ctx.settings.preview_size)
+    except imaging.DecodeError as exc:
+        db.update(conn, "assets", asset["id"], {"preview_state": "failed"})
+        raise jobs.PermanentError(str(exc)) from exc
+    imaging.save_jpeg(img, paths["preview"], ctx.settings.preview_size, quality=88)
+    imaging.save_jpeg(img, paths["thumb"], ctx.settings.thumb_size, quality=80)
+    scores = imaging.analyse(img)
+    conn.execute(
+        "INSERT INTO culling_results (id, asset_id, analyser, sharpness, clipped_highlights, clipped_shadows,"
+        " mean_luma, details_json, created_at) VALUES (?, ?, 'basic-v1', ?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT(asset_id, analyser) DO UPDATE SET sharpness = excluded.sharpness,"
+        " clipped_highlights = excluded.clipped_highlights, clipped_shadows = excluded.clipped_shadows,"
+        " mean_luma = excluded.mean_luma",
+        (db.new_id(), asset["id"], scores["sharpness"], scores["clipped_highlights"],
+         scores["clipped_shadows"], scores["mean_luma"], db.dumps({"source_size": img.size}), db.now_iso()),
+    )
+    db.update(conn, "assets", asset["id"], {"preview_state": "ready", "missing": 0})
+    return {"size": list(img.size), **scores}
+
+
+@jobs.handler("asset_hash")
+def asset_hash(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, running: jobs.Running) -> dict:
+    asset = conn.execute("SELECT id, original_path, sha256 FROM assets WHERE id = ?", (payload["asset_id"],)).fetchone()
+    if asset is None:
+        raise jobs.PermanentError("Asset not found.")
+    if asset["sha256"]:
+        return {"sha256": asset["sha256"]}
+    path = Path(asset["original_path"])
+    if not path.is_file():
+        raise jobs.PermanentError(f"Original not found at {path}.")
+    digest = imaging.full_sha256(path, running.progress)
+    db.update(conn, "assets", asset["id"], {"sha256": digest})
+    return {"sha256": digest}

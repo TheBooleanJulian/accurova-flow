@@ -1,0 +1,241 @@
+"""Catalogue operations: clients, projects, assets, culling decisions, batches."""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import Any
+
+from . import db
+
+GENRES = ("corporate_event", "concert", "portrait", "product", "general_event", "convention")
+FLAGS = ("none", "pick", "reject")
+LABELS = ("red", "yellow", "green", "blue", "purple")
+
+
+class NotFound(Exception):
+    pass
+
+
+class Invalid(ValueError):
+    pass
+
+
+# --------------------------------------------------------------------------- clients and projects
+
+
+def create_client(conn: sqlite3.Connection, name: str, **fields: Any) -> dict:
+    name = (name or "").strip()
+    if not name:
+        raise Invalid("Client name is required.")
+    now = db.now_iso()
+    row = {"id": db.new_id(), "name": name, "company": fields.get("company"), "email": fields.get("email"),
+           "phone": fields.get("phone"), "notes": fields.get("notes"), "created_at": now, "updated_at": now}
+    db.insert(conn, "clients", row)
+    return row
+
+
+def list_clients(conn: sqlite3.Connection) -> list[dict]:
+    return [dict(r) for r in conn.execute("SELECT * FROM clients ORDER BY name COLLATE NOCASE")]
+
+
+def create_project(conn: sqlite3.Connection, name: str, event_date: str | None = None,
+                   genre: str = "general_event", client_id: str | None = None, notes: str | None = None) -> dict:
+    name = (name or "").strip()
+    if not name:
+        raise Invalid("Project name is required.")
+    if genre not in GENRES:
+        raise Invalid(f"Unknown genre {genre}.")
+    if client_id and not conn.execute("SELECT 1 FROM clients WHERE id = ?", (client_id,)).fetchone():
+        raise Invalid("Client not found.")
+    now = db.now_iso()
+    row = {"id": db.new_id(), "client_id": client_id, "name": name, "event_date": event_date or None,
+           "genre": genre, "status": "active", "notes": notes, "created_at": now, "updated_at": now}
+    db.insert(conn, "projects", row)
+    return row
+
+
+def get_project(conn: sqlite3.Connection, project_id: str) -> dict:
+    row = conn.execute(
+        "SELECT p.*, c.name AS client_name FROM projects p LEFT JOIN clients c ON c.id = p.client_id WHERE p.id = ?",
+        (project_id,),
+    ).fetchone()
+    if row is None:
+        raise NotFound("Project not found.")
+    return dict(row)
+
+
+def list_projects(conn: sqlite3.Connection, include_archived: bool = False) -> list[dict]:
+    where = "" if include_archived else "WHERE p.status = 'active'"
+    rows = conn.execute(f"""
+        SELECT p.*, c.name AS client_name,
+               COUNT(a.id) AS asset_count,
+               SUM(a.flag = 'pick') AS picks,
+               SUM(a.flag = 'reject') AS rejects,
+               SUM(a.preview_state = 'ready') AS previews_ready
+        FROM projects p
+        LEFT JOIN clients c ON c.id = p.client_id
+        LEFT JOIN assets a ON a.project_id = p.id
+        {where}
+        GROUP BY p.id
+        ORDER BY COALESCE(p.event_date, p.created_at) DESC
+    """).fetchall()
+    return [dict(r) for r in rows]
+
+
+def set_project_status(conn: sqlite3.Connection, project_id: str, status: str) -> None:
+    if status not in ("active", "archived"):
+        raise Invalid("Status must be active or archived.")
+    get_project(conn, project_id)
+    db.update(conn, "projects", project_id, {"status": status})
+
+
+# --------------------------------------------------------------------------- assets
+
+
+def list_assets(conn: sqlite3.Connection, project_id: str, flag: str | None = None,
+                min_rating: int = 0, batch_id: str | None = None, label: str | None = None) -> list[dict]:
+    clauses, args = ["a.project_id = ?"], [project_id]
+    if flag in FLAGS:
+        clauses.append("a.flag = ?")
+        args.append(flag)
+    if min_rating:
+        clauses.append("a.rating >= ?")
+        args.append(int(min_rating))
+    if label in LABELS:
+        clauses.append("a.color_label = ?")
+        args.append(label)
+    join = ""
+    if batch_id:
+        join = "JOIN batch_assets ba ON ba.asset_id = a.id AND ba.batch_id = ?"
+        args.insert(0, batch_id)
+    rows = conn.execute(f"""
+        SELECT a.id, a.original_filename, a.file_format, a.captured_at, a.camera_model, a.lens,
+               a.focal_length, a.aperture, a.shutter_seconds, a.iso, a.width, a.height,
+               a.status, a.rating, a.flag, a.color_label, a.preview_state, a.missing,
+               c.sharpness, c.clipped_highlights, c.clipped_shadows, c.mean_luma
+        FROM assets a
+        {join}
+        LEFT JOIN culling_results c ON c.asset_id = a.id AND c.analyser = 'basic-v1'
+        WHERE {' AND '.join(clauses)}
+        ORDER BY COALESCE(a.captured_at, ''), a.original_filename
+    """, args).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_asset(conn: sqlite3.Connection, asset_id: str) -> dict:
+    row = conn.execute("SELECT * FROM assets WHERE id = ?", (asset_id,)).fetchone()
+    if row is None:
+        raise NotFound("Photo not found.")
+    out = dict(row)
+    out["exif"] = db.loads(out.pop("exif_json"), {})
+    out["batches"] = [dict(r) for r in conn.execute(
+        "SELECT b.id, b.name FROM batches b JOIN batch_assets ba ON ba.batch_id = b.id WHERE ba.asset_id = ?",
+        (asset_id,))]
+    return out
+
+
+def set_culling(conn: sqlite3.Connection, asset_ids: list[str], rating: int | None = None,
+                flag: str | None = None, color_label: str | None = "__unchanged__") -> int:
+    """Manual culling decisions. Rejecting never touches the original file."""
+    if not asset_ids:
+        return 0
+    values: dict[str, Any] = {}
+    if rating is not None:
+        if not 0 <= int(rating) <= 5:
+            raise Invalid("Rating must be 0 to 5.")
+        values["rating"] = int(rating)
+    if flag is not None:
+        if flag not in FLAGS:
+            raise Invalid("Flag must be none, pick or reject.")
+        values["flag"] = flag
+        values["status"] = {"pick": "selected", "reject": "rejected", "none": "pending_culling"}[flag]
+    if color_label != "__unchanged__":
+        if color_label is not None and color_label not in LABELS:
+            raise Invalid("Unknown colour label.")
+        values["color_label"] = color_label
+    if not values:
+        return 0
+    values["updated_at"] = db.now_iso()
+    new_status = values.pop("status", None)
+    sets = [f"{k} = ?" for k in values]
+    args: list[Any] = list(values.values())
+    if new_status:
+        # A flag change moves status only between the culling states. A photo that is
+        # already exported or delivered keeps its later workflow status.
+        sets.append("status = CASE WHEN status IN ('imported','pending_culling','selected','rejected')"
+                    " THEN ? ELSE status END")
+        args.append(new_status)
+    marks = ", ".join("?" for _ in asset_ids)
+    cur = conn.execute(f"UPDATE assets SET {', '.join(sets)} WHERE id IN ({marks})", (*args, *asset_ids))
+    return cur.rowcount
+
+
+# --------------------------------------------------------------------------- batches
+
+
+def create_batch(conn: sqlite3.Connection, project_id: str, name: str) -> dict:
+    get_project(conn, project_id)
+    name = (name or "").strip()
+    if not name:
+        raise Invalid("Batch name is required.")
+    if conn.execute("SELECT 1 FROM batches WHERE project_id = ? AND name = ?", (project_id, name)).fetchone():
+        raise Invalid(f"A batch called {name} already exists in this project.")
+    pos = conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM batches WHERE project_id = ?", (project_id,)).fetchone()[0]
+    now = db.now_iso()
+    row = {"id": db.new_id(), "project_id": project_id, "name": name, "position": pos, "status": "open",
+           "created_at": now, "updated_at": now}
+    db.insert(conn, "batches", row)
+    return row
+
+
+def list_batches(conn: sqlite3.Connection, project_id: str) -> list[dict]:
+    rows = conn.execute("""
+        SELECT b.*, COUNT(ba.asset_id) AS asset_count
+        FROM batches b LEFT JOIN batch_assets ba ON ba.batch_id = b.id
+        WHERE b.project_id = ? GROUP BY b.id ORDER BY b.position
+    """, (project_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def add_to_batch(conn: sqlite3.Connection, batch_id: str, asset_ids: list[str]) -> int:
+    batch = conn.execute("SELECT * FROM batches WHERE id = ?", (batch_id,)).fetchone()
+    if batch is None:
+        raise NotFound("Batch not found.")
+    marks = ", ".join("?" for _ in asset_ids) or "NULL"
+    valid = [r["id"] for r in conn.execute(
+        f"SELECT id FROM assets WHERE project_id = ? AND id IN ({marks})", (batch["project_id"], *asset_ids))]
+    now = db.now_iso()
+    pos = conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM batch_assets WHERE batch_id = ?", (batch_id,)).fetchone()[0]
+    added = 0
+    for aid in valid:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO batch_assets (batch_id, asset_id, position, added_at) VALUES (?, ?, ?, ?)",
+            (batch_id, aid, pos + added, now))
+        added += cur.rowcount
+    return added
+
+
+def remove_from_batch(conn: sqlite3.Connection, batch_id: str, asset_ids: list[str]) -> int:
+    """Removes membership only. The photo stays in the project and its other batches."""
+    marks = ", ".join("?" for _ in asset_ids) or "NULL"
+    return conn.execute(f"DELETE FROM batch_assets WHERE batch_id = ? AND asset_id IN ({marks})",
+                        (batch_id, *asset_ids)).rowcount
+
+
+# --------------------------------------------------------------------------- dashboard
+
+
+def dashboard(conn: sqlite3.Connection) -> dict:
+    a = conn.execute("""
+        SELECT COUNT(*) AS imported, SUM(a.flag = 'pick') AS selected, SUM(a.flag = 'reject') AS rejected,
+               SUM(a.status IN ('exported','published','delivered')) AS exported,
+               SUM(a.status = 'delivered') AS delivered, SUM(a.missing = 1) AS missing
+        FROM assets a JOIN projects p ON p.id = a.project_id WHERE p.status = 'active'
+    """).fetchone()
+    return {
+        "active_projects": conn.execute("SELECT COUNT(*) FROM projects WHERE status = 'active'").fetchone()[0],
+        "photos": {k: (a[k] or 0) for k in a.keys()},
+        "recent_imports": [dict(r) for r in conn.execute("""
+            SELECT i.*, p.name AS project_name FROM imports i JOIN projects p ON p.id = i.project_id
+            ORDER BY i.created_at DESC LIMIT 8""")],
+    }
