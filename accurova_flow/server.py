@@ -7,6 +7,7 @@ page open in the same browser cannot drive it (DNS-rebinding and CSRF guard).
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import math
 import sqlite3
@@ -81,6 +82,15 @@ class PickIn(BaseModel):
 class AutoIn(BaseModel):
     tool: str                                 # "exposure" or "straighten"
     settings: dict[str, Any] | None = None    # unsaved settings from the UI; None = the saved recipe
+
+
+class ExportIn(BaseModel):
+    project_id: str
+    batch_id: str | None = None
+    asset_ids: list[str] | None = None
+    only_picks: bool = False
+    profile: dict[str, Any] | None = None
+    dest_dir: str | None = None
 
 
 class ResetIn(BaseModel):
@@ -311,7 +321,7 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
             if key in sized:
                 sized.move_to_end(key)
                 return sized[key]
-        small = Source(_resize_linear(src.rgb, bucket), src.baseline_ev, src.full_size, src.shot_xy)
+        small = dataclasses.replace(src, rgb=_resize_linear(src.rgb, bucket))
         with sized_lock:
             sized[key] = small
             while len(sized) > 8:
@@ -411,6 +421,65 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
             "scope": base64.b64encode(warp_mod.vectorscope(img).tobytes()).decode(), "scope_size": 128,
             "as_shot_kelvin": wb_mod.as_shot_kelvin(src.shot_xy) if src.shot_xy else None,
         }
+
+    # ------------------------------------------------------------------ export
+
+    from . import export as export_mod
+
+    def export_guard(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except export_mod.InvalidExport as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(400, f"Cannot use that folder: {exc}") from exc
+
+    @app.get("/api/export-profiles")
+    def export_profiles(conn: sqlite3.Connection = Conn):
+        rows = conn.execute("SELECT id, name, settings_json FROM export_profiles ORDER BY name").fetchall()
+        return {"profiles": [{"id": r["id"], "name": r["name"], "settings": db.loads(r["settings_json"])} for r in rows],
+                "tokens": list(export_mod.TOKENS), "defaults": export_mod.DEFAULT_PROFILE}
+
+    @app.post("/api/exports/preview")
+    def export_preview(body: ExportIn, conn: sqlite3.Connection = Conn):
+        """Count, first filenames and a suggested folder, without creating anything."""
+        def run():
+            profile = export_mod.normalize_profile(body.profile)
+            project = export_mod._project(conn, body.project_id)
+            batch_name = None
+            if body.batch_id:
+                b = conn.execute("SELECT name FROM batches WHERE id = ?", (body.batch_id,)).fetchone()
+                batch_name = b["name"] if b else None
+            assets = export_mod.select_assets(conn, body.project_id, body.batch_id, body.asset_ids, body.only_picks)
+            label = batch_name or ("Picks" if body.only_picks else "Selection" if body.asset_ids else "All")
+            dest = body.dest_dir or (export_mod.suggest_dest(assets, label) if assets else "")
+            names = export_mod.plan_filenames(profile, project, batch_name, assets[:6], Path(dest) if dest else None)
+            return {"count": len(assets), "filenames": names, "dest_dir": dest}
+        return export_guard(run)
+
+    @app.post("/api/exports", status_code=201)
+    def export_create(body: ExportIn, conn: sqlite3.Connection = Conn):
+        return export_guard(export_mod.create, conn, body.project_id, body.profile, body.dest_dir, body.batch_id,
+                            body.asset_ids, body.only_picks)
+
+    @app.get("/api/exports")
+    def export_list(project_id: str | None = None, conn: sqlite3.Connection = Conn):
+        return export_mod.list_exports(conn, project_id)
+
+    @app.get("/api/exports/{job_id}")
+    def export_get(job_id: str, conn: sqlite3.Connection = Conn):
+        try:
+            return export_mod.get(conn, job_id)
+        except export_mod.InvalidExport as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.post("/api/exports/{job_id}/cancel")
+    def export_cancel(job_id: str, conn: sqlite3.Connection = Conn):
+        return export_guard(export_mod.cancel, conn, job_id)
+
+    @app.post("/api/exports/{job_id}/retry")
+    def export_retry(job_id: str, conn: sqlite3.Connection = Conn):
+        return export_guard(export_mod.retry_failed, conn, job_id)
 
     # ------------------------------------------------------------------ batches
 

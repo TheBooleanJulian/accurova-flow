@@ -82,7 +82,7 @@ def _monotone_cubic(points: list[list[float]], xs: np.ndarray) -> np.ndarray:
     return out
 
 
-def tone_lut(r: dict[str, Any]) -> np.ndarray:
+def tone_lut(r: dict[str, Any], base_contrast: float = BASE_CONTRAST) -> np.ndarray:
     """Encoded luminance in (index / (LUT_SIZE-1)) -> encoded luminance out. Monotonic."""
     y = np.linspace(0.0, 1.0, LUT_SIZE)
     b, s, h, w = (r["blacks"] / 100, r["shadows"] / 100, r["highlights"] / 100, r["whites"] / 100)
@@ -91,7 +91,7 @@ def tone_lut(r: dict[str, Any]) -> np.ndarray:
     y = y + h * 2.0 * y ** 3 * (1 - y)
     y = y + w * 0.15 * y ** 4
     y = np.clip(y, 0.0, 1.0)
-    c = BASE_CONTRAST + r["contrast"] / 100
+    c = base_contrast + r["contrast"] / 100
     y = y - c * 0.6 * (2 * y ** 3 - 3 * y ** 2 + y)
     y = np.clip(y, 0.0, 1.0)
     y = _monotone_cubic(r["curve"], y)
@@ -120,7 +120,8 @@ def render(src: Source, recipe: dict[str, Any] | None) -> np.ndarray:
                         SHOULDER_KNEE + (1 - SHOULDER_KNEE) * (1 - (1 - t) ** p), lum).astype(np.float32)
 
     # Tone in encoded space via the LUT, applied as a ratio on linear RGB.
-    lut = tone_lut(r)
+    # The base look is for RAW only: JPEG/TIFF were already rendered by the camera or an editor.
+    lut = tone_lut(r, BASE_CONTRAST if src.raw else 0.0)
     lut_lin = srgb_to_linear(lut)  # 4096 entries: tone result straight back to linear
     li = (encode(lum2) * (LUT_SIZE - 1) + 0.5).astype(np.int32)
     out_lin = lut_lin[li]
@@ -137,10 +138,10 @@ def render(src: Source, recipe: dict[str, Any] | None) -> np.ndarray:
 
     e = encode(rgb)
     sat, vib = r["saturation"] / 100, r["vibrance"] / 100
-    # Base chroma always applies in process 1.
-    if True:
+    base_chroma = BASE_CHROMA if src.raw else 1.0
+    if sat or vib or base_chroma != 1.0:
         l = (0.2126 * e[..., 0] + 0.7152 * e[..., 1] + 0.0722 * e[..., 2])[..., None]
-        k = np.float32(BASE_CHROMA * (1 + sat))
+        k = np.float32(base_chroma * (1 + sat))
         if vib:
             r_, g_, b_ = e[..., 0], e[..., 1], e[..., 2]
             chroma = (np.maximum(np.maximum(r_, g_), b_) - np.minimum(np.minimum(r_, g_), b_))[..., None]

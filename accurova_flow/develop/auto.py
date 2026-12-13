@@ -6,6 +6,7 @@ They work on a 1024 px copy of the source, so they take well under a second.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from typing import Any
 
@@ -22,7 +23,7 @@ STRAIGHTEN_LIMIT = 15.0     # degrees: auto straighten never suggests more
 
 
 def _small(src: Source, edge: int = 1024) -> Source:
-    return Source(_resize_linear(src.rgb, edge), src.baseline_ev, src.full_size, src.shot_xy)
+    return dataclasses.replace(src, rgb=_resize_linear(src.rgb, edge))
 
 
 def _mean_luma(img: np.ndarray) -> float:
