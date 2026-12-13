@@ -327,3 +327,13 @@ def test_raw_preview_and_metadata(sample_raw, tmp_path):
     img = imaging.open_display_image(sample_raw, min_long_edge=1024)
     assert max(img.size) >= 1024
     assert (img.width >= img.height) == (m.width >= m.height)
+
+
+def test_files_without_iso_or_other_tags_still_import(tmp_path):
+    # Regression: a JPEG with only a capture time made read_metadata raise KeyError, failing the import.
+    f = tmp_path / "bare.jpg"
+    exif = Image.Exif()
+    exif.get_ifd(0x8769)[0x9003] = "2026:12:12 19:30:00"
+    Image.new("RGB", (40, 30), (100, 100, 100)).save(f, "JPEG", exif=exif)
+    m = imaging.read_metadata(f)
+    assert m.iso is None and m.captured_at == "2026-12-12T19:30:00"
