@@ -297,6 +297,24 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         guard(catalogue.get_project, conn, project_id)
         return catalogue.list_assets(conn, project_id, flag, min_rating, batch_id, label)
 
+    @app.get("/api/projects/{project_id}/stacks")
+    def project_stacks(project_id: str, gap: float = 2.0, distance: int = 12, conn: sqlite3.Connection = Conn):
+        """Burst stacks: photos seconds apart that look nearly the same, with the suggested best frame."""
+        from . import stacks as stacks_mod
+
+        guard(catalogue.get_project, conn, project_id)
+        stacks_mod.ensure_hashes(conn, settings.cache_dir, project_id)
+        found = stacks_mod.compute(conn, project_id, max(0.0, min(30.0, gap)), max(0, min(32, distance)))
+        return {"stacks": found, "gap": gap, "distance": distance}
+
+    @app.post("/api/projects/{project_id}/stacks/pick-best")
+    def project_pick_best(project_id: str, gap: float = 2.0, distance: int = 12, conn: sqlite3.Connection = Conn):
+        from . import stacks as stacks_mod
+
+        guard(catalogue.get_project, conn, project_id)
+        stacks_mod.ensure_hashes(conn, settings.cache_dir, project_id)
+        return {"picked": stacks_mod.pick_best(conn, project_id, gap, distance)}
+
     @app.get("/api/assets/{asset_id}")
     def asset(asset_id: str, conn: sqlite3.Connection = Conn):
         return guard(catalogue.get_asset, conn, asset_id)
