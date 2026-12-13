@@ -62,7 +62,7 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-18 | Batch rename (Exifinator port), including the event preset | Preview before apply; never renames originals, only exports | S |
 | P1-19 | Dashboard: per-batch progress, recent exports, active jobs | Matches catalogue counts | S |
 | P1-20 | Benchmark on real D850 NEFs; 1,000-photo acceptance run | Numbers recorded in `docs/benchmarks.md` | S |
-| P1-21 | Windows launcher: a `.bat` file now, a packaged installer later | Double-click starts Flow and opens the browser | S |
+| P1-21 | Windows: standalone window, automatic free port, single instance, Desktop/Start shortcuts ✅; packaged installer `.exe` (PyInstaller): to do | Double-click starts Flow in its own window | S |
 | P1-22 | XMP sidecar read/write for rating, label, flag and keywords (Lightroom-compatible) | Lightroom reads Flow ratings and the reverse | M |
 
 ## Phase 2: client delivery

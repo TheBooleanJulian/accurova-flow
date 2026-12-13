@@ -109,6 +109,7 @@ Originally proposed as an operation list. Built instead as a flat settings objec
 | Dependency | Why | Licence |
 |---|---|---|
 | fastapi, uvicorn | House standard for HTTP services | MIT, BSD-3 |
+| pywebview (Windows only) | Native app window over Edge WebView2, so Flow runs as a program rather than a browser tab (D17). Julian asked for this on 2026-12-13 | BSD-3 |
 | rawpy (LibRaw) | RAW decoding (D2) | MIT (LibRaw LGPL-2.1/CDDL) |
 | Pillow | JPEG/TIFF I/O, EXIF reading, resizing | MIT-CMU |
 | numpy | Pixel maths | BSD-3 |
@@ -137,6 +138,19 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - **Auto straighten** looks for lines with a structure tensor (smoothed gradients, coherence > 0.75, strongest 10% of edges) on a 1024 px render. Near-vertical lines decide first, weighted by a Gaussian around the frame's centre line (σ = 30% of the width), because verticals near the middle are what viewers judge and wide-angle lenses bend them least. If there are too few, near-horizontal lines (horizons, tables, stage edges) decide. The angle is then refined by a projection search (the rotation at which the edge map's column or row sums are sharpest), because pixel-level gradient angles are biased towards the axes. Limited to ±15°. Accurate to about 0.1° on test scenes.
 - **Rotation** is the new `rotate` setting (degrees, clockwise positive, as in Lightroom). It is applied last, bicubic, and cropped to the largest rectangle of the original aspect ratio with no empty corners. It is not copied with "Copy settings", like crops.
 - **Not yet:** perspective (keystone) correction of converging verticals, i.e. Lightroom's "Upright: Vertical". It needs a homography and is ticket P1-12d.
+
+<a id="d17"></a>
+## D17. Flow runs as a standalone program (accepted, Julian, 2026-12-13)
+
+**Context.** Port 8765 was taken by another local project, so Flow would not open, and Julian wants a program rather than a browser tab.
+
+**Decision.**
+- **Port:** `FLOW_PORT=auto` (the default) uses 8765 when it is free, otherwise any free port the OS gives. A pinned port that is busy stops with a clear message.
+- **Window:** a native window through pywebview, which on Windows uses Edge WebView2 (part of Windows 10/11). Without it, a chromeless Edge/Chrome `--app` window with its own profile, so Flow knows when it closes. Last resort: a browser tab. Closing the window stops the server.
+- **Single instance:** a running Flow writes `data/flow.instance.json` with its URL. A second start checks that URL answers `/api/health` with `"app": "Accurova Flow"` (not just any program on that port) and opens a window onto it instead of starting a second server on the same catalogue.
+- **Windows launch:** `Run Accurova Flow.bat` uses `pythonw` (no console) and creates Desktop and Start menu shortcuts with the brand-mark icon on first run (`python -m accurova_flow.shortcut`). Logs go to `data/flow.log`.
+
+**Not yet:** a single installer `.exe` (PyInstaller) with no Python setup, which is ticket P1-21.
 
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)

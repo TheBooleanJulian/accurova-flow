@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 (2026-12-13)
+
+- Runs as a standalone program: its own window (Edge WebView2 via pywebview on Windows), Desktop and Start menu shortcuts, no console window; closing the window stops Flow.
+- Picks a free port automatically (8765 when free), so it no longer clashes with other local projects. `FLOW_PORT` can still pin one.
+- Starting Flow while it is already running opens a window onto the running copy.
+
 ## 0.4.0 (2026-12-13)
 
 - Auto exposure (Shift+A): brings the photo to a good overall brightness without blowing more highlights than the camera did.
