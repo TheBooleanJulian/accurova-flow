@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0 (2026-12-14)
+
+- **Lightroom ratings come into Flow** (P1-22, read side). On import, Flow reads the XMP that Lightroom saved: the `.xmp` sidecar next to a RAW, or the XMP inside JPEG, TIFF and DNG files. It takes the stars, rejects, colour labels and keywords.
+- **Cull → Lightroom…** shows which photos changed in Lightroom since, and what would change, before you apply. Flow's Picks are kept: Lightroom stores Picks in its catalogue, not in XMP.
+- Keywords show in Cull's side panel.
+- Nothing is written to your files. Writing Flow's ratings back for Lightroom is waiting on a decision (D25).
+
 ## 0.12.0 (2026-12-14)
 
 - **1:1 zoom in Develop** (P1-13b): click the photo to see that spot at 100 %, drag to move around, click again or press Z / Esc to fit. The zoom menu in the toolbar also has 50 % and 200 %. Zoomed views are rendered from the full-size file, through exactly the same steps as an export, so sharpening, noise reduction and grain can be judged properly.

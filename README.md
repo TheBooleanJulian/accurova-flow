@@ -22,11 +22,12 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## Status
 
-**Phase 0 done, Phase 1 under way (v0.12.0).** What works today and what doesn't:
+**Phase 0 done, Phase 1 under way (v0.13.0).** What works today and what doesn't:
 
 | Works | Not yet |
 |---|---|
 | **Ingest a memory card** (VaultFlow's engine): dry run, shoots split by time with thumbnails, dated vault folders, duplicates skipped, copyright written, verified, "safe to format" only when all files check out, then imported into new or existing projects | Develop: lens correction (needs a licence decision, see D23) |
+| **Lightroom XMP read:** stars, rejects, colour labels and keywords from sidecars and embedded XMP, on import and on demand (Cull → Lightroom…) | Writing XMP for Lightroom: waiting on a decision (D25) |
 | Projects and clients, with a cover photo per project (chosen automatically or set in Cull) | Relink moved originals: P1-10b |
 | Import a folder (RAW, JPEG, TIFF) by reference, with subfolders and external drives | Card ingest on a real D850 card and slow USB reader: not yet tried |
 | Resumable imports, duplicate detection, full-file hashes in the background | LUT (.cube) files: P1-15b |

@@ -1,6 +1,6 @@
 [project]
 name = "accurova-flow"
-version = "0.12.0"
+version = "0.13.0"
 description = "Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver."
 requires-python = ">=3.11"
 license = { text = "AGPL-3.0-or-later OR LicenseRef-Accurova-Commercial" }
