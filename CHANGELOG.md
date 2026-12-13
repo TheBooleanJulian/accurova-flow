@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 (2026-12-13)
+
+- Presets in Develop: six starters (Corporate Neutral, Warm Event, Concert Cinematic, Natural Portrait, Clean Product, Creative / Anime Convention), an Amount slider, hover to preview on the current photo, click to apply (to Ctrl+clicked photos too), save your own from a photo, favourites.
+- Presets page: favourite, delete your own (with confirmation), import and export as JSON.
+- Batch sync: adaptive (keeps each photo's exposure and white balance, optionally matches brightness), full (all but straightening) or selective.
+
 ## 0.5.2 (2026-12-13)
 
 - Fixed: Flow could open another local project (a dev server on the same port) instead of itself. It now prefers port 47615, treats a port as busy if anything answers on it, holds its port exclusively, and only opens the window after checking the page is Accurova Flow.

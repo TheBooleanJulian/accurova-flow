@@ -62,6 +62,7 @@ async function route() {
     else if (view === "cull") await viewCull(arg || lastProject);
     else if (view === "develop") await viewDevelop(arg || lastProject, location.hash.split("/")[3]);
     else if (view === "deliver") await viewDeliver(arg || lastProject, location.hash.split("/")[3]);
+    else if (view === "presets") await viewPresets();
     else if (view === "settings") await viewSettings();
     else if (view === "jobs") await viewJobs();
     else await viewDashboard();
@@ -510,6 +511,7 @@ async function viewDevelop(projectId, assetId) {
       <button class="btn btn--sm" id="dv-redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
       <button class="btn btn--sm" id="dv-copy" title="Copy settings (Ctrl+Shift+C)">Copy</button>
       <button class="btn btn--sm" id="dv-paste" title="Paste settings to this photo, or to the selected photos (Ctrl+Shift+V)">Paste</button>
+      <button class="btn btn--sm" id="dv-sync" title="Sync this photo's settings to the selected photos (Ctrl+click in the strip) or to all">Sync…</button>
       <button class="btn btn--sm" id="dv-reset" title="Reset all settings">Reset all</button>
     </div>
     <div class="dev-body">
@@ -523,6 +525,9 @@ async function viewDevelop(projectId, assetId) {
             <canvas id="dv-warp" width="512" height="512" class="dev-warp" title="Drag a node to shift that hue and saturation. Double-click a node to reset it."></canvas>
             <div class="dev-histinfo mono"><span class="dev-skinkey" title="Skin tones of every complexion sit near this line">– – skin</span><span id="dv-warpinfo"></span><button class="btn btn--sm btn--ghost dev-mini" id="dv-warp-reset" title="Reset the warper">Reset</button></div></div>
         </div>
+        <h3 class="dev-h3row">Presets <span><button class="btn btn--sm btn--ghost" id="dv-savepreset" title="Save this photo's settings as a preset">Save…</button></span></h3>
+        <div class="dev-slider" title="How strongly a preset is applied"><label for="dv-amount">Amount</label><input type="range" id="dv-amount" min="0" max="150" step="5" value="100"><span class="mono dev-num" id="dv-amount-num" style="border:0">100%</span></div>
+        <div class="dev-presets" id="dv-presets"></div>
         <div id="dv-sliders"></div>
         <h3>Tone curve</h3>
         <canvas id="dv-curve" width="512" height="512" class="dev-curve" title="Drag points. Click to add. Double-click a point to remove it."></canvas>
@@ -561,6 +566,8 @@ async function viewDevelop(projectId, assetId) {
     const isRaw = assets[idx].file_format === "raw";
     $("#row-kelvin").hidden = !isRaw;
     $("#row-temperature").hidden = isRaw && !st.settings.temperature;
+    // On RAW the Kelvin slider is "Temp"; a preset's relative warm/cool shift shows as "Warmth".
+    $("#row-temperature label").textContent = isRaw ? "Warmth" : "Temp";
     const k = st.settings.kelvin || st.asShot;
     $("#sl-kelvin").min = 0; $("#sl-kelvin").max = 1000; $("#sl-kelvin").step = 1;
     if (k) { $("#sl-kelvin").value = kToPos(k); $("#num-kelvin").value = k; }
@@ -888,6 +895,99 @@ async function viewDevelop(projectId, assetId) {
     $("#dv-histinfo").innerHTML = `<span class="${h.clipped_shadows > 0.005 ? "soft" : ""}">◀ ${(h.clipped_shadows * 100).toFixed(1)}% black</span><span class="${h.clipped_highlights > 0.005 ? "soft" : ""}">${(h.clipped_highlights * 100).toFixed(1)}% white ▶</span>`;
   }
 
+  // ---- presets: hover to preview on this photo, click to apply (to Ctrl+clicked photos too)
+  let presetList = [];
+  let hoverTimer = null;
+  const amount = () => Number($("#dv-amount").value) / 100;
+  async function loadPresets() {
+    presetList = (await api("/api/presets")).presets;
+    const byCat = {};
+    presetList.forEach((p) => (byCat[p.favourite ? "★ Favourites" : p.category] ||= []).push(p));
+    $("#dv-presets").innerHTML = Object.entries(byCat).map(([cat, ps]) => `<div class="dev-pcat">${esc(cat)}</div>` +
+      ps.map((p) => `<button class="dev-preset" data-id="${p.id}" title="Hover to preview, click to apply">${esc(p.name)}</button>`).join("")).join("");
+  }
+  $("#dv-amount").oninput = (e) => { $("#dv-amount-num").textContent = `${e.target.value}%`; };
+  $("#dv-presets").addEventListener("mouseover", (e) => {
+    const b = e.target.closest(".dev-preset");
+    if (!b) return;
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(async () => {
+      const out = await api(`/api/presets/${b.dataset.id}/preview`, { method: "POST", body: { asset_id: assets[idx].id, intensity: amount() } }).catch(() => null);
+      if (out && b.matches(":hover")) { st.previewing = st.previewing || st.settings; st.settings = out.settings; rerender(); }
+    }, 180);
+  });
+  $("#dv-presets").addEventListener("mouseleave", () => {
+    clearTimeout(hoverTimer);
+    if (st.previewing) { st.settings = st.previewing; st.previewing = null; rerender(); }
+  });
+  $("#dv-presets").addEventListener("click", async (e) => {
+    const b = e.target.closest(".dev-preset");
+    if (!b) return;
+    if (st.previewing) { st.settings = st.previewing; st.previewing = null; }
+    const ids = st.selected.size ? [...st.selected] : [assets[idx].id];
+    try {
+      const r = await api(`/api/presets/${b.dataset.id}/apply`, { method: "POST", body: { asset_ids: ids, intensity: amount() } });
+      toast(r.changed ? `${b.textContent} applied to ${r.changed} photo${r.changed === 1 ? "" : "s"}.` : "Already applied.");
+      ids.forEach((id) => { const a = assets.find((x) => x.id === id); if (a) { a.has_recipe = 1; a._v = Date.now(); } });
+      if (ids.includes(assets[idx].id)) { applyMeta(await api(`/api/assets/${assets[idx].id}/recipe`)); rerender(); }
+      renderStrip();
+    } catch (err) { toast(err.message, true); }
+  });
+  $("#dv-savepreset").onclick = () => {
+    const dlg = $("#dialog");
+    const groups = [["tone", "Tone"], ["presence", "Presence"], ["curve", "Tone curve"], ["color_warper", "Colour warper"],
+      ["white_balance", "White balance"], ["exposure", "Exposure"]];
+    dlg.innerHTML = `<form method="dialog"><div class="dialog__body">
+        <h2 class="panel__title" style="margin:0">Save preset</h2>
+        <div class="row"><label class="field"><span class="field__label label">Name</span><input class="input" name="name" required></label>
+        <label class="field"><span class="field__label label">Category</span><input class="input" name="category" value="My presets"></label></div>
+        <div class="dev-checks">${groups.map(([g, l], i) => `<label><input type="checkbox" name="g" value="${g}" ${i < 4 ? "checked" : ""}> ${l}</label>`).join("")}</div>
+        <p class="muted" style="margin:0">Exposure and white balance are left out by default, so the preset works across differently lit photos.</p>
+      </div><div class="dialog__foot"><button class="btn btn--ghost" value="cancel" formnovalidate>Cancel</button><button class="btn btn--primary" value="ok">Save</button></div></form>`;
+    dlg.showModal();
+    dlg.querySelector("form").onsubmit = async (e) => {
+      if (e.submitter?.value !== "ok") return;
+      e.preventDefault();
+      const f = new FormData(e.target);
+      try {
+        await api("/api/presets", { method: "POST", body: { name: f.get("name"), category: f.get("category"), from_asset_id: assets[idx].id, groups: f.getAll("g") } });
+        dlg.close(); toast("Preset saved."); loadPresets();
+      } catch (err) { toast(err.message, true); }
+    };
+  };
+
+  // ---- batch sync
+  $("#dv-sync").onclick = () => {
+    const dlg = $("#dialog");
+    const n = st.selected.size;
+    const groups = [["white_balance", "White balance"], ["exposure", "Exposure"], ["tone", "Tone"], ["presence", "Presence"],
+      ["curve", "Tone curve"], ["color_warper", "Colour warper"], ["geometry", "Straightening"]];
+    dlg.innerHTML = `<form method="dialog"><div class="dialog__body">
+        <h2 class="panel__title" style="margin:0">Sync ${esc(assets[idx].original_filename)} to ${n ? `${n} selected photo${n === 1 ? "" : "s"}` : `all ${assets.length - 1} other photos in the strip`}</h2>
+        <label><input type="radio" name="mode" value="adaptive" checked> <strong>Adaptive</strong>: the look (tone, colour, curve, warper); each photo keeps its own exposure and white balance</label>
+        <label style="padding-left:24px"><input type="checkbox" name="match"> and match each photo's brightness to this one</label>
+        <label><input type="radio" name="mode" value="full"> <strong>Full</strong>: everything except straightening</label>
+        <label><input type="radio" name="mode" value="selective"> <strong>Selective</strong>: only these</label>
+        <div class="dev-checks" style="padding-left:24px">${groups.map(([g, l]) => `<label><input type="checkbox" name="g" value="${g}"> ${l}</label>`).join("")}</div>
+        <p class="muted" style="margin:0">Each photo gets its own undoable history step. Ctrl+click photos in the strip to choose them.</p>
+      </div><div class="dialog__foot"><button class="btn btn--ghost" value="cancel" formnovalidate>Cancel</button><button class="btn btn--primary" value="ok">Sync</button></div></form>`;
+    dlg.showModal();
+    dlg.querySelector("form").onsubmit = async (e) => {
+      if (e.submitter?.value !== "ok") return;
+      e.preventDefault();
+      const f = new FormData(e.target);
+      const targets = n ? [...st.selected] : assets.map((a) => a.id).filter((id) => id !== assets[idx].id);
+      const btn = e.submitter; btn.disabled = true; btn.textContent = "Syncing…";
+      try {
+        const r = await api("/api/recipes/sync", { method: "POST", body: { source_id: assets[idx].id, target_ids: targets, mode: f.get("mode"), keys: f.getAll("g"), match_exposure: !!f.get("match") } });
+        dlg.close();
+        toast(`Synced to ${r.changed} photo${r.changed === 1 ? "" : "s"}.`);
+        targets.forEach((id) => { const a = assets.find((x) => x.id === id); if (a) { a.has_recipe = 1; a._v = Date.now(); } });
+        renderStrip();
+      } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = "Sync"; }
+    };
+  };
+
   // ---- buttons and keys
   const step = async (kind) => { applyMeta(await api(`/api/assets/${assets[idx].id}/${kind}`, { method: "POST" })); assets[idx]._v = Date.now(); rerender(); };
   $("#dv-undo").onclick = () => step("undo");
@@ -955,7 +1055,7 @@ async function viewDevelop(projectId, assetId) {
   window.addEventListener("resize", onResize);
   teardown = () => { st.alive = false; document.removeEventListener("keydown", onKey); window.removeEventListener("resize", onResize); };
 
-  await open(idx);
+  await Promise.all([open(idx), loadPresets()]);
 }
 
 // ------------------------------------------------------------------ deliver (export)
@@ -1079,6 +1179,39 @@ async function viewDeliver(projectId, batchId) {
   await Promise.all([preview(), loadJobs()]);
   const poll = setInterval(loadJobs, 2000);
   teardown = () => clearInterval(poll);
+}
+
+// ------------------------------------------------------------------ presets page
+
+async function viewPresets() {
+  const { presets } = await api("/api/presets");
+  main.innerHTML = `<div class="page-head"><div><h1>Presets</h1><p>Apply presets in Develop (hover to preview). Starter presets can be favourited but not deleted.</p></div>
+      <div class="row"><button class="btn" id="pr-import">Import…</button><button class="btn" id="pr-export">Export all</button><input type="file" id="pr-file" accept=".json,application/json" hidden></div></div>
+    <div class="panel"><table class="table"><thead><tr><th>★</th><th>Name</th><th>Category</th><th>Settings</th><th></th></tr></thead><tbody>
+    ${presets.map((p) => `<tr><td><button class="btn btn--sm btn--ghost" data-fav="${p.id}" data-on="${p.favourite ? 1 : 0}" title="Favourite">${p.favourite ? "★" : "☆"}</button></td>
+      <td>${esc(p.name)}</td><td>${esc(p.category)}</td>
+      <td class="mono muted" style="font-size:11.5px">${Object.entries(p.settings).map(([k, v]) => `${k} ${Array.isArray(v) ? "…" : v}`).join(", ")}</td>
+      <td>${p.builtin ? "" : `<button class="btn btn--sm" data-del="${p.id}" data-name="${esc(p.name)}">Delete</button>`}</td></tr>`).join("")}
+    </tbody></table></div>`;
+  main.querySelectorAll("[data-fav]").forEach((b) => (b.onclick = async () => { await api(`/api/presets/${b.dataset.fav}`, { method: "PATCH", body: { favourite: b.dataset.on !== "1" } }); viewPresets(); }));
+  main.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
+    if (!confirm(`Delete the preset "${b.dataset.name}"? Photos it was applied to keep their settings.`)) return;
+    try { await api(`/api/presets/${b.dataset.del}`, { method: "DELETE" }); viewPresets(); } catch (err) { toast(err.message, true); }
+  }));
+  $("#pr-export").onclick = async () => {
+    const data = await api("/api/presets/export");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    a.download = "accurova-flow-presets.json"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  $("#pr-import").onclick = () => $("#pr-file").click();
+  $("#pr-file").onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try { const r = await api("/api/presets/import", { method: "POST", body: JSON.parse(await file.text()) }); toast(`${r.added} preset${r.added === 1 ? "" : "s"} imported.`); viewPresets(); }
+    catch (err) { toast(err.message.includes("JSON") ? "That file is not a presets file." : err.message, true); }
+  };
 }
 
 // ------------------------------------------------------------------ jobs and settings

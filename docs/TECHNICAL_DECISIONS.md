@@ -164,6 +164,21 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - **Manifest:** `_manifest_<id>.json` and `.csv` in the export folder: every file with its original, size and SHA-256. Each written file becomes an `asset_versions` row (`kind = export`) and the photo's status becomes `exported`.
 - **Not yet:** watermarks (Phase 2 previews), 16-bit TIFF, Display P3/Adobe RGB output, ExifTool for IPTC/XMP fields and maker notes (lens names), batch rename of exports (P1-18).
 
+<a id="d19"></a>
+## D19. Presets and batch sync (accepted, 2026-12-13)
+
+- **Presets are partial recipes** (only the settings they set), stored in `presets` (migration 0005) with a category and a favourite flag. Six starter presets in the brief's categories: Corporate Neutral, Warm Event, Concert Cinematic, Natural Portrait, Clean Product, Creative / Anime Convention. Starter presets can't be deleted. Julian's own presets can be, after a confirmation, and photos keep their settings.
+- **Amount** works like Lightroom's: at 100% the preset's values apply as they are; below, each setting moves that fraction of the way from the photo's current value. Curves blend towards a straight line and warper moves scale. So applying a preset twice changes nothing, and stacking two presets combines their different settings while the later one wins where they overlap. Each application is one undoable history step per photo.
+- **Saving** a preset from a photo takes the chosen groups. By default these are tone, presence, curve and warper, not exposure or white balance, so a preset travels across differently lit photos. White balance in a preset is the relative warm/cool shift, which works on RAW and JPEG alike.
+- **Hover preview:** hovering a preset renders the current photo with it applied, without saving.
+- **Import/export:** a JSON file (`"format": "accurova-flow-presets"`). Name clashes on import get "(imported)". Lightroom XMP preset import is not done.
+- **Batch sync** from the photo on screen to the Ctrl+clicked photos (or all in the strip):
+  - **Adaptive** copies the look but keeps each photo's exposure and white balance. Optionally it matches each target's exposure so its rendered mean brightness equals the source's (bisection, like auto exposure).
+  - **Full** copies everything except straightening.
+  - **Selective** copies the chosen groups.
+  - Straightening (and later crops, masks and retouching) never syncs unless chosen in Selective.
+- **Not yet:** 3D LUT (.cube) files as a separate concept from presets (P1-15b).
+
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)
 
