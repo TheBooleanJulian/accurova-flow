@@ -467,6 +467,7 @@ const SLIDER_GROUPS = [
   ["White balance", [["kelvin", "Temp"], ["temperature", "Temp"], ["tint", "Tint"]]],
   ["Tone", [["exposure", "Exposure"], ["contrast", "Contrast"], ["highlights", "Highlights"], ["shadows", "Shadows"], ["whites", "Whites"], ["blacks", "Blacks"]]],
   ["Presence", [["vibrance", "Vibrance"], ["saturation", "Saturation"]]],
+  ["Geometry", [["rotate", "Angle"]]],
 ];
 const LABEL = { ...Object.fromEntries(SLIDER_GROUPS.flatMap(([, s]) => s)), kelvin: "Temp (K)", warp: "Colour warper", curve: "Tone curve" };
 // Kelvin slider runs linearly in mired (1e6/K), which is how temperature differences are perceived.
@@ -511,11 +512,13 @@ async function viewDevelop(projectId, assetId) {
       <div class="dev-strip" id="dv-strip"></div>
       <div class="dev-stage" id="dv-stage"><img id="dv-img" alt=""><div class="dev-status mono" id="dv-status">Decoding RAW…</div></div>
       <aside class="inspector dev-panel" id="dv-panel">
-        <canvas id="dv-hist" width="560" height="200" class="dev-hist"></canvas>
-        <div class="dev-histinfo mono" id="dv-histinfo"></div>
-        <h3 class="dev-h3row">Colour warper <span><button class="btn btn--sm btn--ghost" id="dv-warp-reset" title="Reset the warper">Reset</button></span></h3>
-        <canvas id="dv-warp" width="512" height="512" class="dev-warp" title="Drag a node to shift that hue and saturation. Double-click a node to reset it."></canvas>
-        <div class="dev-histinfo mono"><span class="dev-skinkey">– – skin tone line</span><span id="dv-warpinfo"></span></div>
+        <div class="dev-scopes">
+          <div><h3>Histogram</h3><canvas id="dv-hist" width="320" height="320" class="dev-hist"></canvas>
+            <div class="dev-histinfo mono" id="dv-histinfo"></div></div>
+          <div><h3>Colour warper</h3>
+            <canvas id="dv-warp" width="512" height="512" class="dev-warp" title="Drag a node to shift that hue and saturation. Double-click a node to reset it."></canvas>
+            <div class="dev-histinfo mono"><span class="dev-skinkey" title="Skin tones of every complexion sit near this line">– – skin</span><span id="dv-warpinfo"></span><button class="btn btn--sm btn--ghost dev-mini" id="dv-warp-reset" title="Reset the warper">Reset</button></div></div>
+        </div>
         <div id="dv-sliders"></div>
         <h3>Tone curve</h3>
         <canvas id="dv-curve" width="512" height="512" class="dev-curve" title="Drag points. Click to add. Double-click a point to remove it."></canvas>
@@ -532,7 +535,12 @@ async function viewDevelop(projectId, assetId) {
       <input type="range" id="sl-${key}" data-key="${key}">
       <input class="input input--mono dev-num" id="num-${key}" data-key="${key}">
     </div>`).join("")}`).join("");
-  $("#dv-sliders h3").classList.add("dev-h3row");
+  const heads = [...document.querySelectorAll("#dv-sliders h3")];
+  heads.forEach((h) => h.classList.add("dev-h3row"));
+  heads.find((h) => h.textContent === "Tone").insertAdjacentHTML("beforeend",
+    `<span><button class="btn btn--sm btn--ghost" id="dv-autoexp" title="Auto exposure (Shift+A)">Auto</button></span>`);
+  heads.find((h) => h.textContent === "Geometry").insertAdjacentHTML("beforeend",
+    `<span><button class="btn btn--sm btn--ghost" id="dv-autostraight" title="Auto straighten by vertical lines near the centre, else by horizontal lines (Shift+S)">Auto straighten</button></span>`);
   $("#dv-sliders h3").insertAdjacentHTML("beforeend", `<span>
     <button class="btn btn--sm btn--ghost" id="dv-pick" title="White-balance eyedropper (W): click a neutral grey or white in the photo">Pick</button>
     <button class="btn btn--sm btn--ghost" id="dv-asshot" title="Back to the camera's white balance">As shot</button></span>`);
@@ -542,7 +550,7 @@ async function viewDevelop(projectId, assetId) {
       ${a.preview_state === "ready" ? `<img loading="lazy" src="/api/assets/${a.id}/thumb.jpg?v=${a._v || 0}" alt="">` : ""}
       ${a.has_recipe ? `<span class="dev-badge" title="Edited"></span>` : ""}</div>`;
   }
-  const renderStrip = () => { $("#dv-strip").innerHTML = assets.map(stripTile).join(""); $(`.dev-thumb[data-i="${idx}"]`)?.scrollIntoView({ block: "nearest" }); };
+  const renderStrip = () => { $("#dv-strip").innerHTML = assets.map(stripTile).join(""); $(`.dev-thumb[data-i="${idx}"]`)?.scrollIntoView({ block: "nearest", inline: "center" }); };
 
   function syncControls() {
     const sl = st.meta.sliders;
@@ -558,9 +566,10 @@ async function viewDevelop(projectId, assetId) {
     for (const [key, spec] of Object.entries(sl)) {
       const r = $(`#sl-${key}`), n = $(`#num-${key}`);
       if (!r) continue;
-      r.min = spec.min; r.max = spec.max; r.step = key === "exposure" ? 0.05 : 1;
+      const fine = key === "exposure" || key === "rotate";
+      r.min = spec.min; r.max = spec.max; r.step = fine ? 0.05 : 1;
       r.value = st.settings[key];
-      n.value = key === "exposure" ? Number(st.settings[key]).toFixed(2) : st.settings[key];
+      n.value = fine ? Number(st.settings[key]).toFixed(2) : st.settings[key];
       r.closest(".dev-slider").classList.toggle("is-changed", st.settings[key] !== spec.default);
     }
     drawWarp();
@@ -637,7 +646,7 @@ async function viewDevelop(projectId, assetId) {
     }
     if (!key || e.target.type !== "range") return;
     st.settings = { ...st.settings, [key]: Number(e.target.value) };
-    $(`#num-${key}`).value = key === "exposure" ? Number(e.target.value).toFixed(2) : e.target.value;
+    $(`#num-${key}`).value = key === "exposure" || key === "rotate" ? Number(e.target.value).toFixed(2) : e.target.value;
     rerender();
   });
   $("#dv-sliders").addEventListener("change", (e) => {
@@ -687,6 +696,23 @@ async function viewDevelop(projectId, assetId) {
       rerender();
     } catch (err) { toast(err.message, true); }
   });
+
+  // ---- auto exposure / auto straighten (saved as one undoable step each)
+  async function autoTool(tool, label) {
+    const btn = tool === "exposure" ? $("#dv-autoexp") : $("#dv-autostraight");
+    btn.disabled = true;
+    try {
+      const out = await api(`/api/assets/${assets[idx].id}/auto`, { method: "POST", body: { tool, settings: st.settings } });
+      const changes = tool === "exposure" ? { exposure: out.exposure } : { rotate: out.rotate };
+      st.settings = { ...st.settings, ...changes };
+      await save(changes, label);
+      rerender();
+      if (tool === "straighten") toast(`Straightened by ${Math.abs(out.rotate).toFixed(2)}° using ${out.basis} lines.`);
+    } catch (err) { toast(err.message, true); }
+    finally { btn.disabled = false; }
+  }
+  $("#dv-autoexp").onclick = () => autoTool("exposure", "auto exposure");
+  $("#dv-autostraight").onclick = () => autoTool("straighten", "auto straighten");
 
   // ---- colour warper (hue/saturation mesh over a vectorscope)
   const wv = $("#dv-warp"), wx = wv.getContext("2d");
@@ -865,11 +891,11 @@ async function viewDevelop(projectId, assetId) {
   $("#dv-before").onclick = () => { st.before = !st.before; $("#dv-before").classList.toggle("is-active", st.before); rerender(); };
   $("#dv-reset").onclick = async () => { applyMeta(await api(`/api/assets/${assets[idx].id}/reset`, { method: "POST", body: {} })); rerender(); };
   const copy = () => {
-    const { process, ...rest } = st.settings;
+    const { process, rotate, ...rest } = st.settings;  // geometry is per photo, like crops
     clipboard = rest;
     try { localStorage.setItem("flow_clipboard", JSON.stringify(rest)); } catch (e) {}
     $("#dv-paste").disabled = false;
-    toast("Settings copied. Crops, masks and retouching are never copied.");
+    toast("Settings copied. Straightening, crops, masks and retouching are never copied.");
   };
   const paste = async () => {
     if (!clipboard) return;
@@ -911,6 +937,8 @@ async function viewDevelop(projectId, assetId) {
     else if (ctrl && e.shiftKey && (k === "v" || k === "V")) paste();
     else if (k === "\\") $("#dv-before").click();
     else if ((k === "w" || k === "W") && !ctrl) setPicking(!st.picking);
+    else if (k === "A" && e.shiftKey && !ctrl) autoTool("exposure", "auto exposure");
+    else if (k === "S" && e.shiftKey && !ctrl) autoTool("straighten", "auto straighten");
     else if (k === "Escape" && st.picking) setPicking(false);
     else if (k === "ArrowRight" && e.target.type !== "range") open(idx + 1);
     else if (k === "ArrowLeft" && e.target.type !== "range") open(idx - 1);
