@@ -78,6 +78,11 @@ class PickIn(BaseModel):
     y: float = Field(ge=0, le=1)   # fraction of the image height, from the top
 
 
+class AutoIn(BaseModel):
+    tool: str                                 # "exposure" or "straighten"
+    settings: dict[str, Any] | None = None    # unsaved settings from the UI; None = the saved recipe
+
+
 class ResetIn(BaseModel):
     keys: list[str] | None = None
 
@@ -323,6 +328,23 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
                             "red_angle_deg": round(math.degrees(warp_mod.RED_ANGLE), 3),
                             "skin_angle_deg": round(warp_mod.SKIN_ANGLE_DEG, 2), "max_shift": warp_mod.MAX_SHIFT}
         return out
+
+    @app.post("/api/assets/{asset_id}/auto")
+    def auto_tool(asset_id: str, body: AutoIn, conn: sqlite3.Connection = Conn):
+        """Auto exposure / auto straighten. Returns suggested changes; the UI saves them as an edit."""
+        from .develop import auto as auto_mod
+
+        src = source_for(conn, asset_id, 4096)
+        current = develop_guard(recipe_mod.normalize, body.settings) if body.settings is not None \
+            else edits.get(conn, asset_id)["settings"]
+        if body.tool == "exposure":
+            return auto_mod.auto_exposure(src, current)
+        if body.tool == "straighten":
+            out = auto_mod.auto_straighten(src, current)
+            if not out["found"]:
+                raise HTTPException(422, "No clear vertical or horizontal lines to straighten by.")
+            return out
+        raise HTTPException(400, "Unknown auto tool.")
 
     @app.post("/api/assets/{asset_id}/wb-pick")
     def wb_pick(asset_id: str, body: PickIn, conn: sqlite3.Connection = Conn):

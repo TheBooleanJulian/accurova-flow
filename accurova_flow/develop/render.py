@@ -14,6 +14,8 @@ Order of operations (fixed for process 1):
 5. Colour              vibrance and saturation on encoded values
 6. Colour warper       hue/saturation mesh on the Cb/Cr plane (warp.py)
 7. Output              sRGB, 8-bit
+8. Geometry            rotation (straighten), cropped to the largest rectangle of the
+                       original aspect ratio that has no empty corners
 
 Shadows/highlights are global tone controls in this process version, not
 Lightroom's local (spatially adaptive) ones. A local version is ticket P1-12b.
@@ -26,7 +28,10 @@ from __future__ import annotations
 
 from typing import Any
 
+import math
+
 import numpy as np
+from PIL import Image
 
 from . import warp, wb
 from .recipe import normalize
@@ -143,7 +148,27 @@ def render(src: Source, recipe: dict[str, Any] | None) -> np.ndarray:
             k = k * (1 + vib * (1 - np.clip(chroma, 0, 1)) ** 2) if vib > 0 else k * (1 + vib)
         e = np.clip(l + (e - l) * k, 0.0, 1.0)
     e = warp.apply(e, r["warp"])
-    return (e * 255 + 0.5).astype(np.uint8)
+    out = (e * 255 + 0.5).astype(np.uint8)
+    if r["rotate"]:
+        out = rotate_crop(out, r["rotate"])
+    return out
+
+
+def inscribed_scale(w: int, h: int, degrees: float) -> float:
+    """Largest s so an axis-aligned (s*w, s*h) rectangle fits inside a w x h image rotated by degrees."""
+    a = math.radians(abs(degrees))
+    c, s = math.cos(a), math.sin(a)
+    return min(w / (w * c + h * s), h / (w * s + h * c))
+
+
+def rotate_crop(img: np.ndarray, degrees: float) -> np.ndarray:
+    """Rotate clockwise by degrees (bicubic) and crop to the largest same-aspect rectangle inside."""
+    h, w = img.shape[:2]
+    rot = Image.fromarray(img).rotate(-degrees, resample=Image.Resampling.BICUBIC, expand=False)
+    s = inscribed_scale(w, h, degrees)
+    cw, ch = max(1, int(w * s)), max(1, int(h * s))
+    left, top = (w - cw) // 2, (h - ch) // 2
+    return np.asarray(rot.crop((left, top, left + cw, top + ch)))
 
 
 def histogram(img: np.ndarray, step: int = 2) -> dict[str, Any]:
