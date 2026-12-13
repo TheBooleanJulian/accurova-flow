@@ -132,3 +132,8 @@ body { overflow: hidden; }
 .dev-history { margin: 0; padding-left: 18px; font-size: 11.5px; color: var(--ink-muted); }
 .dev-history .is-undone { opacity: 0.45; text-decoration: line-through; }
 .btn.is-active { color: var(--cyan-ink); border-color: var(--cyan-ink); }
+.dev-h3row { display: flex; align-items: center; justify-content: space-between; }
+.dev-h3row .btn--sm { height: 20px; padding: 0 var(--space-2); font-size: 10px; }
+.dev-warp { width: 100%; aspect-ratio: 1; border-radius: var(--radius-sm); touch-action: none; cursor: pointer; display: block; }
+.dev-skinkey { color: var(--warning); }
+.dev-stage.is-picking img { cursor: crosshair; }

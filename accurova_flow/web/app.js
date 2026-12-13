@@ -464,11 +464,15 @@ async function viewCull(projectId) {
 // ------------------------------------------------------------------ develop
 
 const SLIDER_GROUPS = [
-  ["White balance", [["temperature", "Temp"], ["tint", "Tint"]]],
+  ["White balance", [["kelvin", "Temp"], ["temperature", "Temp"], ["tint", "Tint"]]],
   ["Tone", [["exposure", "Exposure"], ["contrast", "Contrast"], ["highlights", "Highlights"], ["shadows", "Shadows"], ["whites", "Whites"], ["blacks", "Blacks"]]],
   ["Presence", [["vibrance", "Vibrance"], ["saturation", "Saturation"]]],
 ];
-const LABEL = Object.fromEntries(SLIDER_GROUPS.flatMap(([, s]) => s));
+const LABEL = { ...Object.fromEntries(SLIDER_GROUPS.flatMap(([, s]) => s)), kelvin: "Temp (K)", warp: "Colour warper", curve: "Tone curve" };
+// Kelvin slider runs linearly in mired (1e6/K), which is how temperature differences are perceived.
+const K_MIN = 2000, K_MAX = 25000, M_HI = 1e6 / K_MIN, M_LO = 1e6 / K_MAX;
+const kToPos = (k) => Math.round(((M_HI - 1e6 / k) / (M_HI - M_LO)) * 1000);
+const posToK = (p) => Math.round(1e6 / (M_HI - (p / 1000) * (M_HI - M_LO)) / 10) * 10;
 let clipboard = null;
 try { clipboard = JSON.parse(localStorage.getItem("flow_clipboard") || "null"); } catch (e) {}
 
@@ -509,6 +513,9 @@ async function viewDevelop(projectId, assetId) {
       <aside class="inspector dev-panel" id="dv-panel">
         <canvas id="dv-hist" width="560" height="200" class="dev-hist"></canvas>
         <div class="dev-histinfo mono" id="dv-histinfo"></div>
+        <h3 class="dev-h3row">Colour warper <span><button class="btn btn--sm btn--ghost" id="dv-warp-reset" title="Reset the warper">Reset</button></span></h3>
+        <canvas id="dv-warp" width="512" height="512" class="dev-warp" title="Drag a node to shift that hue and saturation. Double-click a node to reset it."></canvas>
+        <div class="dev-histinfo mono"><span class="dev-skinkey">– – skin tone line</span><span id="dv-warpinfo"></span></div>
         <div id="dv-sliders"></div>
         <h3>Tone curve</h3>
         <canvas id="dv-curve" width="512" height="512" class="dev-curve" title="Drag points. Click to add. Double-click a point to remove it."></canvas>
@@ -520,11 +527,15 @@ async function viewDevelop(projectId, assetId) {
 
   // ---- sliders
   $("#dv-sliders").innerHTML = SLIDER_GROUPS.map(([title, list]) => `<h3>${title}</h3>${list.map(([key, label]) => `
-    <div class="dev-slider" data-key="${key}">
+    <div class="dev-slider" data-key="${key}" id="row-${key}">
       <label for="sl-${key}" title="Double-click to reset">${label}</label>
       <input type="range" id="sl-${key}" data-key="${key}">
       <input class="input input--mono dev-num" id="num-${key}" data-key="${key}">
     </div>`).join("")}`).join("");
+  $("#dv-sliders h3").classList.add("dev-h3row");
+  $("#dv-sliders h3").insertAdjacentHTML("beforeend", `<span>
+    <button class="btn btn--sm btn--ghost" id="dv-pick" title="White-balance eyedropper (W): click a neutral grey or white in the photo">Pick</button>
+    <button class="btn btn--sm btn--ghost" id="dv-asshot" title="Back to the camera's white balance">As shot</button></span>`);
 
   function stripTile(a, i) {
     return `<div class="dev-thumb ${i === idx ? "is-focus" : ""} ${st.selected.has(a.id) ? "is-selected" : ""}" data-i="${i}" title="${esc(a.original_filename)}">
@@ -535,6 +546,15 @@ async function viewDevelop(projectId, assetId) {
 
   function syncControls() {
     const sl = st.meta.sliders;
+    const isRaw = assets[idx].file_format === "raw";
+    $("#row-kelvin").hidden = !isRaw;
+    $("#row-temperature").hidden = isRaw && !st.settings.temperature;
+    const k = st.settings.kelvin || st.asShot;
+    $("#sl-kelvin").min = 0; $("#sl-kelvin").max = 1000; $("#sl-kelvin").step = 1;
+    if (k) { $("#sl-kelvin").value = kToPos(k); $("#num-kelvin").value = k; }
+    else { $("#sl-kelvin").value = kToPos(5500); $("#num-kelvin").value = ""; $("#num-kelvin").placeholder = "as shot"; }
+    $("#row-kelvin").classList.toggle("is-changed", !!st.settings.kelvin);
+    $("#dv-asshot").disabled = !st.settings.kelvin;
     for (const [key, spec] of Object.entries(sl)) {
       const r = $(`#sl-${key}`), n = $(`#num-${key}`);
       if (!r) continue;
@@ -543,6 +563,7 @@ async function viewDevelop(projectId, assetId) {
       n.value = key === "exposure" ? Number(st.settings[key]).toFixed(2) : st.settings[key];
       r.closest(".dev-slider").classList.toggle("is-changed", st.settings[key] !== spec.default);
     }
+    drawWarp();
     $("#dv-undo").disabled = !st.meta.can_undo;
     $("#dv-redo").disabled = !st.meta.can_redo;
     $("#dv-paste").disabled = !clipboard;
@@ -564,6 +585,8 @@ async function viewDevelop(projectId, assetId) {
       $("#dv-img").src = out.image;
       $("#dv-status").textContent = `${st.before ? "BEFORE · " : ""}${out.render_ms} ms · baseline ${out.baseline_ev >= 0 ? "+" : ""}${out.baseline_ev.toFixed(2)} EV`;
       drawHistogram(out.histogram);
+      st.scope = { data: Uint8Array.from(atob(out.scope), (c) => c.charCodeAt(0)), size: out.scope_size };
+      if (out.as_shot_kelvin !== st.asShot) { st.asShot = out.as_shot_kelvin; syncControls(); } else drawWarp();
     } catch (err) {
       $("#dv-status").textContent = err.message;
     } finally {
@@ -597,6 +620,7 @@ async function viewDevelop(projectId, assetId) {
     st.before = false; $("#dv-before").classList.remove("is-active");
     st.meta = await api(`/api/assets/${a.id}/recipe`);
     st.settings = st.meta.settings;
+    st.asShot = null; st.scope = null; setPicking(false);
     syncControls();
     rerender();
   }
@@ -604,6 +628,13 @@ async function viewDevelop(projectId, assetId) {
   // ---- slider events
   $("#dv-sliders").addEventListener("input", (e) => {
     const key = e.target.dataset.key;
+    if (key === "kelvin" && e.target.type === "range") {
+      const k = posToK(Number(e.target.value));
+      st.settings = { ...st.settings, kelvin: k };
+      $("#num-kelvin").value = k;
+      rerender();
+      return;
+    }
     if (!key || e.target.type !== "range") return;
     st.settings = { ...st.settings, [key]: Number(e.target.value) };
     $(`#num-${key}`).value = key === "exposure" ? Number(e.target.value).toFixed(2) : e.target.value;
@@ -612,6 +643,14 @@ async function viewDevelop(projectId, assetId) {
   $("#dv-sliders").addEventListener("change", (e) => {
     const key = e.target.dataset.key;
     if (!key) return;
+    if (key === "kelvin") {
+      const k = e.target.type === "range" ? posToK(Number(e.target.value)) : Number(e.target.value);
+      if (!k || Number.isNaN(k)) { syncControls(); return; }
+      st.settings = { ...st.settings, kelvin: k };
+      save({ kelvin: k }, "kelvin");
+      rerender();
+      return;
+    }
     const value = Number(e.target.value);
     if (Number.isNaN(value)) { syncControls(); return; }
     save({ [key]: value }, key);
@@ -621,11 +660,116 @@ async function viewDevelop(projectId, assetId) {
     const row = e.target.closest(".dev-slider");
     if (!row) return;
     const key = row.dataset.key;
-    const dflt = st.meta.sliders[key].default;
+    const dflt = key === "kelvin" ? null : st.meta.sliders[key].default;
     st.settings = { ...st.settings, [key]: dflt };
     save({ [key]: dflt }, key);
     rerender();
   });
+
+  // ---- white balance: as shot, eyedropper
+  $("#dv-asshot").onclick = () => { st.settings = { ...st.settings, kelvin: null }; save({ kelvin: null }, "kelvin"); rerender(); };
+  function setPicking(on) {
+    st.picking = on;
+    $("#dv-stage").classList.toggle("is-picking", on);
+    $("#dv-pick").classList.toggle("is-active", on);
+    if (on) $("#dv-status").textContent = "Click a neutral grey or white. Esc cancels.";
+  }
+  $("#dv-pick").onclick = () => setPicking(!st.picking);
+  $("#dv-img").addEventListener("click", async (e) => {
+    if (!st.picking) return;
+    const r = e.target.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    setPicking(false);
+    try {
+      const changes = await api(`/api/assets/${assets[idx].id}/wb-pick`, { method: "POST", body: { x, y } });
+      st.settings = { ...st.settings, ...changes };
+      await save(changes, "white balance");
+      rerender();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  // ---- colour warper (hue/saturation mesh over a vectorscope)
+  const wv = $("#dv-warp"), wx = wv.getContext("2d");
+  let wdrag = null;
+  let wheel = null;
+  const mesh = () => st.meta.warp_mesh;
+  const nodeBase = (s, r) => { const m = mesh(), a = (m.red_angle_deg * Math.PI) / 180 + (s * 2 * Math.PI) / m.spokes; return [r * m.ring_step * Math.cos(a), r * m.ring_step * Math.sin(a)]; };
+  const nodeMove = (s, r) => { const p = (st.settings.warp || []).find((q) => q[0] === s && q[1] === r); return p ? [p[2], p[3]] : [0, 0]; };
+  const toCanvas = ([cb, cr]) => [(cb + 0.5) * wv.width, (0.5 - cr) * wv.height];
+  const fromCanvas = (e) => { const r = wv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width - 0.5, 0.5 - (e.clientY - r.top) / r.height]; };
+  function colourWheel() {
+    // Background: the colour each point of the plane has at mid luminance, dimmed. Drawn once.
+    const W = wv.width, img = wx.createImageData(W, W);
+    for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) {
+      const cb = i / W - 0.5, cr = 0.5 - j / W, Y = 0.5;
+      const r = Y + 1.5748 * cr, b = Y + 1.8556 * cb, g = (Y - 0.2126 * r - 0.0722 * b) / 0.7152;
+      const o = (j * W + i) * 4;
+      img.data[o] = Math.max(0, Math.min(255, r * 255 * 0.42));
+      img.data[o + 1] = Math.max(0, Math.min(255, g * 255 * 0.42));
+      img.data[o + 2] = Math.max(0, Math.min(255, b * 255 * 0.42));
+      img.data[o + 3] = 255;
+    }
+    return img;
+  }
+  function drawWarp() {
+    if (!st.meta?.warp_mesh) return;
+    const W = wv.width, m = mesh();
+    wheel = wheel || colourWheel();
+    wx.putImageData(wheel, 0, 0);
+    if (st.scope) {
+      // Vectorscope of the current render as white dots over the wheel.
+      const n = st.scope.size, cell = W / n;
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const v = st.scope.data[j * n + i];
+        if (!v) continue;
+        wx.fillStyle = `rgba(255,255,255,${Math.min(1, v / 200)})`;
+        wx.fillRect(i * cell, j * cell, cell, cell);
+      }
+    }
+    // Skin tone line, from the centre outwards.
+    const sk = (m.skin_angle_deg * Math.PI) / 180;
+    wx.save(); wx.setLineDash([10, 8]); wx.strokeStyle = css("--warning"); wx.lineWidth = 3;
+    wx.beginPath(); wx.moveTo(W / 2, W / 2); wx.lineTo(W / 2 + Math.cos(sk) * W * 0.48, W / 2 - Math.sin(sk) * W * 0.48); wx.stroke(); wx.restore();
+    // Mesh: rings as polygons through the (moved) nodes, plus spokes.
+    const pos = (s, r) => { if (r === 0) return [0, 0]; const b = nodeBase(s % m.spokes, r), d = nodeMove(s % m.spokes, r); return [b[0] + d[0], b[1] + d[1]]; };
+    wx.strokeStyle = "rgba(255,255,255,0.55)"; wx.lineWidth = 1.5;
+    for (let r = 1; r <= m.rings; r++) { wx.beginPath(); for (let s = 0; s <= m.spokes; s++) { const [X, Y] = toCanvas(pos(s, r)); s ? wx.lineTo(X, Y) : wx.moveTo(X, Y); } wx.stroke(); }
+    for (let s = 0; s < m.spokes; s++) { wx.beginPath(); for (let r = 0; r <= m.rings; r++) { const [X, Y] = toCanvas(pos(s, r)); r ? wx.lineTo(X, Y) : wx.moveTo(X, Y); } wx.stroke(); }
+    for (let s = 0; s < m.spokes; s++) for (let r = 1; r <= m.rings; r++) {
+      const moved = nodeMove(s, r).some((v) => v !== 0), [X, Y] = toCanvas(pos(s, r));
+      wx.fillStyle = moved ? css("--cyan") : "#ffffff";
+      wx.beginPath(); wx.arc(X, Y, moved ? 9 : 6, 0, Math.PI * 2); wx.fill();
+    }
+    const n = (st.settings.warp || []).length;
+    $("#dv-warpinfo").textContent = n ? `${n} node${n > 1 ? "s" : ""} moved` : "";
+  }
+  const nearestNode = (p) => {
+    const m = mesh(); let best = null, bd = 0.035;
+    for (let s = 0; s < m.spokes; s++) for (let r = 1; r <= m.rings; r++) {
+      const b = nodeBase(s, r), d = nodeMove(s, r), dist = Math.hypot(b[0] + d[0] - p[0], b[1] + d[1] - p[1]);
+      if (dist < bd) { bd = dist; best = [s, r]; }
+    }
+    return best;
+  };
+  const setNode = (s, r, dx, dy) => {
+    const rest = (st.settings.warp || []).filter((q) => !(q[0] === s && q[1] === r));
+    const lim = mesh().max_shift;
+    dx = Math.max(-lim, Math.min(lim, dx)); dy = Math.max(-lim, Math.min(lim, dy));
+    st.settings = { ...st.settings, warp: Math.abs(dx) + Math.abs(dy) > 1e-4 ? [...rest, [s, r, +dx.toFixed(4), +dy.toFixed(4)]] : rest };
+  };
+  wv.addEventListener("pointerdown", (e) => { const n = nearestNode(fromCanvas(e)); if (!n) return; wdrag = n; wv.setPointerCapture(e.pointerId); });
+  wv.addEventListener("pointermove", (e) => {
+    if (!wdrag) return;
+    const p = fromCanvas(e), b = nodeBase(...wdrag);
+    setNode(wdrag[0], wdrag[1], p[0] - b[0], p[1] - b[1]);
+    drawWarp(); rerender();
+  });
+  wv.addEventListener("pointerup", () => { if (wdrag) { wdrag = null; save({ warp: st.settings.warp }, "warp"); } });
+  wv.addEventListener("dblclick", (e) => {
+    const n = nearestNode(fromCanvas(e)); if (!n) return;
+    setNode(n[0], n[1], 0, 0); save({ warp: st.settings.warp }, "warp"); drawWarp(); rerender();
+  });
+  $("#dv-warp-reset").onclick = () => { st.settings = { ...st.settings, warp: [] }; save({ warp: [] }, "warp"); drawWarp(); rerender(); };
 
   // ---- tone curve editor
   const cv = $("#dv-curve"), cx = cv.getContext("2d");
@@ -766,6 +910,8 @@ async function viewDevelop(projectId, assetId) {
     else if (ctrl && e.shiftKey && (k === "c" || k === "C")) copy();
     else if (ctrl && e.shiftKey && (k === "v" || k === "V")) paste();
     else if (k === "\\") $("#dv-before").click();
+    else if ((k === "w" || k === "W") && !ctrl) setPicking(!st.picking);
+    else if (k === "Escape" && st.picking) setPicking(false);
     else if (k === "ArrowRight" && e.target.type !== "range") open(idx + 1);
     else if (k === "ArrowLeft" && e.target.type !== "range") open(idx - 1);
     else if ((k === "g" || k === "G") && !ctrl) location.hash = `#/cull/${projectId}`;

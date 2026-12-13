@@ -12,6 +12,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import warp as W
+from .wb import KELVIN_MAX, KELVIN_MIN
+
 # Bump only when rendering maths changes in a way that would alter existing
 # photos. Old recipes keep their process version and render the old way.
 PROCESS_VERSION = 1
@@ -34,13 +37,19 @@ SLIDERS: dict[str, tuple[float, float, float]] = {
 
 DEFAULT_CURVE: list[list[float]] = [[0.0, 0.0], [1.0, 1.0]]
 
+# Non-slider settings and their defaults.
+#   kelvin: RAW only. None = as shot; otherwise the light's colour temperature in K.
+#   warp:   colour warper node moves (see warp.py).
+EXTRA_DEFAULTS: dict[str, Any] = {"kelvin": None, "warp": []}
+
 # Groups used by the UI and by Selective/Adaptive sync.
 GROUPS: dict[str, list[str]] = {
-    "white_balance": ["temperature", "tint"],
+    "white_balance": ["kelvin", "temperature", "tint"],
     "exposure": ["exposure"],
     "tone": ["contrast", "highlights", "shadows", "whites", "blacks"],
     "presence": ["vibrance", "saturation"],
     "curve": ["curve"],
+    "color_warper": ["warp"],
 }
 
 
@@ -53,6 +62,8 @@ def default() -> dict[str, Any]:
     for name, (dflt, _lo, _hi) in SLIDERS.items():
         r[name] = dflt
     r["curve"] = [list(p) for p in DEFAULT_CURVE]
+    r["kelvin"] = None
+    r["warp"] = []
     return r
 
 
@@ -85,6 +96,22 @@ def normalize(data: dict[str, Any] | None, base: dict[str, Any] | None = None) -
             out["process"] = PROCESS_VERSION
         elif key == "curve":
             out["curve"] = _curve(value)
+        elif key == "kelvin":
+            if value is None:
+                out["kelvin"] = None
+            else:
+                try:
+                    k = float(value)
+                except (TypeError, ValueError) as exc:
+                    raise InvalidRecipe("kelvin must be a number or null (as shot).") from exc
+                if k != k:
+                    raise InvalidRecipe("kelvin must be a number or null (as shot).")
+                out["kelvin"] = int(round(min(KELVIN_MAX, max(KELVIN_MIN, k)) / 10) * 10)
+        elif key == "warp":
+            try:
+                out["warp"] = W.normalize(value)
+            except (W.InvalidWarp, TypeError, ValueError) as exc:
+                raise InvalidRecipe(str(exc)) from exc
         elif key in SLIDERS:
             _d, lo, hi = SLIDERS[key]
             try:
@@ -114,7 +141,7 @@ def pick(r: dict[str, Any], keys: list[str]) -> dict[str, Any]:
     names: list[str] = []
     for k in keys:
         names.extend(GROUPS.get(k, [k]))
-    unknown = [n for n in names if n not in SLIDERS and n != "curve"]
+    unknown = [n for n in names if n not in SLIDERS and n not in ("curve", "kelvin", "warp")]
     if unknown:
         raise InvalidRecipe(f"Unknown setting {unknown[0]}.")
     return {n: r[n] for n in names}
