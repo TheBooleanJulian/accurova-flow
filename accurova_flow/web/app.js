@@ -195,6 +195,8 @@ async function viewCull(projectId) {
       <select class="input select" id="f-batch" title="Batch"></select>
       <span class="sep"></span>
       <button class="btn btn--sm" id="sort-sharp" title="Show the softest frames first">Softest first</button>
+      <button class="btn btn--sm" id="bursts" title="Group frames taken seconds apart that look the same; the sharpest shows on top (K)">Bursts</button>
+      <button class="btn btn--sm" id="pick-best" title="Pick the sharpest frame of every burst that has no pick yet. Never rejects anything.">Pick best</button>
       <button class="btn btn--sm" id="new-batch">New batch</button>
       <button class="btn btn--sm" id="to-batch" title="Add selection to a batch (B)">Add to batch</button>
       <button class="btn btn--sm" id="to-export" title="Export the batch shown, or all photos">Export…</button>
@@ -216,6 +218,11 @@ async function viewCull(projectId) {
   renderBatches();
 
   let sortSoft = false;
+  let grouped = false;
+  try { grouped = localStorage.getItem("flow_group_bursts") === "1"; } catch (e) {}
+  const stackInfo = new Map();
+  const expanded = new Set();
+
   async function load(keepFocusId) {
     const q = new URLSearchParams(Object.entries(state.filter).filter(([, v]) => v));
     let fresh;
@@ -224,6 +231,12 @@ async function viewCull(projectId) {
       const seq = state.editSeq;
       fresh = await api(`/api/projects/${projectId}/assets?${q}`);
       if (seq === state.editSeq) break;
+    }
+    if (grouped) {
+      const { stacks } = await api(`/api/projects/${projectId}/stacks`);
+      stackInfo.clear();
+      for (const s of stacks) for (const id of s.ids) stackInfo.set(id, { key: s.best, best: s.best === id, size: s.size });
+      fresh = fresh.filter((a) => { const si = stackInfo.get(a.id); return !si || si.best || expanded.has(si.key); });
     }
     state.assets = fresh;
     if (sortSoft) state.assets.sort((a, b) => (a.sharpness ?? 1e9) - (b.sharpness ?? 1e9));
@@ -242,7 +255,11 @@ async function viewCull(projectId) {
     const cls = ["thumb", state.selected.has(a.id) && "is-selected", i === state.focus && "is-focus", a.flag === "reject" && "is-reject"].filter(Boolean).join(" ");
     const img = a.preview_state === "ready" ? `<img loading="lazy" decoding="async" src="/api/assets/${a.id}/thumb.jpg" alt="">`
       : `<div class="thumb__pending">${a.preview_state === "failed" ? "Preview failed" : "Rendering…"}</div>`;
-    return `<div class="${cls}" data-i="${i}">${img}
+    const si = grouped && stackInfo.get(a.id);
+    const stackUi = !si ? "" : si.best
+      ? `<button class="thumb__stack" data-stack="${si.key}" title="${expanded.has(si.key) ? "Collapse" : "Show"} the ${si.size} frames of this burst">${expanded.has(si.key) ? "▾ BEST" : "×" + si.size}</button>`
+      : `<span class="thumb__stack thumb__stack--member" title="Part of a burst">${"·".repeat(1)}</span>`;
+    return `<div class="${cls}${si && !si.best ? " in-stack" : ""}" data-i="${i}">${img}${stackUi}
       ${a.color_label ? `<span class="thumb__label" style="background:${LABELS[a.color_label]}"></span>` : ""}
       ${a.flag !== "none" ? `<span class="thumb__flag thumb__flag--${a.flag}">${a.flag === "pick" ? "PICK" : "REJ"}</span>` : ""}
       <div class="thumb__meta"><span class="thumb__name">${esc(a.original_filename)}</span>
@@ -298,7 +315,7 @@ async function viewCull(projectId) {
       <span class="kbd">P</span><span>Pick</span><span class="kbd">X</span><span>Reject</span><span class="kbd">U</span><span>Unflag</span>
       <span class="kbd">0–5</span><span>Rating</span><span class="kbd">6–9</span><span>Red, yellow, green, blue label</span>
       <span class="kbd">Shift+click</span><span>Select range</span><span class="kbd">Ctrl+A</span><span>Select all</span>
-      <span class="kbd">B</span><span>Add selection to batch</span><span class="kbd">D</span><span>Develop this photo</span><span class="kbd">Esc</span><span>Clear selection</span></div>`;
+      <span class="kbd">B</span><span>Add selection to batch</span><span class="kbd">D</span><span>Develop this photo</span><span class="kbd">K</span><span>Group bursts</span><span class="kbd">Esc</span><span>Clear selection</span></div>`;
   }
 
   // Selection: an explicit selection wins; otherwise act on the focused photo.
@@ -383,6 +400,12 @@ async function viewCull(projectId) {
   }
 
   grid.addEventListener("click", (e) => {
+    const sb = e.target.closest("[data-stack]");
+    if (sb) {
+      expanded.has(sb.dataset.stack) ? expanded.delete(sb.dataset.stack) : expanded.add(sb.dataset.stack);
+      load(state.assets[state.focus]?.id);
+      return;
+    }
     const el = e.target.closest(".thumb");
     if (!el) return;
     const i = +el.dataset.i;
@@ -417,6 +440,7 @@ async function viewCull(projectId) {
     else if (k === "x" || k === "X") cull({ flag: "reject" });
     else if (k === "u" || k === "U") cull({ flag: "none" });
     else if (k === "b" || k === "B") addToBatch();
+    else if ((k === "k" || k === "K") && !e.ctrlKey) setGrouped(!grouped);
     else if ((k === "d" || k === "D") && state.assets[state.focus]) location.hash = `#/develop/${projectId}/${state.assets[state.focus].id}`;
     else if ((k === "a" || k === "A") && (e.ctrlKey || e.metaKey)) { state.assets.forEach((a) => state.selected.add(a.id)); renderGrid(); }
     else return;
@@ -435,6 +459,21 @@ async function viewCull(projectId) {
   $("#f-flag").onchange = (e) => { state.filter.flag = e.target.value; state.selected.clear(); load(); };
   $("#f-rating").onchange = (e) => { state.filter.min_rating = +e.target.value; state.selected.clear(); load(); };
   $("#f-batch").onchange = (e) => { state.filter.batch_id = e.target.value; state.selected.clear(); load(); };
+  const setGrouped = (on) => {
+    grouped = on;
+    try { localStorage.setItem("flow_group_bursts", on ? "1" : "0"); } catch (e) {}
+    $("#bursts").classList.toggle("is-active", on);
+    load(state.assets[state.focus]?.id);
+  };
+  $("#bursts").classList.toggle("is-active", grouped);
+  $("#bursts").onclick = () => setGrouped(!grouped);
+  $("#pick-best").onclick = async () => {
+    try {
+      const r = await api(`/api/projects/${projectId}/stacks/pick-best`, { method: "POST" });
+      toast(r.picked ? `Picked the best frame in ${r.picked} burst${r.picked === 1 ? "" : "s"}.` : "Every burst already has a pick.");
+      load(state.assets[state.focus]?.id);
+    } catch (err) { toast(err.message, true); }
+  };
   $("#sort-sharp").onclick = (e) => { sortSoft = !sortSoft; e.target.textContent = sortSoft ? "Capture order" : "Softest first"; load(); };
   $("#to-batch").onclick = addToBatch;
   $("#to-export").onclick = () => (location.hash = `#/deliver/${projectId}${state.filter.batch_id ? "/" + state.filter.batch_id : ""}`);
