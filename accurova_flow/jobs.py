@@ -26,7 +26,7 @@ from typing import Any
 from . import db
 from .config import Settings
 
-log = logging.getLogger("studio.jobs")
+log = logging.getLogger("flow.jobs")
 
 LEASE_SECONDS = 300
 HANDLERS: dict[str, Callable[..., dict | None]] = {}
@@ -209,7 +209,7 @@ def run_pending(ctx: Context, limit: int = 10_000) -> int:
 
 class Worker(threading.Thread):
     def __init__(self, ctx: Context, index: int = 0):
-        super().__init__(name=f"studio-worker-{index}", daemon=True)
+        super().__init__(name=f"flow-worker-{index}", daemon=True)
         self.ctx = ctx
         self.stopping = threading.Event()
 

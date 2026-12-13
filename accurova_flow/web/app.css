@@ -1,4 +1,4 @@
-/* Accurova Studio layout. Uses Unified UI tokens only; no new colours. */
+/* Accurova Flow layout. Uses Unified UI tokens only; no new colours. */
 html, body { height: 100%; }
 [hidden] { display: none !important; }
 body { overflow: hidden; }

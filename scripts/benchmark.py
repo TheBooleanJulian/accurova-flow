@@ -20,9 +20,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from studio import catalogue, db, jobs  # noqa: E402
-from studio import pipeline  # noqa: E402,F401  (registers handlers)
-from studio.config import Settings  # noqa: E402
+from accurova_flow import catalogue, db, jobs  # noqa: E402
+from accurova_flow import pipeline  # noqa: E402,F401  (registers handlers)
+from accurova_flow.config import Settings  # noqa: E402
 
 
 def main() -> None:
@@ -33,7 +33,7 @@ def main() -> None:
     ap.add_argument("--keep", action="store_true", help="keep the temporary folder")
     args = ap.parse_args()
 
-    tmp = Path(tempfile.mkdtemp(prefix="studio-bench-"))
+    tmp = Path(tempfile.mkdtemp(prefix="flow-bench-"))
     try:
         src = tmp / "shoot"
         src.mkdir()
@@ -42,7 +42,7 @@ def main() -> None:
             dest = src / f"DSC_{i:05d}{args.sample.suffix}"
             shutil.copyfile(args.sample, dest)
             with dest.open("ab") as f:
-                f.write(f"studio-bench-{i}".encode())
+                f.write(f"flow-bench-{i}".encode())
         size_mb = args.sample.stat().st_size * args.count / 1e6
         print(f"prepared {args.count} files ({size_mb:,.0f} MB) in {time.perf_counter() - t0:.1f}s")
 

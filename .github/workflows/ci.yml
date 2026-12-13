@@ -1,4 +1,4 @@
-# Tests on every PR and on pushes to dev/main. Studio is a local app: there is nothing to deploy.
+# Tests on every PR and on pushes to dev/main. Flow is a local app: there is nothing to deploy.
 name: CI
 
 on:

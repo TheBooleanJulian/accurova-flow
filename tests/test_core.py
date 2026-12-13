@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from studio import catalogue, db, imaging, jobs, pipeline
+from accurova_flow import catalogue, db, imaging, jobs, pipeline
 from tests.conftest import make_jpeg
 
 
@@ -321,7 +321,7 @@ def test_expired_lease_is_reclaimed_after_restart(conn, ctx):
 
 def test_raw_preview_and_metadata(sample_raw, tmp_path):
     if sample_raw is None:
-        pytest.skip("set STUDIO_SAMPLE_RAW to a NEF file to run")
+        pytest.skip("set FLOW_SAMPLE_RAW to a NEF file to run")
     m = imaging.read_metadata(sample_raw)
     assert m.camera_make and m.width and m.height
     img = imaging.open_display_image(sample_raw, min_long_edge=1024)

@@ -2,7 +2,7 @@
 
 ## 0.1.0 (2026-12-12)
 
-First version: Phase 0 documents and the Phase 1 scaffold.
+First version: Phase 0 documents and the Phase 1 scaffold. (Developed as "Accurova Studio" and renamed Accurova Flow before the first push.)
 
 - Catalogue in SQLite with migrations: clients, projects, imports, assets, asset versions, batches, culling results, jobs.
 - Folder import by reference: recursive, resumable, duplicate-safe; originals never written.

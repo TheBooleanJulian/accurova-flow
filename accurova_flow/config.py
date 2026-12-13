@@ -33,7 +33,7 @@ class Settings:
 
     @property
     def db_path(self) -> Path:
-        return self.data_dir / "studio.sqlite3"
+        return self.data_dir / "flow.sqlite3"
 
     @property
     def cache_dir(self) -> Path:
@@ -43,13 +43,13 @@ class Settings:
 def load(env_file: Path | None = Path(".env")) -> Settings:
     if env_file is not None:
         _load_dotenv(env_file)
-    data_dir = Path(os.environ.get("STUDIO_DATA_DIR", "data")).expanduser().resolve()
+    data_dir = Path(os.environ.get("FLOW_DATA_DIR", "data")).expanduser().resolve()
     return Settings(
         data_dir=data_dir,
         # Local only by default: the UI has no login, so it must not listen on the network.
-        host=os.environ.get("STUDIO_HOST", "127.0.0.1"),
-        port=int(os.environ.get("STUDIO_PORT", "8765")),
-        worker_threads=max(1, int(os.environ.get("STUDIO_WORKERS", str(max(1, (os.cpu_count() or 2) - 1))))),
-        thumb_size=int(os.environ.get("STUDIO_THUMB_SIZE", "400")),
-        preview_size=int(os.environ.get("STUDIO_PREVIEW_SIZE", "2048")),
+        host=os.environ.get("FLOW_HOST", "127.0.0.1"),
+        port=int(os.environ.get("FLOW_PORT", "8765")),
+        worker_threads=max(1, int(os.environ.get("FLOW_WORKERS", str(max(1, (os.cpu_count() or 2) - 1))))),
+        thumb_size=int(os.environ.get("FLOW_THUMB_SIZE", "400")),
+        preview_size=int(os.environ.get("FLOW_PREVIEW_SIZE", "2048")),
     )

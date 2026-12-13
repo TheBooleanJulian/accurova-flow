@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
   subgraph WS["Workstation (Windows)"]
-    UI["Browser UI<br/>studio/web (vanilla JS)"]
+    UI["Browser UI<br/>accurova_flow/web (vanilla JS)"]
     API["Local API<br/>FastAPI on 127.0.0.1"]
     Q[("Job queue<br/>SQLite jobs table")]
     W["Worker threads<br/>imaging · ai · export"]
@@ -25,7 +25,7 @@ flowchart LR
   end
   subgraph CF["Cloud (Phase 2+)"]
     G["Proofing gallery<br/>apps/gallery on Workers"]
-    SB[("Supabase<br/>schema accurova_studio")]
+    SB[("Supabase<br/>schema accurova_flow")]
     R2[["R2<br/>watermarked previews"]]
     G --- SB
     G --- R2
@@ -44,7 +44,7 @@ What exists today is everything inside **Workstation** except exports. Cloud box
 
 ## Processes
 
-One process: `python -m studio`. It runs migrations, starts N worker threads (default: CPU count minus one) and serves the API and UI on `http://127.0.0.1:8765`. Closing it at any point is safe. Unfinished jobs keep their rows and are claimed again on the next start ([D5](TECHNICAL_DECISIONS.md#d5)).
+One process: `python -m accurova_flow`. It runs migrations, starts N worker threads (default: CPU count minus one) and serves the API and UI on `http://127.0.0.1:8765`. Closing it at any point is safe. Unfinished jobs keep their rows and are claimed again on the next start ([D5](TECHNICAL_DECISIONS.md#d5)).
 
 ## Module boundaries
 
@@ -52,17 +52,17 @@ The brief's package list maps onto Python modules. Each module depends only on t
 
 | Brief package | Module | Responsibility | Depends on | State |
 |---|---|---|---|---|
-| shared | `studio/db.py`, `config.py` | Connections, migrations, IDs, UTC time, settings | — | Built |
-| workflow | `studio/jobs.py` | Durable queue, retries, pause, cancel, recovery | db | Built |
-| image-engine | `studio/imaging.py` | File types, fingerprints, EXIF, decoding, previews, quality metrics | Pillow, rawpy, numpy | Built (browse); develop render in P1-12 |
-| storage | `studio/pipeline.py` | Import scan, preview and hash jobs, cache layout | imaging, jobs, db | Built |
-| (catalogue) | `studio/catalogue.py` | Clients, projects, assets, culling, batches, dashboard | db | Built |
-| editing | `studio/develop/` | Recipes, operations, render pipeline, presets, LUTs, sync modes | imaging, db | P1-12 to P1-16 |
-| export | `studio/export.py` | Full-res render jobs, formats, naming templates, manifests, ExifTool writes | develop, jobs | P1-17 |
-| ai-engine | `studio/ai/` | Model registry, ONNX sessions, face, segmentation, inpainting | onnxruntime, opencv | Phase 1 (faces for culling), Phase 3 |
-| integrations | `studio/delivery/` | `DeliveryTarget` interface; `gallery` (Phase 2), `drive` and `luxsync` (Phase 5) adapters | export | Phase 2, 5 |
-| sync | `studio/sync/` | Push and pull metadata with Supabase; conflict detection | db | Phase 4 |
-| ui | `studio/web/` | Vanilla JS app, Unified UI tokens | API only | Built (shell, dashboard, projects, cull, jobs) |
+| shared | `accurova_flow/db.py`, `config.py` | Connections, migrations, IDs, UTC time, settings | — | Built |
+| workflow | `accurova_flow/jobs.py` | Durable queue, retries, pause, cancel, recovery | db | Built |
+| image-engine | `accurova_flow/imaging.py` | File types, fingerprints, EXIF, decoding, previews, quality metrics | Pillow, rawpy, numpy | Built (browse); develop render in P1-12 |
+| storage | `accurova_flow/pipeline.py` | Import scan, preview and hash jobs, cache layout | imaging, jobs, db | Built |
+| (catalogue) | `accurova_flow/catalogue.py` | Clients, projects, assets, culling, batches, dashboard | db | Built |
+| editing | `accurova_flow/develop/` | Recipes, operations, render pipeline, presets, LUTs, sync modes | imaging, db | P1-12 to P1-16 |
+| export | `accurova_flow/export.py` | Full-res render jobs, formats, naming templates, manifests, ExifTool writes | develop, jobs | P1-17 |
+| ai-engine | `accurova_flow/ai/` | Model registry, ONNX sessions, face, segmentation, inpainting | onnxruntime, opencv | Phase 1 (faces for culling), Phase 3 |
+| integrations | `accurova_flow/delivery/` | `DeliveryTarget` interface; `gallery` (Phase 2), `drive` and `luxsync` (Phase 5) adapters | export | Phase 2, 5 |
+| sync | `accurova_flow/sync/` | Push and pull metadata with Supabase; conflict detection | db | Phase 4 |
+| ui | `accurova_flow/web/` | Vanilla JS app, Unified UI tokens | API only | Built (shell, dashboard, projects, cull, jobs) |
 | apps/gallery | `apps/gallery/` | Client proofing web app (Workers + Supabase + R2) | Its own API | Phase 2 |
 
 Rules:
@@ -74,8 +74,8 @@ Rules:
 ## Data on disk
 
 ```
-DATA_DIR/                     (default ./data, set STUDIO_DATA_DIR)
-  studio.sqlite3              catalogue + job queue (WAL)
+DATA_DIR/                     (default ./data, set FLOW_DATA_DIR)
+  flow.sqlite3              catalogue + job queue (WAL)
   cache/ab/<asset-id>_t.jpg   400 px thumbnail
   cache/ab/<asset-id>_p.jpg   2048 px preview
 ```

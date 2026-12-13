@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from . import __version__, catalogue, db, jobs, pipeline
 from .config import Settings
 
-log = logging.getLogger("studio.server")
+log = logging.getLogger("flow.server")
 WEB_DIR = Path(__file__).with_name("web")
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "testserver"}
 
@@ -115,7 +115,7 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         for w in workers:
             w.stop()
 
-    app = FastAPI(title="Accurova Studio", version=__version__, lifespan=lifespan, docs_url="/api/docs")
+    app = FastAPI(title="Accurova Flow", version=__version__, lifespan=lifespan, docs_url="/api/docs")
     app.state.settings = settings
     app.state.ctx = ctx
 
@@ -124,7 +124,7 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         host = (request.headers.get("host") or "").rsplit(":", 1)[0]
         origin = request.headers.get("origin")
         if host not in LOCAL_HOSTS:
-            return JSONResponse({"detail": "Accurova Studio only answers local requests."}, status_code=403)
+            return JSONResponse({"detail": "Accurova Flow only answers local requests."}, status_code=403)
         if origin and origin.split("://", 1)[-1].rsplit(":", 1)[0] not in LOCAL_HOSTS:
             return JSONResponse({"detail": "Cross-site request refused."}, status_code=403)
         return await call_next(request)

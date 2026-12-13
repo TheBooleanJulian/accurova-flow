@@ -1,5 +1,5 @@
 [project]
-name = "accurova-studio"
+name = "accurova-flow"
 version = "0.1.0"
 description = "Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver."
 requires-python = ">=3.11"

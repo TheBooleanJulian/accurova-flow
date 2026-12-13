@@ -13,7 +13,7 @@ from pathlib import Path
 from . import db, imaging, jobs
 from .config import Settings
 
-log = logging.getLogger("studio.pipeline")
+log = logging.getLogger("flow.pipeline")
 
 # Lower runs first: thumbnails before analysis before full hashes, so the grid fills quickly.
 PRIORITY_SCAN = 10

@@ -1,4 +1,4 @@
-// Accurova Studio UI. Vanilla JS, no build step. Talks to the local API only.
+// Accurova Flow UI. Vanilla JS, no build step. Talks to the local API only.
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const main = $("#main");
@@ -39,13 +39,13 @@ $("#theme-toggle").addEventListener("click", () => {
   const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
   const next = cur === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = next;
-  try { localStorage.setItem("studio_theme", next); } catch (e) {}
+  try { localStorage.setItem("flow_theme", next); } catch (e) {}
 });
 
 // ------------------------------------------------------------------ router
 
 let lastProject = null;
-try { lastProject = localStorage.getItem("studio_last_project"); } catch (e) {}
+try { lastProject = localStorage.getItem("flow_last_project"); } catch (e) {}
 let teardown = null;
 
 async function route() {
@@ -172,9 +172,9 @@ async function viewCull(projectId) {
   if (!projectId) { location.hash = "#/projects"; return; }
   let project;
   try { project = await api(`/api/projects/${projectId}`); }
-  catch (err) { lastProject = null; try { localStorage.removeItem("studio_last_project"); } catch (e) {} throw err; }
+  catch (err) { lastProject = null; try { localStorage.removeItem("flow_last_project"); } catch (e) {} throw err; }
   lastProject = projectId;
-  try { localStorage.setItem("studio_last_project", projectId); } catch (e) {}
+  try { localStorage.setItem("flow_last_project", projectId); } catch (e) {}
   $("#nav-cull").href = `#/cull/${projectId}`;
   $("#context").textContent = `${project.name}${project.client_name ? " · " + project.client_name : ""}${project.event_date ? " · " + fmt.day(project.event_date) : ""}`;
   main.classList.add("main--flush");
@@ -478,7 +478,7 @@ async function viewSettings() {
     <div class="panel inspector" style="border:0"><dl>
       <dt>Version</dt><dd>${esc(h.version)}</dd><dt>LibRaw</dt><dd>${esc(h.libraw)}</dd>
       <dt>Catalogue</dt><dd>${esc(h.data_dir)}</dd><dt>Worker threads</dt><dd>${h.workers}</dd></dl>
-      <p class="muted">Change these with the STUDIO_DATA_DIR and STUDIO_WORKERS environment variables (see .env.example).</p></div>`;
+      <p class="muted">Change these with the FLOW_DATA_DIR and FLOW_WORKERS environment variables (see .env.example).</p></div>`;
 }
 
 // ------------------------------------------------------------------ queue bar
@@ -494,7 +494,7 @@ async function pollQueue() {
     $("#queue-retry").hidden = !counts.failed;
     $("#queue-retry").textContent = `Retry ${counts.failed || 0} failed`;
   } catch (e) {
-    $("#queue-text").textContent = "Studio server not reachable";
+    $("#queue-text").textContent = "Flow server not reachable";
   }
 }
 $("#queue-pause").onclick = async (e) => { await api("/api/jobs/pause", { method: "POST", body: { paused: e.target.dataset.paused !== "1" } }); pollQueue(); };

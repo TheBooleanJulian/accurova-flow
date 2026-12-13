@@ -1,6 +1,6 @@
 <div align="center">
 
-# Accurova Studio
+# Accurova Flow
 
 **Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
 
@@ -16,7 +16,7 @@
 
 ## What it does
 
-Accurova Studio takes a shoot from the card to the client. It keeps one catalogue in which every photo has a permanent ID and a status, and it delivers **batch by batch**, so highlights can go out tonight while the rest is still being edited. Originals are never modified: Studio reads them where they are and stores everything else as data.
+Accurova Flow takes a shoot from the card to the client. It keeps one catalogue in which every photo has a permanent ID and a status, and it delivers **batch by batch**, so highlights can go out tonight while the rest is still being edited. Originals are never modified: Flow reads them where they are and stores everything else as data.
 
 It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova's own work, and in time absorbs VaultFlow Ingest, Exifinator and PhotoVault Tracker. See [docs/PRD.md](docs/PRD.md).
 
@@ -42,14 +42,14 @@ The sidebar shows the unbuilt workspaces greyed out with their phase. None of th
 
 Needs Python 3.11 or newer.
 
-**Windows:** double-click `Run Accurova Studio.bat`. The first run creates `.venv` and installs the requirements.
+**Windows:** double-click `Run Accurova Flow.bat`. The first run creates `.venv` and installs the requirements.
 
 **Any platform:**
 
 ```bash
 python -m venv .venv
 .venv/Scripts/pip install -r requirements.txt     # macOS/Linux: .venv/bin/pip
-.venv/Scripts/python -m studio                    # opens http://127.0.0.1:8765
+.venv/Scripts/python -m accurova_flow                    # opens http://127.0.0.1:8765
 ```
 
 Then create a project, click **Import folder**, and pick a folder of NEFs (for example a VaultFlow vault day folder). Thumbnails appear as they render.
@@ -69,24 +69,24 @@ All optional, in `.env` (see [.env.example](.env.example)):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `STUDIO_DATA_DIR` | `data` | Catalogue and preview cache. Put it on a fast internal drive |
-| `STUDIO_HOST` / `STUDIO_PORT` | `127.0.0.1` / `8765` | Keep it local: the UI has no login |
-| `STUDIO_WORKERS` | cores − 1 | Background worker threads |
-| `STUDIO_THUMB_SIZE` / `STUDIO_PREVIEW_SIZE` | `400` / `2048` | Long edge of thumbnails and previews |
+| `FLOW_DATA_DIR` | `data` | Catalogue and preview cache. Put it on a fast internal drive |
+| `FLOW_HOST` / `FLOW_PORT` | `127.0.0.1` / `8765` | Keep it local: the UI has no login |
+| `FLOW_WORKERS` | cores − 1 | Background worker threads |
+| `FLOW_THUMB_SIZE` / `FLOW_PREVIEW_SIZE` | `400` / `2048` | Long edge of thumbnails and previews |
 
 ## Architecture
 
 ```
 Browser UI (vanilla JS, Julian Unified UI)
       │ JSON, 127.0.0.1 only
-FastAPI (studio/server.py)
+FastAPI (accurova_flow/server.py)
   catalogue.py   projects, assets, culling, batches
   pipeline.py    import scan, preview and hash jobs
   jobs.py        durable queue (ported from accurova-pixelrelay)
   imaging.py     LibRaw/Pillow decoding, EXIF, fingerprints, quality metrics
   db.py          SQLite (WAL) + numbered migrations
       │
-DATA_DIR/studio.sqlite3 · DATA_DIR/cache/   originals stay where they are (read-only)
+DATA_DIR/flow.sqlite3 · DATA_DIR/cache/   originals stay where they are (read-only)
 ```
 
 More: [architecture](docs/ARCHITECTURE.md) · [database](docs/DATABASE.md) · [decisions](docs/TECHNICAL_DECISIONS.md) · [roadmap and Phase 1 tickets](docs/ROADMAP.md).
@@ -96,7 +96,7 @@ More: [architecture](docs/ARCHITECTURE.md) · [database](docs/DATABASE.md) · [d
 ```bash
 pip install -r requirements-dev.txt
 python -m pytest
-STUDIO_SAMPLE_RAW=path/to/D850.NEF python -m pytest     # also runs the RAW test
+FLOW_SAMPLE_RAW=path/to/D850.NEF python -m pytest     # also runs the RAW test
 python scripts/benchmark.py --sample path/to/D850.NEF --count 1000 --workers 4
 ```
 

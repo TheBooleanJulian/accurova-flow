@@ -8,9 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from studio import db, jobs
-from studio.config import Settings
-from studio.server import create_app
+from accurova_flow import db, jobs
+from accurova_flow.config import Settings
+from accurova_flow.server import create_app
 
 
 @pytest.fixture
@@ -71,6 +71,6 @@ def make_jpeg(path: Path, seed: int = 0, size=(600, 400), blur: bool = False,
 
 @pytest.fixture
 def sample_raw() -> Path | None:
-    """Set STUDIO_SAMPLE_RAW to a NEF (ideally a D850 file) to run the RAW tests."""
-    p = os.environ.get("STUDIO_SAMPLE_RAW")
+    """Set FLOW_SAMPLE_RAW to a NEF (ideally a D850 file) to run the RAW tests."""
+    p = os.environ.get("FLOW_SAMPLE_RAW")
     return Path(p) if p and Path(p).is_file() else None

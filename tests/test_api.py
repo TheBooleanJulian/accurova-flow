@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from studio import jobs
+from accurova_flow import jobs
 from tests.conftest import make_jpeg
 
 
@@ -11,7 +11,7 @@ def test_health(client):
 
 def test_ui_is_served(client):
     r = client.get("/")
-    assert r.status_code == 200 and "Accurova Studio" in r.text
+    assert r.status_code == 200 and "Accurova Flow" in r.text
     assert client.get("/static/app.js").status_code == 200
 
 

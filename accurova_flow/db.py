@@ -1,8 +1,8 @@
 """SQLite catalogue: connection, migrations and small helpers.
 
-One SQLite file per machine (DATA_DIR/studio.sqlite3) in WAL mode, so the web
+One SQLite file per machine (DATA_DIR/flow.sqlite3) in WAL mode, so the web
 server and the worker thread can read while one of them writes. Migrations are
-numbered .sql files in studio/migrations, applied once each, in order, inside a
+numbered .sql files in accurova_flow/migrations, applied once each, in order, inside a
 transaction. They are additive only (AGENTS.md section 11).
 """
 

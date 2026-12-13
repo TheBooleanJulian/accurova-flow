@@ -1,6 +1,6 @@
-# Accurova Studio: product requirements
+# Accurova Flow: product requirements
 
-_Phase 0, 2026-12-12. Source brief: "Accurova Studio — Master Development Prompt" (kept in [plans/2026-12-12-accurova-studio-phase-0.md](plans/2026-12-12-accurova-studio-phase-0.md))._
+_Phase 0, 2026-12-12. Source brief: "Accurova Studio — Master Development Prompt". Renamed Accurova Flow on 2026-12-13: the name Accurova Studio is reserved for a future physical photo studio. The brief is summarised in [plans/2026-12-12-accurova-flow-phase-0.md](plans/2026-12-12-accurova-flow-phase-0.md)._
 
 ## 1. What it is
 
@@ -12,9 +12,9 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## 2. Why
 
-- Deliveries are slowed by waiting for a whole event to be finished. Studio delivers **batch by batch** (highlights first, then speeches and so on).
-- The workflow is spread over several apps and several of Julian's own tools (VaultFlow Ingest, Exifinator, PhotoVault Tracker, LuxSync). Studio brings them into one catalogue with one status per photo.
-- Culling 1,000+ frames by hand is the slowest step. Studio ranks frames by measurable quality so the obvious rejects surface first.
+- Deliveries are slowed by waiting for a whole event to be finished. Flow delivers **batch by batch** (highlights first, then speeches and so on).
+- The workflow is spread over several apps and several of Julian's own tools (VaultFlow Ingest, Exifinator, PhotoVault Tracker, LuxSync). Flow brings them into one catalogue with one status per photo.
+- Culling 1,000+ frames by hand is the slowest step. Flow ranks frames by measurable quality so the obvious rejects surface first.
 
 ## 3. Principles (from the brief, unchanged)
 
@@ -55,7 +55,7 @@ Full module list and ticket breakdown: [ROADMAP.md](ROADMAP.md).
 The brief's sections A to O stand as the requirement list. Decisions that change or narrow them:
 
 - **Stack:** Python engine with a local web UI instead of Tauri + React + Rust ([D1](TECHNICAL_DECISIONS.md#d1)).
-- **Ingest:** Studio absorbs VaultFlow Ingest (card → vault), Exifinator (metadata, rename) and PhotoVault Tracker (progress reporting). The old tools keep working until Studio reaches parity ([D10](TECHNICAL_DECISIONS.md#d10)).
+- **Ingest:** Flow absorbs VaultFlow Ingest (card → vault), Exifinator (metadata, rename) and PhotoVault Tracker (progress reporting). The old tools keep working until Flow reaches parity ([D10](TECHNICAL_DECISIONS.md#d10)).
 - **Galleries:** a new proofing gallery app lives in this repository (Phase 2). LuxSync-v3 stays the final-delivery gallery ([D9](TECHNICAL_DECISIONS.md#d9)).
 - **XMP:** read and write Lightroom-compatible XMP only for ratings, labels, flags and keywords in Phase 1. Translating develop settings to and from Lightroom is "where practical" and comes later, if at all.
 - **AI must never delete** originals. Rejects are a flag.
@@ -74,13 +74,12 @@ The brief's sections A to O stand as the requirement list. Decisions that change
 
 ## 8. Out of scope
 
-- Recreating Lightroom's RAW engine and camera profiles. Studio aims for a clean, reliable render and its own presets.
+- Recreating Lightroom's RAW engine and camera profiles. Flow aims for a clean, reliable render and its own presets.
 - Video.
 - Multi-user editing of the same catalogue.
 - A mobile app. The proofing gallery is mobile-friendly; mobile review of the catalogue comes after Phase 4.
 
 ## 9. Open questions for Julian
 
-1. Should the repository be public with the usual AGPL + commercial licence, or private? (Created private for now.)
-2. Phase 2 proofing gallery: vanilla JS (house default) or React as the brief says? React needs approval under AGENTS.md item 8.
-3. Which existing tools can be marked `retired` once Studio covers them, and in what order?
+1. Phase 2 proofing gallery: vanilla JS (house default) or React as the brief says? React needs approval under AGENTS.md item 8.
+2. Which existing tools can be marked `retired` once Flow covers them, and in what order?

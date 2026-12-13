@@ -33,7 +33,7 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 
 | # | Ticket | Acceptance | Size |
 |---|---|---|---|
-| P1-01 ✅ | Repository, CI, local server, UI shell (Unified UI, dark/light) | `python -m studio` opens the app; CI runs pytest | S |
+| P1-01 ✅ | Repository, CI, local server, UI shell (Unified UI, dark/light) | `python -m accurova_flow` opens the app; CI runs pytest | S |
 | P1-02 ✅ | Catalogue schema and migration runner | Migrations apply once, additively; UTC timestamps | S |
 | P1-03 ✅ | Projects and clients: create, list, archive | Dashboard and project cards show counts | S |
 | P1-03b | Edit and rename projects and clients; seed command | Edits persist; seed is idempotent | S |
@@ -58,8 +58,8 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-18 | Batch rename (Exifinator port), including the event preset | Preview before apply; never renames originals, only exports | S |
 | P1-19 | Dashboard: per-batch progress, recent exports, active jobs | Matches catalogue counts | S |
 | P1-20 | Benchmark on real D850 NEFs; 1,000-photo acceptance run | Numbers recorded in `docs/benchmarks.md` | S |
-| P1-21 | Windows launcher: a `.bat` file now, a packaged installer later | Double-click starts Studio and opens the browser | S |
-| P1-22 | XMP sidecar read/write for rating, label, flag and keywords (Lightroom-compatible) | Lightroom reads Studio ratings and the reverse | M |
+| P1-21 | Windows launcher: a `.bat` file now, a packaged installer later | Double-click starts Flow and opens the browser | S |
+| P1-22 | XMP sidecar read/write for rating, label, flag and keywords (Lightroom-compatible) | Lightroom reads Flow ratings and the reverse | M |
 
 ## Phase 2: client delivery
 
@@ -75,7 +75,7 @@ Face detection and landmarks, closed-eye and expression signals for culling; per
 
 ## Phase 4: cloud
 
-Supabase schema `accurova_studio` with a least-privilege role; metadata sync (recipes, ratings, batches, selections, comments, statuses); conflict detection; version history; offline editing; device management; remote review.
+Supabase schema `accurova_flow` with a least-privilege role; metadata sync (recipes, ratings, batches, selections, comments, statuses); conflict detection; version history; offline editing; device management; remote review.
 
 ## Phase 5: automation
 

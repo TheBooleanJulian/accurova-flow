@@ -7,7 +7,7 @@ Each decision records the context, the choice and what would make us revisit it.
 
 **Context.** The brief prefers Tauri 2, React, TypeScript, Vite, Tailwind and Rust modules. tbj-brand `AGENTS.md` defaults to Python with the standard library first, and vanilla HTML/JS without a build step. Every existing Accurova tool is Python. The heavy work (LibRaw, OpenCV, ONNX Runtime) is equally available from Python, and NumPy covers per-pixel maths.
 
-**Decision.** `studio/` is a Python package. A FastAPI server bound to 127.0.0.1 serves a vanilla JS UI and runs the job workers in the same process. This is the same "local studio driven from a browser" pattern as accurova-rhenium.
+**Decision.** `accurova_flow/` is a Python package. A FastAPI server bound to 127.0.0.1 serves a vanilla JS UI and runs the job workers in the same process. This is the same "local studio driven from a browser" pattern as accurova-rhenium.
 
 **Consequences.**
 - One language for engine, API and tests. No Node toolchain to maintain.
@@ -30,7 +30,7 @@ Each decision records the context, the choice and what would make us revisit it.
 <a id="d3"></a>
 ## D3. Browse from embedded previews, develop from the RAW (accepted)
 
-Culling uses the camera's embedded JPEG (D850: full size), decoded at reduced scale with libjpeg DCT scaling, so 1,000 previews take minutes rather than an hour. Develop and export use a real LibRaw decode into a linear 16-bit buffer and Studio's own pipeline. Consequence: the culling preview shows the camera's Picture Control look, while Develop starts from a neutral render. The UI must say which one you are looking at. This is the usual "look jump" that Lightroom also has.
+Culling uses the camera's embedded JPEG (D850: full size), decoded at reduced scale with libjpeg DCT scaling, so 1,000 previews take minutes rather than an hour. Develop and export use a real LibRaw decode into a linear 16-bit buffer and Flow's own pipeline. Consequence: the culling preview shows the camera's Picture Control look, while Develop starts from a neutral render. The UI must say which one you are looking at. This is the usual "look jump" that Lightroom also has.
 
 <a id="d4"></a>
 ## D4. SQLite catalogue now, Postgres-compatible later (accepted)
@@ -40,7 +40,7 @@ One SQLite file per machine in WAL mode. IDs are UUID text, timestamps are ISO 8
 <a id="d5"></a>
 ## D5. Job queue ported from accurova-pixelrelay (accepted)
 
-Jobs are rows claimed with `UPDATE ... RETURNING` and a lease. An expired lease means the worker died, so the job is claimed again on the next run. Added for Studio: priority (thumbnails before hashes), progress, pause/resume, cancel and manual retry. Handlers must be idempotent. Worker threads run in the server process. NumPy, Pillow and LibRaw release the GIL for the heavy parts, so threads scale across cores. If they stop scaling, the same queue can be served by worker processes (`python -m studio.worker`, as PixelRelay does).
+Jobs are rows claimed with `UPDATE ... RETURNING` and a lease. An expired lease means the worker died, so the job is claimed again on the next run. Added for Flow: priority (thumbnails before hashes), progress, pause/resume, cancel and manual retry. Handlers must be idempotent. Worker threads run in the server process. NumPy, Pillow and LibRaw release the GIL for the heavy parts, so threads scale across cores. If they stop scaling, the same queue can be served by worker processes (`python -m accurova_flow.worker`, as PixelRelay does).
 
 <a id="d6"></a>
 ## D6. Duplicate detection by fingerprint, full hash in the background (accepted)
@@ -50,7 +50,7 @@ A full SHA-256 of 1,000 × 50 MB NEFs on an external HDD takes many minutes and 
 <a id="d7"></a>
 ## D7. Originals by reference, derivatives in a cache folder (accepted)
 
-Assets record the absolute path of the original. Studio opens originals read-only and never writes beside them. Thumbnails (400 px) and previews (2048 px) are written atomically to `DATA_DIR/cache/<id[:2]>/`. No image bytes are stored in the database (brief rule 14). If a drive is not connected, the asset is flagged `missing` and jobs fail with "Reconnect the drive and retry". Nothing is deleted.
+Assets record the absolute path of the original. Flow opens originals read-only and never writes beside them. Thumbnails (400 px) and previews (2048 px) are written atomically to `DATA_DIR/cache/<id[:2]>/`. No image bytes are stored in the database (brief rule 14). If a drive is not connected, the asset is flagged `missing` and jobs fail with "Reconnect the drive and retry". Nothing is deleted.
 
 Open: relinking a moved folder (ticket P1-10b).
 
@@ -60,26 +60,26 @@ Open: relinking a moved folder (ticket P1-10b).
 The server listens on 127.0.0.1 only and has no login. To stop a web page in the same browser from driving it, the server refuses requests whose `Host` is not local (DNS rebinding) and requests whose `Origin` is another site (CSRF). The folder listing is read-only. All destructive operations remain unimplemented until they come with an explicit confirmation step (brief rule 16).
 
 <a id="d9"></a>
-## D9. Proofing gallery in Studio, LuxSync for final delivery (accepted, Julian, 2026-12-12)
+## D9. Proofing gallery in Flow, LuxSync for final delivery (accepted, Julian, 2026-12-12)
 
 **Context.** LuxSync-v3 is live and good at delivery: a Drive or Dropbox folder becomes a gallery with an R2 mirror and zip downloads. It has no gallery records, passwords, expiry, watermarks, favourites, comments or selection limits. Its whole "publishing model" is the URL `?provider=drive&source=<folderId>`. Admin hooks: `/api/admin/prepare` (mirror a gallery into R2) and watched folders.
 
-**Decision.** Phase 2 builds a new gallery app in `apps/gallery/` of this repository for Preview and Proofing modes, with gallery and image identities owned by Studio, so final files can replace previews without losing comments or selections. Delivery mode reuses LuxSync: Studio uploads finals to Drive, verifies them, builds the LuxSync URL and optionally calls `prepare`. This goes behind a `DeliveryTarget` adapter interface, so another target can be added later.
+**Decision.** Phase 2 builds a new gallery app in `apps/gallery/` of this repository for Preview and Proofing modes, with gallery and image identities owned by Flow, so final files can replace previews without losing comments or selections. Delivery mode reuses LuxSync: Flow uploads finals to Drive, verifies them, builds the LuxSync URL and optionally calls `prepare`. This goes behind a `DeliveryTarget` adapter interface, so another target can be added later.
 
 **Hosting** follows the house rule: Cloudflare Workers, Supabase (own schema, least-privilege role) and R2. No Zeabur.
 
 **Proposed, needs Julian:** build the gallery in vanilla JS (house default) rather than React as the brief suggests.
 
 <a id="d10"></a>
-## D10. Studio absorbs VaultFlow Ingest, Exifinator and PhotoVault Tracker (accepted, Julian, 2026-12-12)
+## D10. Flow absorbs VaultFlow Ingest, Exifinator and PhotoVault Tracker (accepted, Julian, 2026-12-12)
 
-| Existing tool | What moves into Studio | Where |
+| Existing tool | What moves into Flow | Where |
 |---|---|---|
-| vaultflow-ingest v1.8 | Card detection, shoot splitting by time gap, atomic copy, SHA-256 verify, copyright tagging, the `YYYY_MM/YYYY_MM_DD Job/RAW/...` vault layout | `studio/ingest_card.py` (P1-10) |
-| exifinator v2.4 | Metadata batch edit (Artist/Copyright across EXIF, IPTC and XMP) and rename presets, including the event naming convention | `studio/metadata_write.py`, `studio/rename.py` (P1-17, P1-18) |
-| accurova-photovault-tracker v1.8 | RAW vs processed progress per shoot | Replaced by Studio's own per-photo statuses. A Google Sheet export can be added if the Workflow Dashboard still needs it |
+| vaultflow-ingest v1.8 | Card detection, shoot splitting by time gap, atomic copy, SHA-256 verify, copyright tagging, the `YYYY_MM/YYYY_MM_DD Job/RAW/...` vault layout | `accurova_flow/ingest_card.py` (P1-10) |
+| exifinator v2.4 | Metadata batch edit (Artist/Copyright across EXIF, IPTC and XMP) and rename presets, including the event naming convention | `accurova_flow/metadata_write.py`, `accurova_flow/rename.py` (P1-17, P1-18) |
+| accurova-photovault-tracker v1.8 | RAW vs processed progress per shoot | Replaced by Flow's own per-photo statuses. A Google Sheet export can be added if the Workflow Dashboard still needs it |
 
-The code is ported with its tests, not imported as a dependency. Each tool stays usable until Studio covers its job. Then its `repos.toml` status changes to `retired`, with Studio as `successor`.
+The code is ported with its tests, not imported as a dependency. Each tool stays usable until Flow covers its job. Then its `repos.toml` status changes to `retired`, with Flow as `successor`.
 
 <a id="d11"></a>
 ## D11. AI models: only licences that permit commercial use (accepted as a rule; each model is checked when its ticket starts)
@@ -119,4 +119,4 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)
 
-The Unified UI stylesheet imports its fonts from Google Fonts. Offline, the UI falls back to system fonts and stays usable. If offline use turns out to be common, bundle the WOFF2 files under `studio/web/fonts/` (all three fonts are OFL).
+The Unified UI stylesheet imports its fonts from Google Fonts. Offline, the UI falls back to system fonts and stays usable. If offline use turns out to be common, bundle the WOFF2 files under `accurova_flow/web/fonts/` (all three fonts are OFL).

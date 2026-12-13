@@ -1,4 +1,4 @@
--- Accurova Studio catalogue, migration 0001: the Phase 1 core.
+-- Accurova Flow catalogue, migration 0001: the Phase 1 core.
 -- Additive only. Later phases add tables in new numbered files (see docs/DATABASE.md).
 -- Timestamps are ISO 8601 UTC strings ending in Z. IDs are UUID4 text.
 -- Image bytes never live here: originals stay where they were imported from,
