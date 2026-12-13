@@ -153,3 +153,11 @@ body { overflow: hidden; }
 .deliver-job { display: grid; gap: 6px; padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
 .deliver-job:last-child { border-bottom: 0; }
 .deliver-form .row > .btn { flex: 0 0 auto; }
+
+/* Presets in Develop */
+.dev-presets { max-height: 180px; overflow: auto; margin: var(--space-2) 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.dev-pcat { padding: 4px var(--space-2); font: 600 10px/14px var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-muted); background: var(--surface-raised); }
+.dev-preset { display: block; width: 100%; text-align: left; padding: 4px var(--space-3); background: none; border: 0; color: var(--ink); font: 400 12.5px/18px var(--font-body); cursor: pointer; }
+.dev-preset:hover { color: var(--cyan-ink); background: var(--surface-raised); }
+.dev-checks { display: flex; flex-wrap: wrap; gap: 4px var(--space-4); font-size: 13px; }
+dialog label { display: block; font-size: 13px; }

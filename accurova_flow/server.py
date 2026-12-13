@@ -93,6 +93,38 @@ class ExportIn(BaseModel):
     dest_dir: str | None = None
 
 
+class PresetIn(BaseModel):
+    name: str
+    category: str = "My presets"
+    settings: dict[str, Any] | None = None   # either explicit settings...
+    from_asset_id: str | None = None         # ...or the chosen groups of a photo's current settings
+    groups: list[str] | None = None
+
+
+class PresetPatch(BaseModel):
+    favourite: bool | None = None
+    name: str | None = None
+    category: str | None = None
+
+
+class PresetApplyIn(BaseModel):
+    asset_ids: list[str] = Field(min_length=1, max_length=5000)
+    intensity: float = Field(default=1.0, ge=0, le=1.5)
+
+
+class PresetPreviewIn(BaseModel):
+    asset_id: str
+    intensity: float = Field(default=1.0, ge=0, le=1.5)
+
+
+class SyncIn(BaseModel):
+    source_id: str
+    target_ids: list[str] = Field(min_length=1, max_length=5000)
+    mode: str = "adaptive"
+    keys: list[str] | None = None
+    match_exposure: bool = False
+
+
 class ResetIn(BaseModel):
     keys: list[str] | None = None
 
@@ -421,6 +453,64 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
             "scope": base64.b64encode(warp_mod.vectorscope(img).tobytes()).decode(), "scope_size": 128,
             "as_shot_kelvin": wb_mod.as_shot_kelvin(src.shot_xy) if src.shot_xy else None,
         }
+
+    # ------------------------------------------------------------------ presets and sync
+
+    from .develop import presets as presets_mod
+
+    def preset_guard(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except presets_mod.InvalidPreset as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except recipe_mod.InvalidRecipe as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except edits.NotFound as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/api/presets")
+    def presets_list(conn: sqlite3.Connection = Conn):
+        return {"presets": presets_mod.list_presets(conn), "groups": recipe_mod.GROUPS}
+
+    @app.post("/api/presets", status_code=201)
+    def presets_create(body: PresetIn, conn: sqlite3.Connection = Conn):
+        if body.from_asset_id:
+            return preset_guard(presets_mod.from_asset, conn, body.from_asset_id, body.name,
+                                body.groups or ["tone", "presence", "curve", "color_warper"], body.category)
+        return preset_guard(presets_mod.create, conn, body.name, body.settings or {}, body.category)
+
+    @app.patch("/api/presets/{preset_id}")
+    def presets_patch(preset_id: str, body: PresetPatch, conn: sqlite3.Connection = Conn):
+        return preset_guard(presets_mod.update, conn, preset_id, body.favourite, body.name, body.category)
+
+    @app.delete("/api/presets/{preset_id}")
+    def presets_delete(preset_id: str, conn: sqlite3.Connection = Conn):
+        preset_guard(presets_mod.delete, conn, preset_id)
+        return {"ok": True}
+
+    @app.post("/api/presets/{preset_id}/apply")
+    def presets_apply(preset_id: str, body: PresetApplyIn, conn: sqlite3.Connection = Conn):
+        return {"changed": preset_guard(presets_mod.apply_preset, conn, body.asset_ids, preset_id, body.intensity)}
+
+    @app.post("/api/presets/{preset_id}/preview")
+    def presets_preview(preset_id: str, body: PresetPreviewIn, conn: sqlite3.Connection = Conn):
+        return {"settings": preset_guard(presets_mod.preview, conn, body.asset_id, preset_id, body.intensity)}
+
+    @app.get("/api/presets/export")
+    def presets_export(conn: sqlite3.Connection = Conn):
+        return presets_mod.export_json(conn)
+
+    @app.post("/api/presets/import")
+    def presets_import(body: dict[str, Any], conn: sqlite3.Connection = Conn):
+        return preset_guard(presets_mod.import_json, conn, body)
+
+    @app.post("/api/recipes/sync")
+    def recipes_sync(body: SyncIn, conn: sqlite3.Connection = Conn):
+        def src_for(asset_id: str):
+            return source_for(conn, asset_id, 4096)
+        changed = preset_guard(presets_mod.sync, conn, body.source_id, body.target_ids, body.mode, body.keys,
+                               body.match_exposure, src_for)
+        return {"changed": changed}
 
     # ------------------------------------------------------------------ export
 

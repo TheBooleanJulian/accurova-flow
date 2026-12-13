@@ -4,7 +4,7 @@
 
 **Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
 
-![Version](https://img.shields.io/badge/version-0.5.2-00E5FF)
+![Version](https://img.shields.io/badge/version-0.6.0-00E5FF)
 ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/-FastAPI-009688?logo=fastapi&logoColor=white)
 ![LibRaw](https://img.shields.io/badge/RAW-LibRaw%200.22-00E5FF)
@@ -22,19 +22,20 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## Status
 
-**Phase 0 done, Phase 1 under way (v0.5.2).** What works today and what doesn't:
+**Phase 0 done, Phase 1 under way (v0.6.0).** What works today and what doesn't:
 
 | Works | Not yet |
 |---|---|
 | Projects and clients | Develop: HSL, colour grading, clarity, sharpening, noise, crop (P1-12b); 1:1 zoom (P1-13b) |
 | Import a folder (RAW, JPEG, TIFF) by reference, with subfolders and external drives | Card ingest (VaultFlow port): P1-10 |
-| Resumable imports, duplicate detection, full-file hashes in the background | Presets, LUTs, batch sync: P1-15, P1-16 |
+| Resumable imports, duplicate detection, full-file hashes in the background | LUT (.cube) files: P1-15b |
 | EXIF: camera, lens, exposure, capture time (UTC when the offset is known) | Watermarks and galleries (Phase 2); batch rename of exports (P1-18) |
 | Thumbnails and 2048 px previews from the RAW's embedded JPEG (LibRaw fallback) | Similar-frame stacks, face-based culling: P1-11, Phase 3 |
 | Cull grid and loupe: stars, pick/reject, colour labels, multi-select, Lightroom-style keys | Galleries, proofing, delivery: Phase 2 |
 | Sharpness and clipping scores, "soft" marker, softest-first sort | AI retouching: Phase 3 |
 | Batches: a photo can be in several | Cloud sync: Phase 4 |
 | Job queue: progress, pause, resume, retry, cancel, recovery after restart | |
+| **Presets:** six starters plus your own, Amount slider, hover to preview, favourites, import/export. **Batch sync:** adaptive (keeps each photo's exposure and white balance, optional brightness matching), full or selective | |
 | **Deliver:** export a batch, the picks or the shoot at full size or resized, as JPEG/TIFF/PNG named after the camera file (`850_8885.NEF` → `Accurova_850_8885.jpg`) or any template, sRGB, capture metadata and copyright; never overwrites; manifest with SHA-256; resumes after a restart | |
 | **Develop:** white balance in Kelvin for RAW with an eyedropper, colour warper over a vectorscope with a skin-tone line, auto exposure, auto straighten (vertical lines near the centre first), exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation, tone curve, histogram with clipping, before/after, undo/redo history, copy/paste to many photos; edited thumbnails in the grid | |
 
