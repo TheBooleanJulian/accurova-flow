@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 (2026-12-13)
+
+- Deliver: export a batch, the picks or the whole shoot (rejects never) as full-size or resized JPEG, TIFF or PNG.
+- Filename templates with `{prefix} {date} {seq} {original} {suffix} {client} {project} {batch}`; the default gives `ACC_20261212_0001.jpg`. Existing files are never overwritten.
+- sRGB profile, capture metadata, artist and copyright in every file; output sharpening; JSON and CSV manifest with SHA-256 per file.
+- Exports run in the background, survive restarts, and can be cancelled or retried. Photos become "exported".
+- Three starter presets: client JPEG full size, web 2048 px, print TIFF.
+- JPEG and TIFF originals now render one-to-one by default (the base look applies to RAW only).
+
 ## 0.4.1 (2026-12-13)
 
 - Runs as a standalone program: its own window (Edge WebView2 via pywebview on Windows), Desktop and Start menu shortcuts, no console window; closing the window stops Flow.

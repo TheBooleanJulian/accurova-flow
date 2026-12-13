@@ -152,6 +152,17 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 
 **Not yet:** a single installer `.exe` (PyInstaller) with no Python setup, which is ticket P1-21.
 
+<a id="d18"></a>
+## D18. Export (accepted, 2026-12-13)
+
+- **Unit of work:** an export job with one item per photo, each a queue job, so exports run in the background, survive restarts and can be cancelled or retried per photo. The profile is copied into the job, so editing a preset never changes a past export.
+- **Names:** planned when the export is created (`{prefix}_{date}_{seq}` gives `ACC_20261212_0001.jpg`; tokens `{prefix} {date} {seq} {original} {suffix} {client} {project} {batch}`; `{date}` is the project's event date, else the capture date). Names are unique within the export and skip files already in the folder, with a "-2" suffix. A file that appears after planning is not overwritten either: the item takes the next free name. Characters Windows forbids are replaced.
+- **Pixels:** RAW decoded at full size by LibRaw and rendered in 384-row strips with the proxy's baseline exposure and as-shot illuminant, so the export matches Develop. Rotation is applied to the assembled image. About 600 MB for a D850 file; `FLOW_EXPORT_PARALLEL` (default 1) limits concurrent full-size renders.
+- **Base look is RAW-only** (process 1 correction, 2026-12-13): JPEG/TIFF originals already carry a camera or editor rendering, so an unedited JPEG exports one-to-one (within 16-bit encode rounding) instead of gaining extra contrast and colour.
+- **Files:** JPEG (baseline, 4:4:4 at quality ≥ 90), 8-bit LZW TIFF, or PNG; sRGB ICC profile embedded; EXIF capture data copied (camera, lens, exposure, capture time and offset) plus Artist, Copyright and Software; orientation 1. Output sharpening is an unsharp mask scaled to the output size. Written as `.part` and renamed.
+- **Manifest:** `_manifest_<id>.json` and `.csv` in the export folder: every file with its original, size and SHA-256. Each written file becomes an `asset_versions` row (`kind = export`) and the photo's status becomes `exported`.
+- **Not yet:** watermarks (Phase 2 previews), 16-bit TIFF, Display P3/Adobe RGB output, ExifTool for IPTC/XMP fields and maker notes (lens names), batch rename of exports (P1-18).
+
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)
 

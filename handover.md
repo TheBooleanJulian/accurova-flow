@@ -23,7 +23,7 @@ _Last updated: 2026-12-13_
 
 ## Next tickets
 
-P1-20 benchmark and base-look tuning on real D850 files; then P1-17 export (the develop renderer is per-pixel, so full-size export can render in tiles), P1-15 presets and P1-16 batch sync; P1-10 card ingest in parallel. The order and acceptance criteria are in `docs/ROADMAP.md`.
+P1-20 benchmark and base-look tuning on real D850 files (including export time per D850 file); then P1-15 presets and P1-16 batch sync; P1-10 card ingest in parallel; Phase 2 galleries after that. The order and acceptance criteria are in `docs/ROADMAP.md`.
 
 ## Open questions / not done
 
