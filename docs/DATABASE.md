@@ -43,7 +43,7 @@ erDiagram
 
 ## Tables
 
-**Bold** = built (migrations `0001_initial.sql`, `0002_edit_recipes.sql`, `0003_exports.sql`). Others are designed here and arrive in the migration listed.
+**Bold** = built (migrations `0001_initial.sql`, `0002_edit_recipes.sql`, `0003_exports.sql`, `0004_accurova_naming.sql`, `0005_presets.sql`). Others are designed here and arrive in the migration listed.
 
 | Table | Purpose | Key columns | Migration |
 |---|---|---|---|
@@ -59,7 +59,7 @@ erDiagram
 | **app_state** | Small key/value state (queue paused) | key, value | 0001 |
 | **edit_recipes** | Current develop state per asset (unique index; virtual copies replace it later) | asset_id, process_version, settings_json | 0002 |
 | **edit_operations** | Edit history; undo/redo | recipe_id, seq, label, before_json, after_json, undone | 0002 |
-| presets | Named recipes | name, category, favourite, recipe_json, lut_id, intensity default | 0003 (P1-15) |
+| **presets** | Partial recipes; 6 starter presets | name, category, favourite, settings_json, builtin | 0005 |
 | luts | 3D LUT files (.cube) by reference | name, path, size, sha256 | 0003 |
 | **export_profiles** | Saved export presets (3 seeded: client JPEG, web 2048 px, print TIFF; Accurova naming since 0004) | name, settings_json | 0003, 0004 |
 | **export_jobs** | One export of a batch or selection; profile copied in | batch_id, dest_dir, profile_json, status, total, manifest_path | 0003 |
