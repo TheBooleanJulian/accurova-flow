@@ -43,12 +43,12 @@ erDiagram
 
 ## Tables
 
-**Bold** = built (migrations `0001_initial.sql`, `0002_edit_recipes.sql`, `0003_exports.sql`, `0004_accurova_naming.sql`, `0005_presets.sql`, `0006_burst_stacks.sql`, `0007_card_ingests.sql`). Others are designed here and arrive in the migration listed.
+**Bold** = built (migrations `0001_initial.sql`, `0002_edit_recipes.sql`, `0003_exports.sql`, `0004_accurova_naming.sql`, `0005_presets.sql`, `0006_burst_stacks.sql`, `0007_card_ingests.sql`, `0008_project_cover.sql`). Others are designed here and arrive in the migration listed.
 
 | Table | Purpose | Key columns | Migration |
 |---|---|---|---|
 | **clients** | Who commissioned the work | name, company, email, phone | 0001 |
-| **projects** | One shoot or event | client_id, name, event_date, genre (culling profile), status active/archived | 0001 |
+| **projects** | One shoot or event | client_id, name, event_date, genre (culling profile), status active/archived, cover_asset_id (0008) | 0001, 0008 |
 | **imports** | One "import this folder" request; resumable | source_path, recursive, status, counts | 0001 |
 | **assets** | A photograph with a permanent ID | original_path, original_filename, fingerprint (unique per project), sha256, EXIF columns, status, rating, flag, color_label, preview_state, missing | 0001 |
 | **asset_versions** | Renditions: `original`, `export`, `preview_publish`, `final_publish` | asset_id, kind, recipe_id, path, size | 0001 |

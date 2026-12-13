@@ -25,7 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import catalogue, db, imaging, jobs, pipeline
+from . import catalogue, db, imaging, jobs, paths, pipeline
 from .vault.config import CONFIG_NAME, Config, default_config, load_config
 from .vault.ingest import FREE_SPACE_BUFFER, Hooks, IngestResult, run_ingest, run_verify
 from .vault.report import Reporter
@@ -76,7 +76,8 @@ def save_settings(conn: sqlite3.Connection, data: dict[str, Any]) -> dict[str, A
         if key in TEXT_FIELDS:
             if not isinstance(value, str):
                 raise Invalid(f"{key} must be text.")
-            clean[key] = ", ".join(parse_ext_list(value)) if key in EXT_FIELDS else value.strip()
+            clean[key] = (", ".join(parse_ext_list(value)) if key in EXT_FIELDS
+                          else paths.clean(value) if key in ("dest", "log_dir", "exiftool") else value.strip())
         elif key in BOOL_FIELDS:
             clean[key] = bool(value)
         elif key not in ("exiftool_found", "configured"):
@@ -93,7 +94,7 @@ def save_settings(conn: sqlite3.Connection, data: dict[str, Any]) -> dict[str, A
 
 def import_vaultflow_settings(conn: sqlite3.Connection, path: str) -> dict[str, Any]:
     """Take over VaultFlow Ingest's saved settings (vaultflow_config.json, or its folder)."""
-    p = Path(path.strip().strip('"')).expanduser()
+    p = Path(paths.clean(path)).expanduser()
     if p.is_dir():
         p = p / CONFIG_NAME
     if not p.is_file():
@@ -148,7 +149,7 @@ def _detect_cards() -> list[dict[str, str]]:
 
 
 def check_card(card_root: str) -> Path:
-    root = Path((card_root or "").strip().strip('"')).expanduser()
+    root = Path(paths.clean(card_root)).expanduser()
     if not (root / "DCIM").is_dir():
         raise Invalid(f"No DCIM folder at {root}. Pick the card's drive (the folder that contains DCIM).")
     return root
@@ -530,9 +531,9 @@ def _import_groups(conn: sqlite3.Connection, res: IngestResult, options: dict, r
         if group["mode"] == "none":
             continue
         wanted = set(group["shoots"])
-        paths = sorted(str(vault_of[src]) for src, i in res.shoot_of.items()
+        files = sorted(str(vault_of[src]) for src, i in res.shoot_of.items()
                        if i in wanted and src in vault_of and imaging.file_format(vault_of[src]))
-        if not paths:
+        if not files:
             rep.log(f"[INFO]  No photos to import for shoot(s) {', '.join(str(i + 1) for i in sorted(wanted))}.", "dim")
             continue
         if group["mode"] == "existing":
@@ -542,13 +543,13 @@ def _import_groups(conn: sqlite3.Connection, res: IngestResult, options: dict, r
             day = datetime.fromtimestamp(first.start).strftime("%Y-%m-%d") if first else None
             project = catalogue.create_project(conn, group["name"] or f"{day or 'Card'} shoot", event_date=day,
                                                genre=group["genre"], client_id=group["client_id"])
-        folder = os.path.commonpath(paths)
+        folder = os.path.commonpath(files)
         if not os.path.isdir(folder):
             folder = os.path.dirname(folder)
-        import_id = pipeline.start_import(conn, project["id"], folder, True, paths=paths)
-        rep.log(f"[OK]    Importing {len(paths)} photo(s) into project \"{project['name']}\".", "ok")
+        import_id = pipeline.start_import(conn, project["id"], folder, True, paths=files)
+        rep.log(f"[OK]    Importing {len(files)} photo(s) into project \"{project['name']}\".", "ok")
         out.append({"project_id": project["id"], "project_name": project["name"], "import_id": import_id,
-                    "photos": len(paths), "shoots": sorted(wanted)})
+                    "photos": len(files), "shoots": sorted(wanted)})
     return out
 
 

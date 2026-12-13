@@ -55,9 +55,11 @@ def start_import(conn: sqlite3.Connection, project_id: str, source: str, recursi
                  paths: list[str] | None = None) -> str:
     """Import a folder, or with `paths`, exactly those files (source is then the folder
     they are in, for display). Card ingests use `paths` so only what they copied comes in."""
-    path = Path(source).expanduser()
-    if not path.is_dir():
-        raise ValueError(f"Folder not found: {source}")
+    from . import paths as pasted
+
+    path = pasted.folder(source)
+    if path is None or not path.is_dir():
+        raise ValueError(f"Folder not found: {pasted.clean(source)}")
     import_id = db.new_id()
     now = db.now_iso()
     db.insert(conn, "imports", {

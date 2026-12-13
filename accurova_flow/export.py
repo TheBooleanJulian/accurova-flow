@@ -190,7 +190,9 @@ def create(conn: sqlite3.Connection, project_id: str, profile: dict | None, dest
     if not assets:
         raise InvalidExport("Nothing to export: no photos match (rejects are never exported).")
     label = batch_name or ("Picks" if only_picks else "Selection" if asset_ids else "All")
-    dest = Path(dest_dir).expanduser() if dest_dir else Path(suggest_dest(assets, label))
+    from . import paths
+
+    dest = Path(paths.clean(dest_dir)).expanduser() if paths.clean(dest_dir) else Path(suggest_dest(assets, label))
     if not dest.is_absolute():
         raise InvalidExport("Choose a full folder path for the export.")
     names = plan_filenames(profile, project, batch_name, assets, dest)
