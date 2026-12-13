@@ -1295,6 +1295,7 @@ async function viewPresets(focusId) {
     const pv = $("#pv");
     if (!p) { pv.innerHTML = `<div class="empty">No presets yet.</div>`; return; }
     const ed = st.editing;
+    pv.classList.toggle("is-editing", !!ed);
     pv.innerHTML = `
       <div class="panel__title"><span>${ed ? `Spin off: ${esc(p.name)}` : esc(p.name)}</span><span>${p.builtin ? `<span class="badge">Starter</span>` : `<span class="badge badge--success">Mine</span>`}</span></div>
       ${samples.length ? `<div class="compare" id="pv-compare" style="--split:${st.split}%">
@@ -1324,8 +1325,8 @@ async function viewPresets(focusId) {
       </div>
       <p class="muted" style="margin:0;font-size:12.5px">Ticked settings are in the preset; unticked ones are left as each photo has them.</p>
       <div class="spin__grid">
-        ${spinRow("kelvin", "Temp (K), RAW", ed.settings.kelvin ?? 5500, 2000, 25000, 50)}
-        ${SLIDER_ORDER.map((k) => spinRow(k, LABEL[k] || k, ed.settings[k] ?? sliders[k].default, sliders[k].min, sliders[k].max, fine(k) ? 0.05 : 1)).join("")}
+        ${spinRow("kelvin", "Kelvin (RAW)", ed.settings.kelvin ?? 5500, 2000, 25000, 50)}
+        ${SLIDER_ORDER.map((k) => spinRow(k, k === "temperature" ? "Warmth" : LABEL[k] || k, ed.settings[k] ?? sliders[k].default, sliders[k].min, sliders[k].max, fine(k) ? 0.05 : 1)).join("")}
         ${["curve", "warp"].filter((k) => p.settings[k] !== undefined).map((k) => `<label class="spin__row"><input type="checkbox" data-inc="${k}" ${ed.settings[k] !== undefined ? "checked" : ""}>
           <span>${LABEL[k]}</span><span class="muted" style="grid-column:span 2;font-size:12px">as in ${esc(p.name)} (edit it in Develop)</span></label>`).join("")}
       </div>
