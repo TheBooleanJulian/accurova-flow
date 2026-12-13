@@ -39,7 +39,8 @@ from PIL import ExifTags, Image, ImageCms, ImageFilter
 from . import __version__, db, imaging, jobs
 from .develop import edits, proxy_cache
 from .develop import recipe as R
-from .develop.render import render, rotate_crop
+from .develop.local import Region
+from .develop.render import guide_maps, render, rotate_crop
 from .develop.source import Source, srgb_to_linear
 
 STRIP_ROWS = 384
@@ -273,6 +274,7 @@ def render_full(path: Path, settings: dict | None, proxy: Source) -> np.ndarray:
     r = R.normalize(settings)
     rotate = r["rotate"]
     r_px = {**r, "rotate": 0}
+    maps = guide_maps(proxy, r_px)   # clarity/texture/dehaze compare against the proxy's guide maps
     fmt = imaging.file_format(path)
     if fmt == "raw":
         import rawpy
@@ -285,14 +287,16 @@ def render_full(path: Path, settings: dict | None, proxy: Source) -> np.ndarray:
         out = np.empty(rgb16.shape, dtype=np.uint8)
         for y in range(0, h, STRIP_ROWS):
             strip = rgb16[y:y + STRIP_ROWS].astype(np.float32) / 65535.0
-            out[y:y + STRIP_ROWS] = render(dataclasses.replace(proxy, rgb=strip), r_px)
+            out[y:y + STRIP_ROWS] = render(dataclasses.replace(proxy, rgb=strip), r_px, maps,
+                                           Region(y, h, rgb16.shape[1]))
         del rgb16
     else:
         img = np.asarray(imaging.open_display_image(path), dtype=np.uint8)
         out = np.empty(img.shape, dtype=np.uint8)
         for y in range(0, img.shape[0], STRIP_ROWS):
             strip = srgb_to_linear(img[y:y + STRIP_ROWS] / 255.0)
-            out[y:y + STRIP_ROWS] = render(dataclasses.replace(proxy, rgb=strip), r_px)
+            out[y:y + STRIP_ROWS] = render(dataclasses.replace(proxy, rgb=strip), r_px, maps,
+                                           Region(y, img.shape[0], img.shape[1]))
     return rotate_crop(out, rotate) if rotate else out
 
 

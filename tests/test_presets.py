@@ -63,6 +63,7 @@ def test_create_from_photo_update_delete_and_guards(conn, ctx, tmp_path):
     edits.apply(conn, aid, {"exposure": 1.2, "contrast": 18, "vibrance": 20, "kelvin": 4300})
     mine = P.from_asset(conn, aid, "My look", ["tone", "presence"])
     assert mine["settings"] == {"contrast": 18, "highlights": 0, "shadows": 0, "whites": 0, "blacks": 0,
+                                "texture": 0, "clarity": 0, "dehaze": 0,
                                 "vibrance": 20, "saturation": 0}  # exposure and WB not included
     with pytest.raises(P.InvalidPreset, match="already"):
         P.create(conn, "My look", {"contrast": 1})
