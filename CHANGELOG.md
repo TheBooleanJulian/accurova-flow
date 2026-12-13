@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 (2026-12-13)
+
+- White balance in Kelvin for RAW files, starting at the camera's as-shot temperature; "As shot" button; pasting white balance gives every photo the same light.
+- White-balance eyedropper (W): click a neutral grey or white.
+- Colour warper next to the histogram: a hue/saturation mesh over a live vectorscope with a skin-tone line. Drag a node to shift that hue; neutrals and brightness stay put.
+
 ## 0.2.0 (2026-12-13)
 
 Develop engine v1 (tickets P1-12, P1-13, P1-14).

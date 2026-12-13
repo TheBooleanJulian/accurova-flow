@@ -50,6 +50,7 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-11b | Culling profiles per genre: weights for sharpness, clipping and (later) faces | Changing genre re-ranks; weights editable | S |
 | P1-12 ✅ | Develop engine v1: LibRaw linear decode, proxy cache, WB, exposure, contrast, highlights/shadows/whites/blacks, vibrance/saturation, curves, histogram, clipping | Golden-image tests per operation; < 100 ms per slider on proxy | L |
 | P1-13 ✅ | Develop UI: right-hand panel, before/after, reset per control, copy/paste settings, tone-curve editor, history | Keyboard-first; undo/redo | M |
+| P1-12c ✅ | Kelvin white balance for RAW, white-balance eyedropper, colour warper with vectorscope and skin-tone line | Eyedropper makes the patch neutral (tests); warper keeps neutrals and luminance | M |
 | P1-13b | Develop zoom/pan with 1:1 tiles from the full-size decode | 1:1 view in under 2 s on a D850 file | M |
 | P1-14 ✅ | Recipes and history tables (migration 0002), undo/redo | History survives restart | M |
 | P1-14b | Virtual copies (several recipes per photo) | Each copy exports separately | S |

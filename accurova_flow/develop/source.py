@@ -36,7 +36,7 @@ from .. import imaging
 PROXY_EDGE = 2048
 MEMORY_ITEMS = 6
 DISK_CAP_BYTES = int(os.environ.get("FLOW_PROXY_CACHE_MB", "3000")) * 1024 * 1024
-DECODER_VERSION = 2  # bump to invalidate cached proxies when decoding changes
+DECODER_VERSION = 3  # bump to invalidate cached proxies when decoding changes
 
 
 @dataclass
@@ -44,6 +44,7 @@ class Source:
     rgb: np.ndarray          # float32 HxWx3, scene-linear
     baseline_ev: float       # applied before the recipe's exposure
     full_size: tuple[int, int]
+    shot_xy: tuple[float, float] | None = None  # as-shot illuminant (RAW only), for Kelvin white balance
 
 
 def srgb_to_linear(a: np.ndarray) -> np.ndarray:
@@ -120,6 +121,9 @@ def decode(path: Path, long_edge: int | None = PROXY_EDGE) -> Source:
 
     try:
         with rawpy.imread(str(path)) as raw:
+            from .wb import as_shot_xy
+
+            shot_xy = as_shot_xy(raw.camera_whitebalance, raw.rgb_xyz_matrix)
             full = (raw.sizes.width, raw.sizes.height)
             if raw.sizes.flip in (5, 6):
                 full = (full[1], full[0])
@@ -142,7 +146,7 @@ def decode(path: Path, long_edge: int | None = PROXY_EDGE) -> Source:
         baseline = calibrate_baseline(arr, np.asarray(ref, dtype=np.uint8))
     except Exception:  # noqa: BLE001 - no usable preview: no baseline
         baseline = 0.0
-    return Source(arr, baseline, full)
+    return Source(arr, baseline, full, shot_xy)
 
 
 class ProxyCache:
@@ -188,7 +192,8 @@ class ProxyCache:
                 return None
             arr = np.load(npy).astype(np.float32)
             os.utime(npy)  # mark as recently used for eviction
-            return Source(arr, float(info["baseline_ev"]), tuple(info["full_size"]))
+            shot = info.get("shot_xy")
+            return Source(arr, float(info["baseline_ev"]), tuple(info["full_size"]), tuple(shot) if shot else None)
         except (OSError, ValueError, KeyError):
             return None
 
@@ -201,7 +206,8 @@ class ProxyCache:
             np.save(f, src.rgb.astype(np.float16))
         os.replace(tmp, npy)
         tmpm = meta.with_name(meta.name + ".part")
-        tmpm.write_text(json.dumps({"key": key, "baseline_ev": src.baseline_ev, "full_size": list(src.full_size)}))
+        tmpm.write_text(json.dumps({"key": key, "baseline_ev": src.baseline_ev, "full_size": list(src.full_size),
+                                    "shot_xy": list(src.shot_xy) if src.shot_xy else None}))
         os.replace(tmpm, meta)
         self._evict()
         return src

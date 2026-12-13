@@ -2,7 +2,8 @@
 
 Order of operations (fixed for process 1):
 
-1. White balance       relative temperature/tint multipliers on linear RGB
+1. White balance       RAW: Kelvin re-balance from the as-shot illuminant (wb.py);
+                       all files: relative temperature/tint multipliers, on linear RGB
 2. Exposure            baseline EV (per file) + recipe EV, in linear light
 3. Highlight shoulder  soft roll-off of luminance above 0.8 so +EV does not hard-clip;
                        sensor white still renders white
@@ -11,7 +12,8 @@ Order of operations (fixed for process 1):
                        Built as one 4096-entry lookup table and applied as a
                        luminance ratio, so hue is preserved.
 5. Colour              vibrance and saturation on encoded values
-6. Output              sRGB, 8-bit
+6. Colour warper       hue/saturation mesh on the Cb/Cr plane (warp.py)
+7. Output              sRGB, 8-bit
 
 Shadows/highlights are global tone controls in this process version, not
 Lightroom's local (spatially adaptive) ones. A local version is ticket P1-12b.
@@ -26,6 +28,7 @@ from typing import Any
 
 import numpy as np
 
+from . import warp, wb
 from .recipe import normalize
 from .source import Source, linear_to_srgb, srgb_to_linear
 
@@ -43,15 +46,6 @@ def encode(lin: np.ndarray) -> np.ndarray:
 BASE_CONTRAST = 0.30  # the neutral "look" of process 1: a gentle S so default renders are not flat
 BASE_CHROMA = 1.12    # and a little more colour, closer to in-camera "Standard" rendering
 SHOULDER_KNEE = 0.8
-
-
-def wb_multipliers(temperature: float, tint: float) -> np.ndarray:
-    """Relative white balance. +temperature warms (more red, less blue); +tint adds magenta
-    (less green). Normalised so overall brightness is unchanged."""
-    t, m = temperature / 100.0, tint / 100.0
-    mul = np.array([np.exp(0.35 * t), np.exp(-0.30 * m), np.exp(-0.35 * t)], dtype=np.float32)
-    lum = 0.2126 * mul[0] + 0.7152 * mul[1] + 0.0722 * mul[2]
-    return mul / lum
 
 
 def _monotone_cubic(points: list[list[float]], xs: np.ndarray) -> np.ndarray:
@@ -103,7 +97,7 @@ def tone_lut(r: dict[str, Any]) -> np.ndarray:
 def render(src: Source, recipe: dict[str, Any] | None) -> np.ndarray:
     """Render to sRGB uint8 HxWx3."""
     r = normalize(recipe)
-    rgb = src.rgb * wb_multipliers(r["temperature"], r["tint"])
+    rgb = src.rgb * wb.multipliers(r, src.shot_xy)
     gain = float(2.0 ** (src.baseline_ev + r["exposure"]))
     rgb *= np.float32(gain)
     np.maximum(rgb, 0, out=rgb)
@@ -148,6 +142,7 @@ def render(src: Source, recipe: dict[str, Any] | None) -> np.ndarray:
             # Vibrance boosts muted colours most and leaves saturated ones nearly alone.
             k = k * (1 + vib * (1 - np.clip(chroma, 0, 1)) ** 2) if vib > 0 else k * (1 + vib)
         e = np.clip(l + (e - l) * k, 0.0, 1.0)
+    e = warp.apply(e, r["warp"])
     return (e * 255 + 0.5).astype(np.uint8)
 
 

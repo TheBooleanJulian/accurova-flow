@@ -8,6 +8,7 @@ page open in the same browser cannot drive it (DNS-rebinding and CSRF guard).
 from __future__ import annotations
 
 import logging
+import math
 import sqlite3
 import threading
 from collections import OrderedDict
@@ -70,6 +71,11 @@ class RenderIn(BaseModel):
 class RecipeIn(BaseModel):
     changes: dict[str, Any]
     label: str | None = None
+
+
+class PickIn(BaseModel):
+    x: float = Field(ge=0, le=1)   # fraction of the image width, from the left
+    y: float = Field(ge=0, le=1)   # fraction of the image height, from the top
 
 
 class ResetIn(BaseModel):
@@ -268,6 +274,8 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
     from .develop import edits, proxy_cache
     from .develop import recipe as recipe_mod
     from .develop import render as render_mod
+    from .develop import warp as warp_mod
+    from .develop import wb as wb_mod
     from .develop.source import Source, _resize_linear
 
     sized: OrderedDict[tuple, Source] = OrderedDict()
@@ -298,7 +306,7 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
             if key in sized:
                 sized.move_to_end(key)
                 return sized[key]
-        small = Source(_resize_linear(src.rgb, bucket), src.baseline_ev, src.full_size)
+        small = Source(_resize_linear(src.rgb, bucket), src.baseline_ev, src.full_size, src.shot_xy)
         with sized_lock:
             sized[key] = small
             while len(sized) > 8:
@@ -310,7 +318,26 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         out = develop_guard(edits.get, conn, asset_id)
         out["sliders"] = {k: {"default": d, "min": lo, "max": hi} for k, (d, lo, hi) in recipe_mod.SLIDERS.items()}
         out["groups"] = recipe_mod.GROUPS
+        out["kelvin_range"] = [wb_mod.KELVIN_MIN, wb_mod.KELVIN_MAX]
+        out["warp_mesh"] = {"spokes": warp_mod.SPOKES, "rings": warp_mod.RINGS, "ring_step": warp_mod.RING_STEP,
+                            "red_angle_deg": round(math.degrees(warp_mod.RED_ANGLE), 3),
+                            "skin_angle_deg": round(warp_mod.SKIN_ANGLE_DEG, 2), "max_shift": warp_mod.MAX_SHIFT}
         return out
+
+    @app.post("/api/assets/{asset_id}/wb-pick")
+    def wb_pick(asset_id: str, body: PickIn, conn: sqlite3.Connection = Conn):
+        """White-balance eyedropper: settings that make the clicked spot neutral (not saved)."""
+        src = source_for(conn, asset_id, 4096)
+        h, w = src.rgb.shape[:2]
+        cx, cy = int(body.x * (w - 1)), int(body.y * (h - 1))
+        rad = max(2, round(max(h, w) * 0.004))
+        patch = src.rgb[max(0, cy - rad):cy + rad + 1, max(0, cx - rad):cx + rad + 1].reshape(-1, 3)
+        sample = patch.mean(axis=0)
+        if float(sample.max()) >= 0.98:
+            raise HTTPException(422, "That spot is clipped. Pick a bright but not blown-out neutral area.")
+        if float(sample.max()) < 0.002:
+            raise HTTPException(422, "That spot is too dark to judge. Pick a mid-grey or light neutral area.")
+        return wb_mod.solve_neutral(sample, src.shot_xy)
 
     @app.put("/api/assets/{asset_id}/recipe")
     def put_recipe(asset_id: str, body: RecipeIn, conn: sqlite3.Connection = Conn):
@@ -359,6 +386,8 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
             "width": img.shape[1], "height": img.shape[0], "render_ms": round(ms),
             "baseline_ev": src.baseline_ev, "full_size": list(src.full_size),
             "histogram": render_mod.histogram(img),
+            "scope": base64.b64encode(warp_mod.vectorscope(img).tobytes()).decode(), "scope_size": 128,
+            "as_shot_kelvin": wb_mod.as_shot_kelvin(src.shot_xy) if src.shot_xy else None,
         }
 
     # ------------------------------------------------------------------ batches
