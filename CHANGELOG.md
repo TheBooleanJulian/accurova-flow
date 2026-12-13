@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.2 (2026-12-13)
+
+- Fixed: Flow could open another local project (a dev server on the same port) instead of itself. It now prefers port 47615, treats a port as busy if anything answers on it, holds its port exclusively, and only opens the window after checking the page is Accurova Flow.
+- An old `.env` pinning a busy port no longer blocks start-up: Flow logs it and picks a free port.
+- Every start installs new dependencies after a `git pull` (only when `requirements.txt` changed), so the native window works without recreating `.venv`.
+
+## 0.5.1 (2026-12-13)
+
+- Export names now follow Accurova's convention by default: the camera file name with an "Accurova_" prefix, so `850_8885.NEF` exports as `Accurova_850_8885.jpg` and numbers follow the camera counter instead of restarting at 0001 per album. The three starter presets are updated (migration 0004); sequential `{seq}` templates remain available.
+
 ## 0.5.0 (2026-12-13)
 
 - Deliver: export a batch, the picks or the whole shoot (rejects never) as full-size or resized JPEG, TIFF or PNG.

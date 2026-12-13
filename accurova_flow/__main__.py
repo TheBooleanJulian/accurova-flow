@@ -25,6 +25,13 @@ def main() -> None:
                                                     backupCount=2, encoding="utf-8")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
                         handlers=[logging.StreamHandler(), file_log])
+    try:
+        from . import deps
+
+        if deps.ensure():
+            logging.getLogger("flow").info("requirements.txt changed; dependencies updated")
+    except Exception:  # noqa: BLE001 - never block start-up on this
+        logging.getLogger("flow").exception("could not check dependencies")
     run(settings, "none" if args.no_browser else args.mode)
 
 

@@ -1,7 +1,8 @@
 """Start Accurova Flow as a desktop program.
 
-- Picks a free local port by itself (8765 if it is free, otherwise any free one),
-  so it never clashes with other local projects. FLOW_PORT pins a port instead.
+- Picks a free local port by itself (47615 if nothing answers there, otherwise any free
+  one) and holds it exclusively, so it never clashes with other local projects, and checks
+  that the page it opens really is Accurova Flow. FLOW_PORT asks for a specific port.
 - Opens in its own window: a native window through pywebview (Edge WebView2 on
   Windows) when it is installed, otherwise a chromeless Edge or Chrome "app"
   window, otherwise a normal browser tab.
@@ -29,29 +30,96 @@ import uvicorn
 from .config import Settings
 
 log = logging.getLogger("flow.launcher")
-PREFERRED_PORT = 8765
+PREFERRED_PORT = 47615  # unusual on purpose: 8765/8000/5173-style ports are what dev servers use
 APP_NAME = "Accurova Flow"
 
 
-def port_is_free(host: str, port: int) -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+def _something_answers(port: int) -> bool:
+    """True if any program accepts connections on this port on IPv4 or IPv6 localhost.
+
+    A bind test alone is not enough on Windows: a dev server listening on [::]:port or
+    0.0.0.0:port can still let another program bind 127.0.0.1:port, and then the browser
+    window may reach the other program. Asking "does anyone answer?" catches that.
+    """
+    for family, addr in ((socket.AF_INET, "127.0.0.1"), (getattr(socket, "AF_INET6", None), "::1")):
+        if family is None:
+            continue
         try:
-            s.bind((host, port))
-            return True
+            with socket.socket(family, socket.SOCK_STREAM) as s:
+                s.settimeout(0.3)
+                if s.connect_ex((addr, port)) == 0:
+                    return True
         except OSError:
-            return False
+            continue  # e.g. no IPv6 on this machine
+    return False
+
+
+def bind_exclusive(host: str, port: int) -> socket.socket:
+    """Bind and listen so that no other program can share the port (Windows: SO_EXCLUSIVEADDRUSE).
+    Raises OSError if the port is taken."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if sys.platform == "win32":
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        s.bind((host, port))
+        s.listen(128)
+        return s
+    except OSError:
+        s.close()
+        raise
+
+
+def port_is_free(host: str, port: int) -> bool:
+    if _something_answers(port):
+        return False
+    try:
+        bind_exclusive(host, port).close()
+        return True
+    except OSError:
+        return False
+
+
+def claim_port(host: str, pinned: int | None) -> socket.socket:
+    """A listening socket Flow owns: the pinned port, else the preferred one, else any free port.
+    The socket is handed to the server, so nothing can take the port in between."""
+    if pinned is not None:
+        if not _something_answers(pinned):
+            try:
+                return bind_exclusive(host, pinned)
+            except OSError:
+                pass
+        # An old .env may still pin a port another project now uses: say so, then carry on.
+        log.warning("FLOW_PORT=%s is in use by another program; choosing a free port instead.", pinned)
+    if not _something_answers(PREFERRED_PORT):
+        try:
+            return bind_exclusive(host, PREFERRED_PORT)
+        except OSError:
+            pass
+    for _ in range(20):
+        s = bind_exclusive(host, 0)
+        if not _something_answers_except_us(s):
+            return s
+        s.close()
+    raise SystemExit("Could not find a free local port.")
+
+
+def _something_answers_except_us(sock: socket.socket) -> bool:
+    # We are listening on IPv4 already; only an IPv6 listener on the same number would be someone else.
+    port = sock.getsockname()[1]
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as s:
+            s.settimeout(0.3)
+            return s.connect_ex(("::1", port)) == 0
+    except (OSError, AttributeError):
+        return False
 
 
 def choose_port(host: str, pinned: int | None) -> int:
-    if pinned is not None:
-        if not port_is_free(host, pinned):
-            raise SystemExit(f"Port {pinned} is in use. Unset FLOW_PORT to let Accurova Flow pick a free port.")
-        return pinned
-    if port_is_free(host, PREFERRED_PORT):
-        return PREFERRED_PORT
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind((host, 0))
-        return s.getsockname()[1]
+    """Port number only (kept for callers and tests); run() uses claim_port to keep the socket."""
+    s = claim_port(host, pinned)
+    port = s.getsockname()[1]
+    s.close()
+    return port
 
 
 # ----------------------------------------------------------------------------- single instance
@@ -153,18 +221,23 @@ def run(settings: Settings, mode: str = "auto") -> None:
         return
 
     host = settings.host
-    port = choose_port(host, settings.port)
+    sock = claim_port(host, settings.port)
+    port = sock.getsockname()[1]
     url = f"http://{host}:{port}/"
     app = create_app(settings)
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, name="flow-server", daemon=True)
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, name="flow-server", daemon=True)
     thread.start()
     for _ in range(200):  # up to 20 s
         if is_flow(url, timeout=0.5):
             break
         if not thread.is_alive():
-            raise SystemExit("Accurova Flow's server failed to start; see the log above.")
+            raise SystemExit("Accurova Flow's server failed to start; see data/flow.log.")
         time.sleep(0.1)
+    else:
+        # Never open a window onto whatever else might be answering at that address.
+        server.should_exit = True
+        raise SystemExit(f"Something other than Accurova Flow is answering at {url}. Not opening it.")
     _write_lock(settings, url)
     print(f"{APP_NAME} on {url}  (data: {settings.data_dir})")
     try:

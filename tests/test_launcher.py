@@ -28,12 +28,54 @@ def test_choose_port_avoids_a_busy_preferred_port():
         assert port != launcher.PREFERRED_PORT and launcher.port_is_free("127.0.0.1", port)
 
 
-def test_pinned_busy_port_is_a_clear_error():
+def test_busy_pinned_port_falls_back_to_a_free_one(caplog):
     with socket.socket() as busy:
         busy.bind(("127.0.0.1", 0))
         busy.listen()
-        with pytest.raises(SystemExit, match="in use"):
-            launcher.choose_port("127.0.0.1", busy.getsockname()[1])
+        taken = busy.getsockname()[1]
+        port = launcher.choose_port("127.0.0.1", taken)
+        assert port != taken and "in use by another program" in caplog.text
+
+
+def test_a_listener_on_all_interfaces_counts_as_busy():
+    # Like a dev server on 0.0.0.0 (or [::]): binding 127.0.0.1 may still succeed on Windows,
+    # so Flow must notice that something answers.
+    with socket.socket() as other:
+        other.bind(("0.0.0.0", 0))
+        other.listen()
+        port = other.getsockname()[1]
+        assert launcher._something_answers(port)
+        assert not launcher.port_is_free("127.0.0.1", port)
+
+
+def test_claimed_socket_is_listening_and_held():
+    s = launcher.claim_port("127.0.0.1", None)
+    try:
+        port = s.getsockname()[1]
+        assert launcher._something_answers(port)  # it is ours and already listening
+        assert not launcher.port_is_free("127.0.0.1", port)
+    finally:
+        s.close()
+
+
+def test_deps_installs_only_when_requirements_change(tmp_path, monkeypatch):
+    from accurova_flow import deps
+
+    req = tmp_path / "requirements.txt"
+    req.write_text("pillow\n")
+    calls = []
+    monkeypatch.setattr(deps, "REQUIREMENTS", req)
+    monkeypatch.setattr(deps.sys, "prefix", str(tmp_path / "venv"))
+    (tmp_path / "venv").mkdir()
+
+    class Done:
+        returncode = 0
+
+    monkeypatch.setattr(deps.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or Done())
+    assert deps.ensure() is True and len(calls) == 1
+    assert deps.ensure() is False and len(calls) == 1      # unchanged: no pip
+    req.write_text("pillow\npywebview\n")
+    assert deps.ensure() is True and len(calls) == 2       # changed: pip again
 
 
 def _serve(body: dict):

@@ -4,7 +4,7 @@
 
 **Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
 
-![Version](https://img.shields.io/badge/version-0.5.0-00E5FF)
+![Version](https://img.shields.io/badge/version-0.5.2-00E5FF)
 ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/-FastAPI-009688?logo=fastapi&logoColor=white)
 ![LibRaw](https://img.shields.io/badge/RAW-LibRaw%200.22-00E5FF)
@@ -22,7 +22,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## Status
 
-**Phase 0 done, Phase 1 under way (v0.5.0).** What works today and what doesn't:
+**Phase 0 done, Phase 1 under way (v0.5.2).** What works today and what doesn't:
 
 | Works | Not yet |
 |---|---|
@@ -35,7 +35,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 | Sharpness and clipping scores, "soft" marker, softest-first sort | AI retouching: Phase 3 |
 | Batches: a photo can be in several | Cloud sync: Phase 4 |
 | Job queue: progress, pause, resume, retry, cancel, recovery after restart | |
-| **Deliver:** export a batch, the picks or the shoot at full size or resized, as JPEG/TIFF/PNG with `ACC_20261212_0001.jpg`-style names, sRGB, capture metadata and copyright; never overwrites; manifest with SHA-256; resumes after a restart | |
+| **Deliver:** export a batch, the picks or the shoot at full size or resized, as JPEG/TIFF/PNG named after the camera file (`850_8885.NEF` → `Accurova_850_8885.jpg`) or any template, sRGB, capture metadata and copyright; never overwrites; manifest with SHA-256; resumes after a restart | |
 | **Develop:** white balance in Kelvin for RAW with an eyedropper, colour warper over a vectorscope with a skin-tone line, auto exposure, auto straighten (vertical lines near the centre first), exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation, tone curve, histogram with clipping, before/after, undo/redo history, copy/paste to many photos; edited thumbnails in the grid | |
 
 The sidebar shows the unbuilt workspaces greyed out with their phase. None of them pretends to work.
@@ -50,7 +50,7 @@ Needs Python 3.11 or newer.
 
 **Windows:** double-click `Run Accurova Flow.bat`. The first run creates `.venv`, installs the requirements and adds **Accurova Flow** shortcuts to the Desktop and Start menu; after that, start it like any program. Flow opens in its own window (Edge WebView2), with no console. Closing the window stops it. Starting it again while it is open just opens another window onto the running copy. Problems are written to `data/flow.log`.
 
-Flow picks its own port: 8765 when free, otherwise any free one, so it never clashes with other local projects. To pin one, set `FLOW_PORT`.
+Flow picks its own port (47615 when free, otherwise any free one), holds it exclusively and checks that the window shows Flow itself, so it never opens another local project. `FLOW_PORT` asks for a specific port. Every start also checks `requirements.txt` and installs anything new after a `git pull`.
 
 **Any platform:**
 
@@ -90,7 +90,7 @@ All optional, in `.env` (see [.env.example](.env.example)):
 | Variable | Default | Meaning |
 |---|---|---|
 | `FLOW_DATA_DIR` | `data` | Catalogue and preview cache. Put it on a fast internal drive |
-| `FLOW_HOST` / `FLOW_PORT` | `127.0.0.1` / `auto` | Keep the host local (the UI has no login). `auto` = 8765 if free, else any free port |
+| `FLOW_HOST` / `FLOW_PORT` | `127.0.0.1` / `auto` | Keep the host local (the UI has no login). `auto` = 47615 if free, else any free port |
 | `FLOW_WORKERS` | cores − 1 | Background worker threads |
 | `FLOW_THUMB_SIZE` / `FLOW_PREVIEW_SIZE` | `400` / `2048` | Long edge of thumbnails and previews |
 | `FLOW_PROXY_CACHE_MB` | `3000` | Disk space for develop proxies (about 16 MB each); oldest are removed first |
