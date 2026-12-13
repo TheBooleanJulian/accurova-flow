@@ -12,9 +12,14 @@ Order of operations (fixed for process 1):
                        Built as one 4096-entry lookup table and applied as a
                        luminance ratio, so hue is preserved.
 5. Colour              vibrance and saturation on encoded values
-6. Colour warper       hue/saturation mesh on the Cb/Cr plane (warp.py)
-7. Output              sRGB, 8-bit
-8. Geometry            rotation (straighten), cropped to the largest rectangle of the
+6. HSL                 hue/saturation/luminance per colour band (color.py)
+7. Colour grading      shadows/midtones/highlights/global wheels (color.py)
+8. Colour warper       hue/saturation mesh on the Cb/Cr plane (warp.py)
+   -- steps 1-8 are per pixel (render_point); the rest is the local stage (local.py) --
+9. Dehaze, clarity, texture   against blurred guide maps of the proxy, so strips match
+10. Vignette, grain    from the pixel's position in the whole frame
+11. Output             sRGB, 8-bit
+12. Geometry           rotation (straighten), cropped to the largest rectangle of the
                        original aspect ratio that has no empty corners
 
 Shadows/highlights are global tone controls in this process version, not
@@ -33,7 +38,8 @@ import math
 import numpy as np
 from PIL import Image
 
-from . import warp, wb
+from . import color, local, warp, wb
+from .local import Region
 from .recipe import normalize
 from .source import Source, linear_to_srgb, srgb_to_linear
 
@@ -99,9 +105,29 @@ def tone_lut(r: dict[str, Any], base_contrast: float = BASE_CONTRAST) -> np.ndar
     return y.astype(np.float32)
 
 
-def render(src: Source, recipe: dict[str, Any] | None) -> np.ndarray:
-    """Render to sRGB uint8 HxWx3."""
+def render(src: Source, recipe: dict[str, Any] | None, maps: dict[str, np.ndarray] | None = None,
+           region: Region | None = None) -> np.ndarray:
+    """Render to sRGB uint8 HxWx3.
+
+    For a strip of a larger image (the full-size export), pass the guide maps built from the
+    proxy (guide_maps) and the strip's region; Develop renders whole images and needs neither.
+    """
     r = normalize(recipe)
+    e = local.apply(render_point(src, r), r, maps, region)
+    out = (e * 255 + 0.5).astype(np.uint8)
+    if r["rotate"]:
+        out = rotate_crop(out, r["rotate"])
+    return out
+
+
+def guide_maps(proxy: Source, recipe: dict[str, Any] | None) -> dict[str, np.ndarray] | None:
+    """Maps for the local effects, from the proxy, for rendering the full image in strips."""
+    r = normalize(recipe)
+    return local.build_maps(render_point(proxy, r), r) if local.needs_maps(r) else None
+
+
+def render_point(src: Source, r: dict[str, Any]) -> np.ndarray:
+    """Steps 1-8: everything that depends on one pixel only. Encoded float32 in [0, 1]."""
     rgb = src.rgb * wb.multipliers(r, src.shot_xy)
     gain = float(2.0 ** (src.baseline_ev + r["exposure"]))
     rgb *= np.float32(gain)
@@ -148,11 +174,9 @@ def render(src: Source, recipe: dict[str, Any] | None) -> np.ndarray:
             # Vibrance boosts muted colours most and leaves saturated ones nearly alone.
             k = k * (1 + vib * (1 - np.clip(chroma, 0, 1)) ** 2) if vib > 0 else k * (1 + vib)
         e = np.clip(l + (e - l) * k, 0.0, 1.0)
-    e = warp.apply(e, r["warp"])
-    out = (e * 255 + 0.5).astype(np.uint8)
-    if r["rotate"]:
-        out = rotate_crop(out, r["rotate"])
-    return out
+    e = color.apply_hsl(e, r)
+    e = color.apply_grading(e, r)
+    return warp.apply(e, r["warp"]).astype(np.float32)
 
 
 def inscribed_scale(w: int, h: int, degrees: float) -> float:

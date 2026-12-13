@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.0 (2026-12-14)
+
+Develop tools, part 1 (P1-12b):
+
+- **HSL:** hue, saturation and luminance for eight colours (red, orange, yellow, green, aqua, blue, purple, magenta), with Hue / Sat / Lum tabs. Bands blend smoothly into each other, and greys never change.
+- **Colour grading:** shadows, midtones, highlights and global wheels. Drag a wheel to tint (the tint keeps brightness); a Luminance slider per wheel, plus Blending and Balance.
+- **Presence:** Texture, Clarity and Dehaze join Vibrance and Saturation.
+- **Effects:** vignette (amount, midpoint, feather) and grain (amount, size).
+- Panel sections fold away (HSL, Colour grading and Effects start folded), show a dot when anything in them is changed, and have their own Reset.
+- Sync and Save preset include the new groups. A preset saved from Presence now carries Texture, Clarity and Dehaze too.
+- Exports render these exactly like the Develop preview, with no seams between the strips a full-size photo is rendered in.
+- Photos edited before keep rendering exactly as they did: the new settings start neutral.
+
 ## 0.9.0 (2026-12-14)
 
 - **Paste folder paths** wherever Flow asks for a folder (import, export destination, card, vault). Quotes from Windows "Copy as path", `file:///` links and a pasted file's path (its folder is used) all work. The folder list follows as you type; Enter or the button uses the path.

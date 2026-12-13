@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import warp as W
+from .color import GRADE_KEYS, HSL_KEYS, WHEELS
 from .wb import KELVIN_MAX, KELVIN_MIN
 
 # Bump only when rendering maths changes in a way that would alter existing
@@ -34,7 +35,22 @@ SLIDERS: dict[str, tuple[float, float, float]] = {
     "vibrance": (0, -100, 100),
     "saturation": (0, -100, 100),
     "rotate": (0.0, -45.0, 45.0),   # degrees, positive = clockwise (as in Lightroom)
+    # P1-12b: presence (local contrast), effects. Neutral defaults render exactly as before.
+    "texture": (0, -100, 100),
+    "clarity": (0, -100, 100),
+    "dehaze": (0, -100, 100),
+    "vignette_amount": (0, -100, 100),
+    "vignette_midpoint": (50, 0, 100),
+    "vignette_feather": (50, 0, 100),
+    "grain_amount": (0, 0, 100),
+    "grain_size": (25, 0, 100),
 }
+# HSL: hue, saturation and luminance for eight colour bands (color.py).
+SLIDERS.update({k: (0, -100, 100) for k in HSL_KEYS})
+# Colour grading wheels: hue in degrees, saturation 0..100, luminance -100..100; blending, balance.
+for _w in WHEELS:
+    SLIDERS.update({f"grade_{_w}_hue": (0, 0, 360), f"grade_{_w}_sat": (0, 0, 100), f"grade_{_w}_lum": (0, -100, 100)})
+SLIDERS.update({"grade_blending": (50, 0, 100), "grade_balance": (0, -100, 100)})
 
 _FINE = ("exposure", "rotate")  # kept to 2 decimals; the rest are whole numbers
 
@@ -50,7 +66,10 @@ GROUPS: dict[str, list[str]] = {
     "white_balance": ["kelvin", "temperature", "tint"],
     "exposure": ["exposure"],
     "tone": ["contrast", "highlights", "shadows", "whites", "blacks"],
-    "presence": ["vibrance", "saturation"],
+    "presence": ["texture", "clarity", "dehaze", "vibrance", "saturation"],
+    "hsl": list(HSL_KEYS),
+    "color_grading": list(GRADE_KEYS),
+    "effects": ["vignette_amount", "vignette_midpoint", "vignette_feather", "grain_amount", "grain_size"],
     "curve": ["curve"],
     "color_warper": ["warp"],
     "geometry": ["rotate"],
