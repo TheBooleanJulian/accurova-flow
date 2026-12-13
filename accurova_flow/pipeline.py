@@ -25,7 +25,11 @@ PRIORITY_HASH = 200
 
 
 def cache_paths(settings: Settings, asset_id: str) -> dict[str, Path]:
-    base = settings.cache_dir / asset_id[:2]
+    return cache_paths_for(settings.cache_dir, asset_id)
+
+
+def cache_paths_for(cache_dir: Path, asset_id: str) -> dict[str, Path]:
+    base = cache_dir / asset_id[:2]
     return {"thumb": base / f"{asset_id}_t.jpg", "preview": base / f"{asset_id}_p.jpg"}
 
 
@@ -168,14 +172,17 @@ def asset_previews(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, r
         # Quality scores describe the capture, so they come from the unedited image only.
         return {"size": list(img.size), "edited": settings is not None}
     scores = imaging.analyse(img)
+    from .stacks import dhash
+
+    phash = dhash(img)
     conn.execute(
         "INSERT INTO culling_results (id, asset_id, analyser, sharpness, clipped_highlights, clipped_shadows,"
-        " mean_luma, details_json, created_at) VALUES (?, ?, 'basic-v1', ?, ?, ?, ?, ?, ?)"
+        " mean_luma, details_json, phash, created_at) VALUES (?, ?, 'basic-v1', ?, ?, ?, ?, ?, ?, ?)"
         " ON CONFLICT(asset_id, analyser) DO UPDATE SET sharpness = excluded.sharpness,"
         " clipped_highlights = excluded.clipped_highlights, clipped_shadows = excluded.clipped_shadows,"
-        " mean_luma = excluded.mean_luma",
+        " mean_luma = excluded.mean_luma, phash = excluded.phash",
         (db.new_id(), asset["id"], scores["sharpness"], scores["clipped_highlights"],
-         scores["clipped_shadows"], scores["mean_luma"], db.dumps({"source_size": img.size}), db.now_iso()),
+         scores["clipped_shadows"], scores["mean_luma"], db.dumps({"source_size": img.size}), phash, db.now_iso()),
     )
     return {"size": list(img.size), **scores}
 
