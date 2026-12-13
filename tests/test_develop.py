@@ -466,3 +466,22 @@ def test_auto_api(client, ctx, conn, tmp_path):
     s = client.post(f"/api/assets/{aid}/auto", json={"tool": "straighten"})
     assert s.status_code in (200, 422)  # noise has no lines
     assert client.post(f"/api/assets/{aid}/auto", json={"tool": "magic"}).status_code == 400
+
+
+def test_jpeg_default_render_is_one_to_one(tmp_path):
+    rng = np.random.default_rng(3)
+    arr = rng.integers(0, 256, (60, 90, 3), dtype=np.uint8)
+    f = tmp_path / "x.png"
+    Image.fromarray(arr).save(f.with_suffix(".tif"))
+    src = source.decode(f.with_suffix(".tif"), long_edge=None)
+    assert src.raw is False
+    out = render.render(src, None).astype(int)
+    assert np.abs(out - arr.astype(int)).max() <= 2  # only 16-bit encode rounding
+
+
+def test_raw_sources_get_the_base_look():
+    lin = np.full((8, 8, 3), 0.1, dtype=np.float32)
+    lin[:, :4] = 0.4
+    flat = render.render(source.Source(lin, 0.0, (8, 8), raw=False), None).astype(int)
+    look = render.render(source.Source(lin, 0.0, (8, 8), raw=True), None).astype(int)
+    assert (look[0, 0, 0] - look[0, 7, 0]) > (flat[0, 0, 0] - flat[0, 7, 0])  # more contrast
