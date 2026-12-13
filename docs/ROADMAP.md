@@ -55,7 +55,7 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-13b | Develop zoom/pan with 1:1 tiles from the full-size decode | 1:1 view in under 2 s on a D850 file | M |
 | P1-14 ✅ | Recipes and history tables (migration 0002), undo/redo | History survives restart | M |
 | P1-14b | Virtual copies (several recipes per photo) | Each copy exports separately | S |
-| P1-12b | Develop engine v2: HSL, colour grading wheels, clarity, texture, dehaze, vignette, grain, sharpening, noise reduction, crop/rotate, lens correction (LibRaw/lensfun, licence check) | Golden-image tests | L |
+| P1-12b | Develop engine v2. Part 1 ✅ (v0.10.0): HSL, colour grading wheels, clarity, texture, dehaze, vignette, grain. Part 2: sharpening, noise reduction, crop, lens correction (LibRaw/lensfun, licence check) | Golden-image tests; strip render = whole render | L |
 | P1-15 ✅ (presets; LUTs are P1-15b) | Presets and LUTs: create, categories, favourites, previews, intensity, stacking, import/export, .cube support; starter presets | Preset ≠ LUT in the data model; LUT maths tested | M |
 | P1-16 ✅ | Batch sync: Full, Selective, Adaptive (keep per-photo exposure and WB) | Crops, masks and retouches never sync unless selected | M |
 | P1-17 ✅ | Export engine: full-res render in jobs, JPEG/TIFF/PNG, sRGB/Display P3/Adobe RGB, resize, quality, output sharpening, watermark, metadata and copyright (ExifTool), naming templates (default `Accurova_850_8885.jpg` from `850_8885.NEF`; sequential also possible), collision prevention, manifest | Export of a batch survives a restart; manifest lists every file with hash | L |

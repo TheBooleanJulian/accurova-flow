@@ -542,13 +542,26 @@ async function viewCull(projectId) {
 
 // ------------------------------------------------------------------ develop
 
+const HSL_BANDS = [["red", "Red", "#e5484d"], ["orange", "Orange", "#f76b15"], ["yellow", "Yellow", "#ffc53d"], ["green", "Green", "#46a758"],
+  ["aqua", "Aqua", "#12a594"], ["blue", "Blue", "#0090ff"], ["purple", "Purple", "#8e4ec6"], ["magenta", "Magenta", "#d6409f"]];
+const HSL_KINDS = [["hue", "Hue"], ["sat", "Saturation"], ["lum", "Luminance"]];
+const GRADE_WHEELS = [["shadows", "Shadows"], ["midtones", "Midtones"], ["highlights", "Highlights"], ["global", "Global"]];
 const SLIDER_GROUPS = [
   ["White balance", [["kelvin", "Temp"], ["temperature", "Temp"], ["tint", "Tint"]]],
   ["Tone", [["exposure", "Exposure"], ["contrast", "Contrast"], ["highlights", "Highlights"], ["shadows", "Shadows"], ["whites", "Whites"], ["blacks", "Blacks"]]],
-  ["Presence", [["vibrance", "Vibrance"], ["saturation", "Saturation"]]],
+  ["Presence", [["texture", "Texture"], ["clarity", "Clarity"], ["dehaze", "Dehaze"], ["vibrance", "Vibrance"], ["saturation", "Saturation"]]],
+  ["HSL", HSL_KINDS.flatMap(([k]) => HSL_BANDS.map(([b, name]) => [`hsl_${k}_${b}`, name]))],
+  ["Colour grading", [...GRADE_WHEELS.flatMap(([w]) => [[`grade_${w}_hue`, "Hue"], [`grade_${w}_sat`, "Saturation"], [`grade_${w}_lum`, "Luminance"]]),
+    ["grade_blending", "Blending"], ["grade_balance", "Balance"]]],
+  ["Effects", [["vignette_amount", "Vignette"], ["vignette_midpoint", "Midpoint"], ["vignette_feather", "Feather"], ["grain_amount", "Grain"], ["grain_size", "Grain size"]]],
   ["Geometry", [["rotate", "Angle"]]],
 ];
-const LABEL = { ...Object.fromEntries(SLIDER_GROUPS.flatMap(([, s]) => s)), kelvin: "Temp (K)", warp: "Colour warper", curve: "Tone curve" };
+const LABEL = {
+  ...Object.fromEntries(SLIDER_GROUPS.flatMap(([, s]) => s)), kelvin: "Temp (K)", warp: "Colour warper", curve: "Tone curve",
+  ...Object.fromEntries(HSL_KINDS.flatMap(([k, kn]) => HSL_BANDS.map(([b, bn]) => [`hsl_${k}_${b}`, `${bn} ${kn.toLowerCase()}`]))),
+  ...Object.fromEntries(GRADE_WHEELS.flatMap(([w, wn]) => [["hue", "hue"], ["sat", "saturation"], ["lum", "luminance"]].map(([p, pn]) => [`grade_${w}_${p}`, `${wn} ${pn}`]))),
+  grade_blending: "Grading blending", grade_balance: "Grading balance", vignette_midpoint: "Vignette midpoint", vignette_feather: "Vignette feather",
+};
 // Kelvin slider runs linearly in mired (1e6/K), which is how temperature differences are perceived.
 const K_MIN = 2000, K_MAX = 25000, M_HI = 1e6 / K_MIN, M_LO = 1e6 / K_MAX;
 const kToPos = (k) => Math.round(((M_HI - 1e6 / k) / (M_HI - M_LO)) * 1000);
@@ -612,21 +625,125 @@ async function viewDevelop(projectId, assetId) {
     </div>`;
 
   // ---- sliders
-  $("#dv-sliders").innerHTML = SLIDER_GROUPS.map(([title, list]) => `<h3>${title}</h3>${list.map(([key, label]) => `
+  let collapsed = {};
+  try { collapsed = JSON.parse(localStorage.getItem("flow_dev_collapsed") || "null") || { HSL: true, "Colour grading": true, Effects: true }; } catch (e) {}
+  $("#dv-sliders").innerHTML = SLIDER_GROUPS.map(([title, list]) => `<h3 data-group="${title}">${title}</h3>
+    <div class="dev-group ${collapsed[title] ? "is-collapsed" : ""}" data-group="${title}">${list.map(([key, label]) => `
     <div class="dev-slider" data-key="${key}" id="row-${key}">
       <label for="sl-${key}" title="Double-click to reset">${label}</label>
       <input type="range" id="sl-${key}" data-key="${key}">
       <input class="input input--mono dev-num" id="num-${key}" data-key="${key}">
-    </div>`).join("")}`).join("");
+    </div>`).join("")}</div>`).join("");
+  setupPanelExtras();
   const heads = [...document.querySelectorAll("#dv-sliders h3")];
   heads.forEach((h) => h.classList.add("dev-h3row"));
-  heads.find((h) => h.textContent === "Tone").insertAdjacentHTML("beforeend",
+  heads.forEach((h) => h.insertAdjacentHTML("afterbegin", `<button class="dev-fold" title="Show or hide" aria-label="Show or hide ${h.dataset.group}"></button>`));
+  heads.find((h) => h.dataset.group === "Tone").insertAdjacentHTML("beforeend",
     `<span><button class="btn btn--sm btn--ghost" id="dv-autoexp" title="Auto exposure (Shift+A)">Auto</button></span>`);
-  heads.find((h) => h.textContent === "Geometry").insertAdjacentHTML("beforeend",
+  heads.find((h) => h.dataset.group === "Geometry").insertAdjacentHTML("beforeend",
     `<span><button class="btn btn--sm btn--ghost" id="dv-autostraight" title="Auto straighten by vertical lines near the centre, else by horizontal lines (Shift+S)">Auto straighten</button></span>`);
   $("#dv-sliders h3").insertAdjacentHTML("beforeend", `<span>
     <button class="btn btn--sm btn--ghost" id="dv-pick" title="White-balance eyedropper (W): click a neutral grey or white in the photo">Pick</button>
     <button class="btn btn--sm btn--ghost" id="dv-asshot" title="Back to the camera's white balance">As shot</button></span>`);
+
+  // ---- panel extras: folding sections, HSL tabs, colour grading wheels, section resets
+  function setupPanelExtras() {
+    const panel = $("#dv-sliders");
+    panel.addEventListener("click", (e) => {
+      const h = e.target.closest("h3[data-group]");
+      if (!h || (e.target.closest("button") && !e.target.closest(".dev-fold"))) return;
+      const g = h.dataset.group;
+      const group = panel.querySelector(`.dev-group[data-group="${g}"]`);
+      group.classList.toggle("is-collapsed");
+      collapsed[g] = group.classList.contains("is-collapsed");
+      try { localStorage.setItem("flow_dev_collapsed", JSON.stringify(collapsed)); } catch (err) {}
+    });
+    const head = (g) => panel.querySelector(`h3[data-group="${g}"]`);
+    const resetGroup = (title) => {
+      const keys = SLIDER_GROUPS.find(([t]) => t === title)[1].map(([k]) => k);
+      const changes = Object.fromEntries(keys.map((k) => [k, st.meta.sliders[k].default]));
+      st.settings = { ...st.settings, ...changes };
+      save(changes, title);
+      syncControls();
+      rerender();
+    };
+    for (const g of ["Presence", "HSL", "Colour grading", "Effects"]) {
+      head(g).insertAdjacentHTML("beforeend", `<span><button class="btn btn--sm btn--ghost" data-reset-group="${g}" title="Reset ${g}">Reset</button></span>`);
+    }
+    panel.querySelectorAll("[data-reset-group]").forEach((b) => (b.onclick = () => resetGroup(b.dataset.resetGroup)));
+
+    // HSL: one tab of eight bands at a time
+    let kind = "hue";
+    try { kind = localStorage.getItem("flow_dev_hsl") || "hue"; } catch (e) {}
+    head("HSL").querySelector("span")?.insertAdjacentHTML("afterbegin", `<span class="dev-tabs">${HSL_KINDS.map(([k, n]) =>
+      `<button class="dev-tab" data-hsl-tab="${k}">${n.slice(0, 3)}</button>`).join("")}</span>`);
+    const showKind = (k) => {
+      kind = k;
+      try { localStorage.setItem("flow_dev_hsl", k); } catch (e) {}
+      HSL_KINDS.forEach(([kk]) => HSL_BANDS.forEach(([b]) => { $(`#row-hsl_${kk}_${b}`).hidden = kk !== k; }));
+      panel.querySelectorAll("[data-hsl-tab]").forEach((t) => t.classList.toggle("is-active", t.dataset.hslTab === k));
+    };
+    panel.querySelectorAll("[data-hsl-tab]").forEach((t) => (t.onclick = () => showKind(t.dataset.hslTab)));
+    HSL_KINDS.forEach(([k]) => HSL_BANDS.forEach(([b, , colour]) => {
+      $(`#row-hsl_${k}_${b} label`).insertAdjacentHTML("afterbegin", `<i class="dev-dot" style="background:${colour}"></i>`);
+    }));
+    showKind(kind);
+
+    // Colour grading: a wheel per region; drag for hue (angle) and saturation (distance from the centre)
+    GRADE_WHEELS.forEach(([w, name]) => {
+      $(`#row-grade_${w}_hue`).insertAdjacentHTML("beforebegin", `<div class="dev-wheelrow">
+        <canvas class="dev-wheel" id="wheel-${w}" data-wheel="${w}" width="200" height="200" title="Drag to tint ${name.toLowerCase()}. Double-click to clear."></canvas>
+        <div><div class="dev-wheelname">${name}</div><div class="mono muted dev-wheelval" id="wheelval-${w}"></div></div></div>`);
+      // The wheel sets hue and saturation; their sliders stay in the page (for sync and history) but hidden.
+      $(`#row-grade_${w}_hue`).hidden = true;
+      $(`#row-grade_${w}_sat`).hidden = true;
+      const cv = $(`#wheel-${w}`);
+      const fromEvent = (e) => {
+        const r = cv.getBoundingClientRect();
+        const dx = (e.clientX - r.left) / r.width * 2 - 1, dy = (e.clientY - r.top) / r.height * 2 - 1;
+        const hue = Math.round(((Math.atan2(-dy, dx) * 180 / Math.PI) + 360) % 360);
+        const sat = Math.round(Math.min(1, Math.hypot(dx, dy) / 0.92) * 100);
+        return { [`grade_${w}_hue`]: hue, [`grade_${w}_sat`]: sat };
+      };
+      let dragging = false;
+      cv.onpointerdown = (e) => { dragging = true; cv.setPointerCapture(e.pointerId); st.settings = { ...st.settings, ...fromEvent(e) }; syncControls(); rerender(); };
+      cv.onpointermove = (e) => { if (!dragging) return; st.settings = { ...st.settings, ...fromEvent(e) }; syncControls(); rerender(); };
+      cv.onpointerup = () => {
+        if (!dragging) return;
+        dragging = false;
+        save({ [`grade_${w}_hue`]: st.settings[`grade_${w}_hue`], [`grade_${w}_sat`]: st.settings[`grade_${w}_sat`] }, `${name} grade`);
+      };
+      cv.ondblclick = () => {
+        const changes = { [`grade_${w}_hue`]: 0, [`grade_${w}_sat`]: 0 };
+        st.settings = { ...st.settings, ...changes }; save(changes, `${name} grade`); syncControls(); rerender();
+      };
+    });
+  }
+
+  function drawWheel(w) {
+    const cv = $(`#wheel-${w}`);
+    if (!cv) return;
+    const ctx = cv.getContext("2d");
+    const n = cv.width, c = n / 2, rad = c * 0.92;
+    ctx.clearRect(0, 0, n, n);
+    // Hue runs anticlockwise from the right, as in the vectorscope's red-to-yellow direction.
+    const g = ctx.createConicGradient ? ctx.createConicGradient(0, c, c) : null;
+    if (g) {
+      for (let i = 0; i <= 12; i++) g.addColorStop(i / 12, `hsl(${(360 - i * 30) % 360} 85% 55%)`);
+      ctx.fillStyle = g;
+    } else ctx.fillStyle = "#666";
+    ctx.beginPath(); ctx.arc(c, c, rad, 0, Math.PI * 2); ctx.fill();
+    const fade = ctx.createRadialGradient(c, c, 0, c, c, rad);
+    fade.addColorStop(0, "rgba(128,128,128,1)"); fade.addColorStop(1, "rgba(128,128,128,0)");
+    ctx.fillStyle = fade; ctx.beginPath(); ctx.arc(c, c, rad, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,.45)"; ctx.lineWidth = 2; ctx.stroke();
+    const hue = st.settings[`grade_${w}_hue`], sat = st.settings[`grade_${w}_sat`];
+    const x = c + Math.cos(hue * Math.PI / 180) * rad * sat / 100, y = c - Math.sin(hue * Math.PI / 180) * rad * sat / 100;
+    ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2);
+    ctx.fillStyle = sat ? `hsl(${hue} 85% 55%)` : "#808080"; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = "#fff"; ctx.stroke();
+    $(`#wheelval-${w}`).textContent = sat ? `${hue}° · ${sat}` : "neutral";
+  }
 
   function stripTile(a, i) {
     return `<div class="dev-thumb ${i === idx ? "is-focus" : ""} ${st.selected.has(a.id) ? "is-selected" : ""}" data-i="${i}" title="${esc(a.original_filename)}">
@@ -658,6 +775,11 @@ async function viewDevelop(projectId, assetId) {
       r.closest(".dev-slider").classList.toggle("is-changed", st.settings[key] !== spec.default);
     }
     drawWarp();
+    for (const [title, list] of SLIDER_GROUPS) {
+      const changed = list.some(([key]) => sl[key] && st.settings[key] !== sl[key].default) || (title === "White balance" && !!st.settings.kelvin);
+      $(`#dv-sliders h3[data-group="${title}"]`).classList.toggle("is-changed", changed);
+    }
+    GRADE_WHEELS.forEach(([w]) => drawWheel(w));
     $("#dv-undo").disabled = !st.meta.can_undo;
     $("#dv-redo").disabled = !st.meta.can_redo;
     $("#dv-paste").disabled = !clipboard;
@@ -1009,13 +1131,13 @@ async function viewDevelop(projectId, assetId) {
   });
   $("#dv-savepreset").onclick = () => {
     const dlg = $("#dialog");
-    const groups = [["tone", "Tone"], ["presence", "Presence"], ["curve", "Tone curve"], ["color_warper", "Colour warper"],
-      ["white_balance", "White balance"], ["exposure", "Exposure"]];
+    const groups = [["tone", "Tone"], ["presence", "Presence"], ["curve", "Tone curve"], ["hsl", "HSL"], ["color_grading", "Colour grading"],
+      ["color_warper", "Colour warper"], ["effects", "Vignette and grain"], ["white_balance", "White balance"], ["exposure", "Exposure"]];
     dlg.innerHTML = `<form method="dialog"><div class="dialog__body">
         <h2 class="panel__title" style="margin:0">Save preset</h2>
         <div class="row"><label class="field"><span class="field__label label">Name</span><input class="input" name="name" required></label>
         <label class="field"><span class="field__label label">Category</span><input class="input" name="category" value="My presets"></label></div>
-        <div class="dev-checks">${groups.map(([g, l], i) => `<label><input type="checkbox" name="g" value="${g}" ${i < 4 ? "checked" : ""}> ${l}</label>`).join("")}</div>
+        <div class="dev-checks">${groups.map(([g, l], i) => `<label><input type="checkbox" name="g" value="${g}" ${i < 7 ? "checked" : ""}> ${l}</label>`).join("")}</div>
         <p class="muted" style="margin:0">Exposure and white balance are left out by default, so the preset works across differently lit photos.</p>
       </div><div class="dialog__foot"><button class="btn btn--ghost" value="cancel" formnovalidate>Cancel</button><button class="btn btn--primary" value="ok">Save</button></div></form>`;
     dlg.showModal();
@@ -1035,7 +1157,8 @@ async function viewDevelop(projectId, assetId) {
     const dlg = $("#dialog");
     const n = st.selected.size;
     const groups = [["white_balance", "White balance"], ["exposure", "Exposure"], ["tone", "Tone"], ["presence", "Presence"],
-      ["curve", "Tone curve"], ["color_warper", "Colour warper"], ["geometry", "Straightening"]];
+      ["curve", "Tone curve"], ["hsl", "HSL"], ["color_grading", "Colour grading"], ["color_warper", "Colour warper"], ["effects", "Vignette and grain"],
+      ["geometry", "Straightening"]];
     dlg.innerHTML = `<form method="dialog"><div class="dialog__body">
         <h2 class="panel__title" style="margin:0">Sync ${esc(assets[idx].original_filename)} to ${n ? `${n} selected photo${n === 1 ? "" : "s"}` : `all ${assets.length - 1} other photos in the strip`}</h2>
         <label><input type="radio" name="mode" value="adaptive" checked> <strong>Adaptive</strong>: the look (tone, colour, curve, warper); each photo keeps its own exposure and white balance</label>

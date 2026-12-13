@@ -197,6 +197,14 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - **ExifTool stays external and optional** (as in VaultFlow): needed only for the copyright. Without it, a live ingest with a copyright is refused before it starts; without a copyright, copying and verifying work. It is not bundled, so no licence question arises (Perl Artistic/GPL, run as a separate program).
 - Not taken: VaultFlow's per-file thumbnail strip (three thumbnails per shoot instead, read by Flow, not ExifTool); its Tk GUI.
 
+## D22. Develop v2: per-pixel colour, and local effects from proxy guide maps (accepted, 2026-12-14)
+
+- **Still process version 1.** Every new setting starts neutral and the renderer skips it when neutral, so existing recipes render bit for bit as before (tested). A process bump is kept for changes that would alter existing photos.
+- **HSL and colour grading are per pixel**, on encoded sRGB, after vibrance/saturation and before the colour warper. HSL works on the same BT.709 Cb/Cr plane as the warper and vectorscope: hue is an angle, saturation a radius, a hue change is a rotation. The eight bands are centred on Lightroom's HSV hues placed on that plane, with cosine weights summing to one; the summed weights are 0.1° lookup tables, so many bands cost the same as one. Luminance changes scale with how colourful a pixel is, so greys never move. Grading wheels add a zero-luminance chroma vector for the hue (the tint does not brighten or darken), over three tonal masks that sum to one (blending = mask softness, balance = where the split falls).
+- **Clarity, texture and dehaze are local**, but the export renders full-size photos in strips of 384 rows. They compare each pixel with a blurred guide map (luminance for clarity and texture, the dark channel for dehaze). Blurred maps hold only low frequencies, so they are built once from the 2048 px proxy, at reduced size, and scaled to whatever is rendered: the proxy in Develop, or each strip of the full image. Radii are fractions of the long edge, so the look is the same at any size. Vignette and grain take the pixel's position in the whole frame; grain is a hash of that position. Tests check that a strip-rendered image equals the whole render (within 2 levels) and that the full-size result matches the preview.
+- **Speed:** on the 2048 px proxy in the 2-core sandbox, the base render is ~70 ms; HSL adds ~150 ms, each of clarity/texture/dehaze ~50–100 ms. Numbers on Julian's PC and on real D850 files come with P1-20; numexpr or OpenCV would be the next step if they are too slow.
+- Texture, clarity and dehaze sit in the Presence group (as in Lightroom), so sync and presets that include Presence carry them.
+
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)
 
