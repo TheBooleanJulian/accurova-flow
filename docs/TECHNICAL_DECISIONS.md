@@ -205,6 +205,14 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - **Speed:** on the 2048 px proxy in the 2-core sandbox, the base render is ~70 ms; HSL adds ~150 ms, each of clarity/texture/dehaze ~50–100 ms. Numbers on Julian's PC and on real D850 files come with P1-20; numexpr or OpenCV would be the next step if they are too slow.
 - Texture, clarity and dehaze sit in the Presence group (as in Lightroom), so sync and presets that include Presence carry them.
 
+## D23. Develop v2 part 2: crop, detail, finishing order; lens correction waits (accepted, 2026-12-14; lens correction open)
+
+- **Order:** per-pixel stage → local stage (dehaze, clarity, texture, then noise reduction and sharpening) → 8-bit → straighten → crop → vignette and grain. Vignette and grain follow the crop (post-crop, as in Lightroom) and run on the finished frame in row chunks, so a 45 MP export never holds a float copy of the whole image.
+- **Crop** is `[left, top, right, bottom]` as fractions of the straightened frame, so changing the angle keeps the crop's framing. It is per photo: Full and Adaptive sync never copy it, only Selective with Geometry chosen.
+- **Sharpening and noise reduction are at full resolution**, radii in full-resolution pixels as in Lightroom; the preview scales them by its size, so it understates them. Luminance noise reduction is a self-guided filter (box filters, edge-preserving), colour noise reduction blurs Cb/Cr and keeps luminance, sharpening is an unsharp mask on luminance with optional edge masking. Export strips overlap by 32 rows that are trimmed; tests check strip = whole within 1 level.
+- **The eyedropper** maps a click on the displayed (straightened, cropped) photo back to the source through crop and rotation (`render.display_to_source`), tested by finding a marked pixel.
+- **Lens correction is not built yet.** The usual route is lensfun: library LGPL-3.0, lens database CC BY-SA 3.0, Python binding lensfunpy (MIT) with Windows wheels. LGPL is fine as a dynamically linked library, and the database can be used with attribution; but it is a new runtime dependency, which needs Julian's go-ahead (AGENTS.md rule 7). The alternative is to write profiles by hand for Julian's own lenses only (no dependency).
+
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)
 

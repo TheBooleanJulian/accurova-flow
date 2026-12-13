@@ -15,12 +15,15 @@ Order of operations (fixed for process 1):
 6. HSL                 hue/saturation/luminance per colour band (color.py)
 7. Colour grading      shadows/midtones/highlights/global wheels (color.py)
 8. Colour warper       hue/saturation mesh on the Cb/Cr plane (warp.py)
-   -- steps 1-8 are per pixel (render_point); the rest is the local stage (local.py) --
+   -- steps 1-8 are per pixel (render_point); 9-10 are the local stage (local.py) --
 9. Dehaze, clarity, texture   against blurred guide maps of the proxy, so strips match
-10. Vignette, grain    from the pixel's position in the whole frame
+10. Noise reduction, sharpening   at full resolution; export strips overlap by local.HALO rows
 11. Output             sRGB, 8-bit
+   -- steps 12-14 run once on the whole frame (finish_frame) --
 12. Geometry           rotation (straighten), cropped to the largest rectangle of the
                        original aspect ratio that has no empty corners
+13. Crop               the user's crop box, as fractions of the straightened frame
+14. Vignette, grain    on the finished frame (post-crop, as in Lightroom)
 
 Shadows/highlights are global tone controls in this process version, not
 Lightroom's local (spatially adaptive) ones. A local version is ticket P1-12b.
@@ -106,18 +109,55 @@ def tone_lut(r: dict[str, Any], base_contrast: float = BASE_CONTRAST) -> np.ndar
 
 
 def render(src: Source, recipe: dict[str, Any] | None, maps: dict[str, np.ndarray] | None = None,
-           region: Region | None = None) -> np.ndarray:
+           region: Region | None = None, finish: bool = True) -> np.ndarray:
     """Render to sRGB uint8 HxWx3.
 
     For a strip of a larger image (the full-size export), pass the guide maps built from the
-    proxy (guide_maps) and the strip's region; Develop renders whole images and needs neither.
+    proxy (guide_maps) and the strip's region, and finish=False: geometry, vignette and grain
+    then run once on the assembled image (finish_frame). Develop renders whole images.
     """
     r = normalize(recipe)
-    e = local.apply(render_point(src, r), r, maps, region)
+    scale = src.rgb.shape[1] / max(1, src.full_size[0]) if src.full_size else 1.0
+    e = local.apply(render_point(src, r), r, maps, region, min(1.0, scale))
     out = (e * 255 + 0.5).astype(np.uint8)
+    return finish_frame(out, r) if finish else out
+
+
+def finish_frame(img: np.ndarray, recipe: dict[str, Any]) -> np.ndarray:
+    """Steps 12-14 on a whole rendered frame: straighten, crop, then vignette and grain."""
+    r = normalize(recipe)
     if r["rotate"]:
-        out = rotate_crop(out, r["rotate"])
-    return out
+        img = rotate_crop(img, r["rotate"])
+    if r["crop"] != [0.0, 0.0, 1.0, 1.0]:
+        img = crop_box(img, r["crop"])
+    return local.finish(img, r)
+
+
+def crop_box(img: np.ndarray, crop: list[float]) -> np.ndarray:
+    h, w = img.shape[:2]
+    x0, y0, x1, y1 = crop
+    left, top = int(round(x0 * w)), int(round(y0 * h))
+    right, bottom = max(left + 1, int(round(x1 * w))), max(top + 1, int(round(y1 * h)))
+    return np.ascontiguousarray(img[top:bottom, left:right])
+
+
+def display_to_source(x: float, y: float, w: int, h: int, recipe: dict[str, Any] | None) -> tuple[float, float]:
+    """A point on the displayed (straightened, cropped) photo, as fractions, to the same point on
+    the unrotated source of size w x h, as fractions. For the eyedropper."""
+    r = normalize(recipe)
+    x0, y0, x1, y1 = r["crop"]
+    u, v = x0 + x * (x1 - x0), y0 + y * (y1 - y0)          # within the straightened frame
+    deg = r["rotate"]
+    if not deg:
+        return u, v
+    s = inscribed_scale(w, h, deg)
+    px, py = (w - s * w) / 2 + u * s * w, (h - s * h) / 2 + v * s * h   # pixels of the rotated image
+    cx, cy = w / 2, h / 2
+    a = math.radians(deg)          # the image was turned clockwise by deg; turn the point back
+    dx, dy = px - cx, py - cy
+    sx = cx + dx * math.cos(a) + dy * math.sin(a)
+    sy = cy - dx * math.sin(a) + dy * math.cos(a)
+    return min(1.0, max(0.0, sx / w)), min(1.0, max(0.0, sy / h))
 
 
 def guide_maps(proxy: Source, recipe: dict[str, Any] | None) -> dict[str, np.ndarray] | None:

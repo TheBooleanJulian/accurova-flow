@@ -1,4 +1,5 @@
-"""Local effects (process 1, P1-12b): clarity, texture, dehaze, vignette and grain.
+"""Local effects (process 1, P1-12b): dehaze, clarity, texture, noise reduction, sharpening;
+and the finishing effects applied after crop: vignette and grain.
 
 These depend on neighbouring pixels or on where a pixel sits in the frame, while the full-size
 export renders in strips of rows. So they are built to give the same result either way:
@@ -7,8 +8,11 @@ export renders in strips of rows. So they are built to give the same result eith
   The maps are low frequency by nature, so they are computed once on the 2048 px proxy and
   scaled to whatever is being rendered (the proxy itself, or one strip of the full image).
   Their radii are fractions of the long edge, so the effect looks the same at every size.
-- Vignette and grain use the pixel's position in the whole frame (`Region`), and grain is a
-  hash of that position, so strips line up exactly.
+- Noise reduction and sharpening work on fine detail at full resolution, with radii in
+  full-resolution pixels (scaled down for the preview, as Lightroom's preview is). Export strips
+  are rendered with a few rows of overlap (HALO) that are trimmed afterwards.
+- Vignette and grain are applied last, after straightening and crop, to the finished frame
+  (a post-crop vignette, as in Lightroom). Grain is a hash of the output position.
 
 Maps hold encoded luminance (clarity, texture) and the blurred dark channel (dehaze).
 """
@@ -26,6 +30,7 @@ TEXTURE_RADIUS = 0.003    # small: surface detail
 DEHAZE_RADIUS = 0.03
 GRAIN_REF_EDGE = 2048     # grain size is defined on a 2048 px long edge and scaled with the image
 EFFECT_KEYS = ("clarity", "texture", "dehaze")
+HALO = 32               # rows of overlap between export strips, for noise reduction and sharpening
 VIGNETTE_KEYS = ("vignette_amount", "vignette_midpoint", "vignette_feather")
 GRAIN_KEYS = ("grain_amount", "grain_size")
 
@@ -42,8 +47,16 @@ def needs_maps(r: dict[str, Any]) -> bool:
     return bool(r.get("clarity") or r.get("texture") or r.get("dehaze"))
 
 
+def detail_active(r: dict[str, Any]) -> bool:
+    return bool(r.get("sharpen_amount") or r.get("nr_luminance") or r.get("nr_color"))
+
+
 def active(r: dict[str, Any]) -> bool:
-    return needs_maps(r) or bool(r.get("vignette_amount")) or bool(r.get("grain_amount"))
+    return needs_maps(r) or detail_active(r)
+
+
+def finish_active(r: dict[str, Any]) -> bool:
+    return bool(r.get("vignette_amount")) or bool(r.get("grain_amount"))
 
 
 def _box(a: np.ndarray, radius: int, axis: int) -> np.ndarray:
@@ -150,10 +163,57 @@ def grain_field(region: Region, h: int, w: int, size: float) -> np.ndarray:
     return (n00 * (1 - fx) + n10 * fx) * (1 - fy) + (n01 * (1 - fx) + n11 * fx) * fy
 
 
+def _guided_self(i: np.ndarray, radius: int, eps: float) -> np.ndarray:
+    """Edge-preserving smoothing (self-guided filter, He et al.): flattens noise in even areas,
+    leaves edges where local variance is high. Box filters only, so cost does not grow with radius."""
+    def box(a):
+        return _box(_box(a, radius, 0), radius, 1)
+    mean = box(i)
+    var = np.maximum(box(i * i) - mean * mean, 0.0)
+    a = var / (var + eps)
+    b = mean - a * mean
+    return box(a) * i + box(b)
+
+
+def _detail(out: np.ndarray, r: dict[str, Any], scale: float) -> np.ndarray:
+    """Noise reduction, then sharpening. scale = rendered width / full-resolution width."""
+    if r.get("nr_color"):
+        y = luma(out)
+        cb, cr = out[..., 2] - y, out[..., 0] - y
+        sigma = max(0.5, r["nr_color"] / 100 * 6.0 * scale)
+        cb, cr = blur(cb, sigma), blur(cr, sigma)
+        red, blue = y + cr, y + cb
+        green = (y - 0.2126 * red - 0.0722 * blue) / 0.7152
+        out = np.clip(np.stack([red, green, blue], axis=-1), 0.0, 1.0)
+    if r.get("nr_luminance") or r.get("sharpen_amount"):
+        lum = luma(out)
+        new = lum
+        if r.get("nr_luminance"):
+            k = r["nr_luminance"] / 100
+            radius = max(1, int(round(2 * scale)))
+            new = _guided_self(new, radius, eps=(k * 0.06) ** 2)
+        if r.get("sharpen_amount"):
+            sigma = r.get("sharpen_radius", 1.0) * scale
+            if sigma >= 0.3:
+                detail = new - blur(new, sigma)
+                amount = r["sharpen_amount"] / 100 * 1.6
+                if r.get("sharpen_masking"):
+                    # Masking: only sharpen edges. Edge strength = local detail energy.
+                    edge = blur(np.abs(detail), max(1.0, sigma * 2))
+                    t = r["sharpen_masking"] / 100 * 0.04
+                    detail = detail * _smoothstep(t * 0.5, t * 1.5 + 1e-4, edge)
+                new = new + amount * detail
+        new = np.clip(new, 0.0, 1.0)
+        ratio = new / np.maximum(lum, 1e-4)
+        out = np.clip(np.where(lum[..., None] > 1e-4, out * ratio[..., None], new[..., None]), 0.0, 1.0)
+    return out
+
+
 def apply(e: np.ndarray, r: dict[str, Any], maps: dict[str, np.ndarray] | None = None,
-          region: Region | None = None) -> np.ndarray:
+          region: Region | None = None, scale: float = 1.0) -> np.ndarray:
     """Local effects on encoded values in [0, 1]. Without maps, they are built from e itself
-    (e is then the whole image); without region, e is the whole frame."""
+    (e is then the whole image); without region, e is the whole frame. scale is the rendered
+    width over the full-resolution width (for the detail radii)."""
     if not active(r):
         return e
     h, w = e.shape[:2]
@@ -186,19 +246,35 @@ def apply(e: np.ndarray, r: dict[str, Any], maps: dict[str, np.ndarray] | None =
         ratio = new / np.maximum(lum, 1e-4)
         out = np.clip(np.where(lum[..., None] > 1e-4, out * ratio[..., None], new[..., None]), 0.0, 1.0)
 
-    if r.get("vignette_amount"):
-        ys = (np.arange(region.y0, region.y0 + h, dtype=np.float32) + 0.5) / region.full_h * 2 - 1
-        xs = (np.arange(w, dtype=np.float32) + 0.5) / region.full_w * 2 - 1
-        rad = np.sqrt(xs[None, :] ** 2 + ys[:, None] ** 2) / np.sqrt(2)   # 0 centre .. 1 corners
-        start = 0.15 + r.get("vignette_midpoint", 50) / 100 * 0.7
-        width = 0.05 + r.get("vignette_feather", 50) / 100 * 0.9
-        v = _smoothstep(start, start + width, rad)[..., None]
-        a = r["vignette_amount"] / 100
-        out = out * (1 + a * v) if a < 0 else out + a * v * (1 - out)
-
-    if r.get("grain_amount"):
-        n = grain_field(region, h, w, r.get("grain_size", 25))
-        lum = luma(out)
-        amp = (r["grain_amount"] / 100) * 0.12 * (0.35 + 0.65 * 4 * lum * (1 - lum))
-        out = np.clip(out + (amp * n)[..., None], 0.0, 1.0)
+    if detail_active(r):
+        out = _detail(out, r, scale)
     return out.astype(np.float32)
+
+
+def finish(img: np.ndarray, r: dict[str, Any], chunk: int = 512) -> np.ndarray:
+    """Vignette and grain on the finished (straightened, cropped) 8-bit frame, in row chunks so
+    a 45 MP export never needs a float copy of the whole image."""
+    if not finish_active(r):
+        return img
+    h, w = img.shape[:2]
+    out = np.empty_like(img)
+    for y in range(0, h, chunk):
+        e = img[y:y + chunk].astype(np.float32) / 255
+        n = e.shape[0]
+        region = Region(y, h, w)
+        if r.get("vignette_amount"):
+            ys = (np.arange(y, y + n, dtype=np.float32) + 0.5) / h * 2 - 1
+            xs = (np.arange(w, dtype=np.float32) + 0.5) / w * 2 - 1
+            rad = np.sqrt(xs[None, :] ** 2 + ys[:, None] ** 2) / np.sqrt(2)   # 0 centre .. 1 corners
+            start = 0.15 + r.get("vignette_midpoint", 50) / 100 * 0.7
+            width = 0.05 + r.get("vignette_feather", 50) / 100 * 0.9
+            v = _smoothstep(start, start + width, rad)[..., None]
+            a = r["vignette_amount"] / 100
+            e = e * (1 + a * v) if a < 0 else e + a * v * (1 - e)
+        if r.get("grain_amount"):
+            noise = grain_field(region, n, w, r.get("grain_size", 25))
+            lum = luma(e)
+            amp = (r["grain_amount"] / 100) * 0.12 * (0.35 + 0.65 * 4 * lum * (1 - lum))
+            e = e + (amp * noise)[..., None]
+        out[y:y + n] = (np.clip(e, 0.0, 1.0) * 255 + 0.5).astype(np.uint8)
+    return out

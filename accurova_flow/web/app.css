@@ -264,3 +264,25 @@ h3[data-group]:has(+ .dev-group.is-collapsed) .dev-fold::before { transform: rot
 .dev-wheel { width: 92px; height: 92px; cursor: crosshair; touch-action: none; flex: none; }
 .dev-wheelname { font: 600 11px/14px var(--font-display); letter-spacing: .12em; text-transform: uppercase; }
 .dev-wheelval { font-size: 11px; }
+
+/* Develop: crop tool and detail note */
+.crop-layer { position: absolute; overflow: hidden; pointer-events: none; }
+.crop-box { position: absolute; box-shadow: 0 0 0 9999px rgba(5, 6, 13, .62); outline: 1px solid rgba(255,255,255,.9);
+  cursor: move; pointer-events: auto; touch-action: none; }
+.crop-third { position: absolute; background: rgba(255,255,255,.35); pointer-events: none; }
+.crop-third--v1, .crop-third--v2 { top: 0; bottom: 0; width: 1px; }
+.crop-third--v1 { left: 33.333%; } .crop-third--v2 { left: 66.667%; }
+.crop-third--h1, .crop-third--h2 { left: 0; right: 0; height: 1px; }
+.crop-third--h1 { top: 33.333%; } .crop-third--h2 { top: 66.667%; }
+.crop-h { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; background: #fff; border: 2px solid var(--cyan); border-radius: 2px; }
+.crop-h--nw { left: 0; top: 0; cursor: nwse-resize; } .crop-h--n { left: 50%; top: 0; cursor: ns-resize; }
+.crop-h--ne { left: 100%; top: 0; cursor: nesw-resize; } .crop-h--e { left: 100%; top: 50%; cursor: ew-resize; }
+.crop-h--se { left: 100%; top: 100%; cursor: nwse-resize; } .crop-h--s { left: 50%; top: 100%; cursor: ns-resize; }
+.crop-h--sw { left: 0; top: 100%; cursor: nesw-resize; } .crop-h--w { left: 0; top: 50%; cursor: ew-resize; }
+.crop-bar { position: absolute; left: 50%; bottom: var(--space-3); transform: translateX(-50%); display: flex; gap: var(--space-2); align-items: center;
+  padding: var(--space-2) var(--space-3); background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); z-index: 3; }
+.crop-bar .select { height: 28px; width: auto; }
+.dev-stage.is-cropping .dev-status { top: var(--space-3); bottom: auto; }
+.dev-note { font-size: 11.5px; margin: 0 0 var(--space-2); }
+.dev-croprow { margin-top: var(--space-2); align-items: center; }
+.dev-stage { user-select: none; -webkit-user-select: none; }

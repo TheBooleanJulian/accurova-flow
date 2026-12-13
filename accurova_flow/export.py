@@ -39,8 +39,8 @@ from PIL import ExifTags, Image, ImageCms, ImageFilter
 from . import __version__, db, imaging, jobs
 from .develop import edits, proxy_cache
 from .develop import recipe as R
-from .develop.local import Region
-from .develop.render import guide_maps, render, rotate_crop
+from .develop.local import HALO, Region, detail_active
+from .develop.render import finish_frame, guide_maps, render
 from .develop.source import Source, srgb_to_linear
 
 STRIP_ROWS = 384
@@ -270,34 +270,35 @@ def retry_failed(conn: sqlite3.Connection, job_id: str) -> dict:
 
 def render_full(path: Path, settings: dict | None, proxy: Source) -> np.ndarray:
     """Full-size render, in strips. Uses the proxy's baseline exposure and as-shot illuminant so
-    the export matches what Develop showed."""
+    the export matches what Develop showed. Strips overlap by HALO rows (for noise reduction and
+    sharpening), which are trimmed; straightening, crop, vignette and grain run once at the end."""
     r = R.normalize(settings)
-    rotate = r["rotate"]
-    r_px = {**r, "rotate": 0}
-    maps = guide_maps(proxy, r_px)   # clarity/texture/dehaze compare against the proxy's guide maps
+    maps = guide_maps(proxy, r)   # clarity/texture/dehaze compare against the proxy's guide maps
+    halo = HALO if detail_active(r) else 0
     fmt = imaging.file_format(path)
     if fmt == "raw":
         import rawpy
 
         with rawpy.imread(str(path)) as raw:
-            rgb16 = raw.postprocess(half_size=False, use_camera_wb=True, no_auto_bright=True, gamma=(1, 1),
-                                    output_bps=16, output_color=rawpy.ColorSpace.sRGB,
-                                    highlight_mode=rawpy.HighlightMode.Blend)
-        h = rgb16.shape[0]
-        out = np.empty(rgb16.shape, dtype=np.uint8)
-        for y in range(0, h, STRIP_ROWS):
-            strip = rgb16[y:y + STRIP_ROWS].astype(np.float32) / 65535.0
-            out[y:y + STRIP_ROWS] = render(dataclasses.replace(proxy, rgb=strip), r_px, maps,
-                                           Region(y, h, rgb16.shape[1]))
-        del rgb16
+            full = raw.postprocess(half_size=False, use_camera_wb=True, no_auto_bright=True, gamma=(1, 1),
+                                   output_bps=16, output_color=rawpy.ColorSpace.sRGB,
+                                   highlight_mode=rawpy.HighlightMode.Blend)
+
+        def strip(a: int, b: int) -> np.ndarray:
+            return full[a:b].astype(np.float32) / 65535.0
     else:
-        img = np.asarray(imaging.open_display_image(path), dtype=np.uint8)
-        out = np.empty(img.shape, dtype=np.uint8)
-        for y in range(0, img.shape[0], STRIP_ROWS):
-            strip = srgb_to_linear(img[y:y + STRIP_ROWS] / 255.0)
-            out[y:y + STRIP_ROWS] = render(dataclasses.replace(proxy, rgb=strip), r_px, maps,
-                                           Region(y, img.shape[0], img.shape[1]))
-    return rotate_crop(out, rotate) if rotate else out
+        full = np.asarray(imaging.open_display_image(path), dtype=np.uint8)
+
+        def strip(a: int, b: int) -> np.ndarray:
+            return srgb_to_linear(full[a:b] / 255.0)
+    h, w = full.shape[:2]
+    out = np.empty((h, w, 3), dtype=np.uint8)
+    for y in range(0, h, STRIP_ROWS):
+        a, b = max(0, y - halo), min(h, y + STRIP_ROWS + halo)
+        part = render(dataclasses.replace(proxy, rgb=strip(a, b)), r, maps, Region(a, h, w), finish=False)
+        out[y:y + STRIP_ROWS] = part[y - a:y - a + min(STRIP_ROWS, h - y)]
+    del full
+    return finish_frame(out, r)
 
 
 _TAG = {v: k for k, v in ExifTags.TAGS.items()}

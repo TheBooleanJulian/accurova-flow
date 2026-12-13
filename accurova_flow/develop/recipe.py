@@ -44,6 +44,12 @@ SLIDERS: dict[str, tuple[float, float, float]] = {
     "vignette_feather": (50, 0, 100),
     "grain_amount": (0, 0, 100),
     "grain_size": (25, 0, 100),
+    # P1-12b part 2: detail. Radii are in full-resolution pixels, as in Lightroom.
+    "sharpen_amount": (0, 0, 150),
+    "sharpen_radius": (1.0, 0.5, 3.0),
+    "sharpen_masking": (0, 0, 100),
+    "nr_luminance": (0, 0, 100),
+    "nr_color": (0, 0, 100),
 }
 # HSL: hue, saturation and luminance for eight colour bands (color.py).
 SLIDERS.update({k: (0, -100, 100) for k in HSL_KEYS})
@@ -52,14 +58,17 @@ for _w in WHEELS:
     SLIDERS.update({f"grade_{_w}_hue": (0, 0, 360), f"grade_{_w}_sat": (0, 0, 100), f"grade_{_w}_lum": (0, -100, 100)})
 SLIDERS.update({"grade_blending": (50, 0, 100), "grade_balance": (0, -100, 100)})
 
-_FINE = ("exposure", "rotate")  # kept to 2 decimals; the rest are whole numbers
+_FINE = ("exposure", "rotate", "sharpen_radius")  # kept to 2 decimals; the rest are whole numbers
 
 DEFAULT_CURVE: list[list[float]] = [[0.0, 0.0], [1.0, 1.0]]
 
 # Non-slider settings and their defaults.
 #   kelvin: RAW only. None = as shot; otherwise the light's colour temperature in K.
 #   warp:   colour warper node moves (see warp.py).
-EXTRA_DEFAULTS: dict[str, Any] = {"kelvin": None, "warp": []}
+#   crop:   [left, top, right, bottom] as fractions of the straightened frame.
+DEFAULT_CROP: list[float] = [0.0, 0.0, 1.0, 1.0]
+MIN_CROP = 0.02
+EXTRA_DEFAULTS: dict[str, Any] = {"kelvin": None, "warp": [], "crop": DEFAULT_CROP}
 
 # Groups used by the UI and by Selective/Adaptive sync.
 GROUPS: dict[str, list[str]] = {
@@ -69,10 +78,11 @@ GROUPS: dict[str, list[str]] = {
     "presence": ["texture", "clarity", "dehaze", "vibrance", "saturation"],
     "hsl": list(HSL_KEYS),
     "color_grading": list(GRADE_KEYS),
+    "detail": ["sharpen_amount", "sharpen_radius", "sharpen_masking", "nr_luminance", "nr_color"],
     "effects": ["vignette_amount", "vignette_midpoint", "vignette_feather", "grain_amount", "grain_size"],
     "curve": ["curve"],
     "color_warper": ["warp"],
-    "geometry": ["rotate"],
+    "geometry": ["rotate", "crop"],
 }
 
 
@@ -87,7 +97,24 @@ def default() -> dict[str, Any]:
     r["curve"] = [list(p) for p in DEFAULT_CURVE]
     r["kelvin"] = None
     r["warp"] = []
+    r["crop"] = list(DEFAULT_CROP)
     return r
+
+
+def _crop(value: Any) -> list[float]:
+    if not isinstance(value, (list, tuple)) or len(value) != 4:
+        raise InvalidRecipe("crop is [left, top, right, bottom] as fractions of the photo.")
+    try:
+        x0, y0, x1, y1 = (min(1.0, max(0.0, float(v))) for v in value)
+    except (TypeError, ValueError) as exc:
+        raise InvalidRecipe("crop values must be numbers.") from exc
+    if any(v != v for v in (x0, y0, x1, y1)) or x1 - x0 < MIN_CROP or y1 - y0 < MIN_CROP:
+        raise InvalidRecipe("The crop is too small.")
+    return [round(x0, 5), round(y0, 5), round(x1, 5), round(y1, 5)]
+
+
+def is_cropped(r: dict[str, Any]) -> bool:
+    return r.get("crop", DEFAULT_CROP) != DEFAULT_CROP
 
 
 def _curve(points: Any) -> list[list[float]]:
@@ -119,6 +146,8 @@ def normalize(data: dict[str, Any] | None, base: dict[str, Any] | None = None) -
             out["process"] = PROCESS_VERSION
         elif key == "curve":
             out["curve"] = _curve(value)
+        elif key == "crop":
+            out["crop"] = _crop(value)
         elif key == "kelvin":
             if value is None:
                 out["kelvin"] = None
@@ -164,7 +193,7 @@ def pick(r: dict[str, Any], keys: list[str]) -> dict[str, Any]:
     names: list[str] = []
     for k in keys:
         names.extend(GROUPS.get(k, [k]))
-    unknown = [n for n in names if n not in SLIDERS and n not in ("curve", "kelvin", "warp")]
+    unknown = [n for n in names if n not in SLIDERS and n not in ("curve", "kelvin", "warp", "crop")]
     if unknown:
         raise InvalidRecipe(f"Unknown setting {unknown[0]}.")
     return {n: r[n] for n in names}

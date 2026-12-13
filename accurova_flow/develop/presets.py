@@ -28,8 +28,8 @@ from .. import db
 from . import edits
 from . import recipe as R
 
-NON_SYNCED = ("rotate",)  # per-photo geometry is never synced unless explicitly selected
-ADAPTIVE_KEEP = ("exposure", "kelvin", "temperature", "tint", "rotate")
+NON_SYNCED = ("rotate", "crop")  # per-photo geometry is never synced unless explicitly selected
+ADAPTIVE_KEEP = ("exposure", "kelvin", "temperature", "tint", "rotate", "crop")
 
 
 class InvalidPreset(ValueError):
@@ -56,6 +56,8 @@ def scaled(current: dict[str, Any], preset: dict[str, Any], intensity: float = 1
             out[k] = v if t >= 1 else [[x, min(1.0, max(0.0, x + (y - x) * t))] for x, y in v]
         elif k == "warp":
             out[k] = [[s, r, dx * t, dy * t] for s, r, dx, dy in v]
+        elif k == "crop":
+            out[k] = v if t > 0 else current[k]
         elif k == "kelvin":
             if v is None or t >= 1 or not current.get("kelvin"):  # as shot, or no number to blend from
                 out[k] = v

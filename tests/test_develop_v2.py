@@ -162,13 +162,14 @@ def test_strips_match_the_whole_image(settings):
     proxy = _src(proxy_rgb)
     maps = render.guide_maps(proxy, settings)
     src = _src(full)
-    whole = render.render(src, settings, maps, Region(0, 600, 900))
+    whole = render.render(src, settings, maps, Region(0, 600, 900), finish=False)
     strips = np.concatenate([
-        render.render(dataclasses.replace(src, rgb=full[y:y + 128]), settings, maps, Region(y, 600, 900))
+        render.render(dataclasses.replace(src, rgb=full[y:y + 128]), settings, maps, Region(y, 600, 900), finish=False)
         for y in range(0, 600, 128)])
     diff = np.abs(whole.astype(int) - strips.astype(int))
     assert diff.max() <= 2, diff.max()
     # And the full-size result matches the Develop preview's look (same proxy maps, same size scaling).
     preview = render.render(proxy, settings)
+    whole = render.finish_frame(whole, settings)
     small = np.asarray(__import__("PIL.Image", fromlist=["Image"]).fromarray(whole).resize((300, 200)))
     assert abs(float(small.mean()) - float(preview.mean())) < 3

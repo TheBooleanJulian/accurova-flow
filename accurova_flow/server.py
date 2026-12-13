@@ -94,6 +94,7 @@ class RecipeIn(BaseModel):
 class PickIn(BaseModel):
     x: float = Field(ge=0, le=1)   # fraction of the image width, from the left
     y: float = Field(ge=0, le=1)   # fraction of the image height, from the top
+    settings: dict[str, Any] | None = None   # what the photo is displayed with (default: saved recipe)
 
 
 class AutoIn(BaseModel):
@@ -446,7 +447,10 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         """White-balance eyedropper: settings that make the clicked spot neutral (not saved)."""
         src = source_for(conn, asset_id, 4096)
         h, w = src.rgb.shape[:2]
-        cx, cy = int(body.x * (w - 1)), int(body.y * (h - 1))
+        # The click is on the displayed photo (straightened and cropped); find that spot in the source.
+        shown = body.settings if body.settings is not None else edits.get(conn, asset_id)["settings"]
+        sx, sy = render_mod.display_to_source(body.x, body.y, w, h, develop_guard(recipe_mod.normalize, shown))
+        cx, cy = int(sx * (w - 1)), int(sy * (h - 1))
         rad = max(2, round(max(h, w) * 0.004))
         patch = src.rgb[max(0, cy - rad):cy + rad + 1, max(0, cx - rad):cx + rad + 1].reshape(-1, 3)
         sample = patch.mean(axis=0)
