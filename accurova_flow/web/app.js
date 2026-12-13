@@ -103,7 +103,9 @@ async function viewProjects(showNew) {
     <div class="page-head"><div><h1>Projects</h1><p>One project per shoot or event.</p></div>
       <button class="btn btn--primary" id="new-project">New project</button></div>
     ${projects.length ? `<div class="cards">${projects.map((p) => `
-      <a class="card-link" href="#/cull/${p.id}"><div class="panel">
+      <a class="card-link" href="#/cull/${p.id}"><div class="panel project-card">
+        <div class="project-card__cover">${p.cover_id ? `<img loading="lazy" decoding="async" src="/api/assets/${p.cover_id}/thumb.jpg" alt="">`
+          : `<span class="muted">${p.asset_count ? "Previews on the way…" : "No photos yet"}</span>`}</div>
         <div class="panel__title"><span>${esc(GENRES[p.genre] || p.genre)}</span><span class="mono">${fmt.day(p.event_date)}</span></div>
         <div style="font:600 18px/24px var(--font-display);letter-spacing:.04em">${esc(p.name)}</div>
         <div class="muted">${esc(p.client_name || "No client")}</div>
@@ -147,28 +149,47 @@ function openNewProject() {
 // ------------------------------------------------------------------ folder picker
 
 function pickFolder(start, opts = {}) {
+  // Paste a path (quotes from Windows "Copy as path" are fine) or click through the folders.
   return new Promise((resolve) => {
     const dlg = $("#dialog");
     let current = start || null;
-    const render = async () => {
+    let timer = null;
+    const done = (value) => { clearTimeout(timer); dlg.onclose = null; dlg.close(); resolve(value); };
+    const render = async (typed = null) => {
       let data;
       try { data = await api(`/api/fs${current ? `?path=${encodeURIComponent(current)}` : ""}`); }
-      catch (err) { toast(err.message, true); current = null; data = await api("/api/fs"); }
+      catch (err) { if (typed === null) toast(err.message, true); current = null; data = await api("/api/fs"); }
       dlg.innerHTML = `<div class="dialog__body">
           <h2 class="panel__title" style="margin:0">${esc(opts.title || "Import folder")}</h2>
-          <input class="input input--mono" id="fs-path" value="${esc(data.path || "")}" placeholder="Type or browse to a folder (external drives work)">
-          <div class="muted mono" style="font-size:11.5px">${!data.path ? "Choose a drive" : opts.hint ? esc(opts.hint) : `${fmt.n(data.images)} photos directly in this folder. Subfolders are included.`}</div>
+          <label class="field"><span class="field__label label">Folder path</span>
+            <input class="input input--mono" id="fs-path" value="${esc(typed ?? data.path ?? "")}" placeholder="Paste a path, e.g. E:\\Shoots\\2026_12_12 Acme Gala" autocomplete="off" spellcheck="false"></label>
+          <div class="muted mono" id="fs-note" style="font-size:11.5px">${typed !== null && !data.path ? `<span style="color:var(--warning)">No folder at that path yet.</span>`
+            : !data.path ? "Paste a path above, or choose a drive" : opts.hint ? esc(opts.hint) : `${fmt.n(data.images)} photos directly in this folder. Subfolders are included.`}</div>
           <div class="dirlist">${data.parent ? `<button data-path="${esc(data.parent)}">..</button>` : data.path ? `<button data-path="">Drives</button>` : ""}
             ${data.dirs.map((d) => `<button data-path="${esc(d.path)}">${esc(d.name)}</button>`).join("")}</div>
         </div>
-        <div class="dialog__foot"><button class="btn btn--ghost" id="fs-cancel">Cancel</button><button class="btn btn--primary" id="fs-ok" ${data.path ? "" : "disabled"}>${esc(opts.ok || "Import this folder")}</button></div>`;
+        <div class="dialog__foot"><button class="btn btn--ghost" id="fs-cancel">Cancel</button><button class="btn btn--primary" id="fs-ok">${esc(opts.ok || "Import this folder")}</button></div>`;
+      const input = $("#fs-path", dlg);
+      const ok = $("#fs-ok", dlg);
+      ok.disabled = !input.value.trim();
+      if (typed !== null) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
       dlg.querySelectorAll(".dirlist button").forEach((b) => (b.onclick = () => { current = b.dataset.path || null; render(); }));
-      $("#fs-path", dlg).onkeydown = (e) => { if (e.key === "Enter") { current = e.target.value.trim() || null; render(); } };
-      $("#fs-cancel", dlg).onclick = () => { dlg.close(); resolve(null); };
-      $("#fs-ok", dlg).onclick = () => { dlg.close(); resolve($("#fs-path", dlg).value.trim()); };
+      input.oninput = () => {
+        ok.disabled = !input.value.trim();
+        clearTimeout(timer);
+        timer = setTimeout(() => { current = input.value.trim() || null; render(input.value); }, 450);
+      };
+      input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); ok.click(); } };
+      $("#fs-cancel", dlg).onclick = () => done(null);
+      ok.onclick = async () => {
+        const value = input.value.trim();
+        if (!value) return;
+        try { const r = await api(`/api/fs?path=${encodeURIComponent(value)}`); done(r.path); }
+        catch (err) { $("#fs-note", dlg).innerHTML = `<span style="color:var(--danger)">${esc(err.message)}</span>`; }
+      };
     };
-    dlg.onclose = () => resolve(null);
-    render().then(() => dlg.open || dlg.showModal());
+    dlg.onclose = () => { clearTimeout(timer); resolve(null); };
+    render().then(() => { if (!dlg.open) dlg.showModal(); $("#fs-path", dlg)?.focus(); });
   });
 }
 
@@ -307,7 +328,20 @@ async function viewCull(projectId) {
         <dt>Clipped</dt><dd>${a.clipped_highlights != null ? `${(a.clipped_highlights * 100).toFixed(1)}% hi · ${(a.clipped_shadows * 100).toFixed(1)}% lo` : "—"}</dd>
         ${a.missing ? `<dt>Original</dt><dd style="color:var(--danger)">Not found</dd>` : ""}
       </dl>
+      <div class="row" style="margin:var(--space-2) 0 var(--space-4)">${state.project.cover_id === a.id
+        ? `<span class="badge badge--success">Project cover</span>${state.project.cover_asset_id ? `<button class="btn btn--sm btn--ghost" id="cover-auto" title="Let Flow choose the cover again">Choose automatically</button>` : `<span class="muted" style="font-size:12px">chosen automatically</span>`}`
+        : `<button class="btn btn--sm" id="cover-set" ${a.flag === "reject" ? "disabled" : ""} title="Show this photo on the project's card">Set as project cover</button>`}</div>
       ${keyHelp()}`;
+    const setCover = async (assetId) => {
+      try {
+        await api(`/api/projects/${state.project.id}/cover`, { method: "PUT", body: { asset_id: assetId } });
+        state.project = await api(`/api/projects/${state.project.id}`);
+        toast(assetId ? "Project cover set." : "Flow will choose the cover.");
+        renderInspector();
+      } catch (err) { toast(err.message, true); }
+    };
+    if ($("#cover-set")) $("#cover-set").onclick = () => setCover(a.id);
+    if ($("#cover-auto")) $("#cover-auto").onclick = () => setCover(null);
   }
 
   function keyHelp() {

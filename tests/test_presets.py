@@ -162,3 +162,36 @@ def test_presets_and_sync_api(client, conn, ctx, tmp_path):
     assert client.post("/api/presets/import", json=exported).json()["added"] == 6
     assert client.post("/api/recipes/sync", json={"source_id": a, "target_ids": [b], "mode": "full"}).json() == {"changed": 0}
     assert client.post("/api/recipes/sync", json={"source_id": a, "target_ids": [b], "mode": "nope"}).status_code == 400
+
+
+def test_spin_off_samples_and_draft_preview(client, conn, ctx, tmp_path):
+    ids = _assets(conn, ctx, tmp_path)
+    original = P.get(conn, WARM)
+    # Samples: picks first, never rejects.
+    catalogue.set_culling(conn, [ids[2]], flag="pick")
+    catalogue.set_culling(conn, [ids[0]], flag="reject")
+    samples = client.get("/api/presets/samples").json()["assets"]
+    assert samples[0]["id"] == ids[2] and ids[0] not in [s["id"] for s in samples]
+
+    # Draft preview: Lightroom-style amount applies to unsaved settings too.
+    draft = {**original["settings"], "contrast": 40}
+    r = client.post("/api/presets/draft/preview", json={"asset_id": ids[1], "settings": draft, "intensity": 0.5})
+    assert r.status_code == 200 and r.json()["settings"]["contrast"] == 20
+    assert client.post("/api/presets/draft/preview", json={"asset_id": ids[1], "settings": {}}).status_code == 400
+
+    # Spin off a starter preset: a new preset of my own; the starter is untouched.
+    r = client.post(f"/api/presets/{WARM}/spin-off", json={"name": "Warm Event (Julian)", "settings": draft})
+    assert r.status_code == 201, r.text
+    mine = r.json()
+    assert mine["builtin"] is False and mine["category"] == "My presets" and mine["settings"]["contrast"] == 40
+    assert P.get(conn, WARM)["settings"] == original["settings"]
+    copy = client.post(f"/api/presets/{WARM}/spin-off", json={"name": "Exact copy"}).json()
+    assert copy["settings"] == original["settings"]
+    assert client.post(f"/api/presets/{WARM}/spin-off", json={"name": "Exact copy"}).status_code == 400  # name taken
+
+    # Own presets can be edited; starter presets can't.
+    r = client.patch(f"/api/presets/{mine['id']}", json={"settings": {"contrast": 55, "vibrance": 10}})
+    assert r.json()["settings"] == {"contrast": 55, "vibrance": 10}
+    r = client.patch(f"/api/presets/{WARM}", json={"settings": {"contrast": 55}})
+    assert r.status_code == 400 and "Spin off" in r.json()["detail"]
+    assert client.patch(f"/api/presets/{WARM}", json={"favourite": True}).json()["favourite"] is True

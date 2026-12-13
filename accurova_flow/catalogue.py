@@ -56,7 +56,8 @@ def create_project(conn: sqlite3.Connection, name: str, event_date: str | None =
 
 def get_project(conn: sqlite3.Connection, project_id: str) -> dict:
     row = conn.execute(
-        "SELECT p.*, c.name AS client_name FROM projects p LEFT JOIN clients c ON c.id = p.client_id WHERE p.id = ?",
+        f"SELECT p.*, c.name AS client_name, {COVER_SQL} AS cover_id "
+        "FROM projects p LEFT JOIN clients c ON c.id = p.client_id WHERE p.id = ?",
         (project_id,),
     ).fetchone()
     if row is None:
@@ -64,10 +65,33 @@ def get_project(conn: sqlite3.Connection, project_id: str) -> dict:
     return dict(row)
 
 
+# The cover shown on a project card: the chosen one while it is usable, otherwise the best
+# candidate (picks first, then rating, then the earliest frame). Rejects and missing files never.
+_COVER_OK = "x.preview_state = 'ready' AND x.missing = 0 AND x.flag != 'reject'"
+COVER_SQL = f"""COALESCE(
+    (SELECT x.id FROM assets x WHERE x.id = p.cover_asset_id AND x.project_id = p.id AND {_COVER_OK}),
+    (SELECT x.id FROM assets x WHERE x.project_id = p.id AND {_COVER_OK}
+      ORDER BY x.flag = 'pick' DESC, x.rating DESC, x.captured_at IS NULL, x.captured_at, x.original_filename
+      LIMIT 1))"""
+
+
+def set_project_cover(conn: sqlite3.Connection, project_id: str, asset_id: str | None) -> dict:
+    """Choose the project's cover photo; None goes back to choosing automatically."""
+    get_project(conn, project_id)
+    if asset_id is not None:
+        row = conn.execute("SELECT project_id, flag FROM assets WHERE id = ?", (asset_id,)).fetchone()
+        if row is None or row["project_id"] != project_id:
+            raise Invalid("That photo is not in this project.")
+        if row["flag"] == "reject":
+            raise Invalid("A rejected photo can't be the cover.")
+    db.update(conn, "projects", project_id, {"cover_asset_id": asset_id})
+    return {"cover_asset_id": asset_id}
+
+
 def list_projects(conn: sqlite3.Connection, include_archived: bool = False) -> list[dict]:
     where = "" if include_archived else "WHERE p.status = 'active'"
     rows = conn.execute(f"""
-        SELECT p.*, c.name AS client_name,
+        SELECT p.*, c.name AS client_name, {COVER_SQL} AS cover_id,
                COUNT(a.id) AS asset_count,
                SUM(a.flag = 'pick') AS picks,
                SUM(a.flag = 'reject') AS rejects,

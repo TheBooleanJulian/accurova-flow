@@ -39,6 +39,10 @@ class ProjectIn(BaseModel):
     notes: str | None = None
 
 
+class CoverIn(BaseModel):
+    asset_id: str | None = None
+
+
 class CardIn(BaseModel):
     card_root: str
 
@@ -118,6 +122,7 @@ class PresetPatch(BaseModel):
     favourite: bool | None = None
     name: str | None = None
     category: str | None = None
+    settings: dict[str, Any] | None = None   # own presets only
 
 
 class PresetApplyIn(BaseModel):
@@ -128,6 +133,16 @@ class PresetApplyIn(BaseModel):
 class PresetPreviewIn(BaseModel):
     asset_id: str
     intensity: float = Field(default=1.0, ge=0, le=1.5)
+
+
+class DraftPreviewIn(PresetPreviewIn):
+    settings: dict[str, Any]
+
+
+class SpinOffIn(BaseModel):
+    name: str
+    category: str = "My presets"
+    settings: dict[str, Any] | None = None   # None = an exact copy
 
 
 class SyncIn(BaseModel):
@@ -153,15 +168,17 @@ def _list_dirs(path: str | None) -> dict[str, Any]:
 
     from . import imaging
 
-    if not path:
+    if not (path or "").strip():
         if os.name == "nt":
             roots = [f"{d}:\\" for d in string.ascii_uppercase if os.path.exists(f"{d}:\\")]
         else:
             roots = ["/"] + [str(p) for p in (Path("/media"), Path("/mnt"), Path("/Volumes"), Path.home()) if p.is_dir()]
         return {"path": None, "parent": None, "dirs": [{"name": r, "path": r} for r in roots], "images": 0}
-    p = Path(path).expanduser()
-    if not p.is_dir():
-        raise ValueError(f"Folder not found: {path}")
+    from . import paths
+
+    p = paths.folder(path)
+    if p is None or not p.is_dir():
+        raise ValueError(f"Folder not found: {paths.clean(path)}")
     dirs, images = [], 0
     try:
         for entry in sorted(os.scandir(p), key=lambda e: e.name.lower()):
@@ -277,6 +294,11 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
             "SELECT * FROM imports WHERE project_id = ? ORDER BY created_at DESC", (project_id,))]
         p["queue"] = jobs.summary(conn, project_id)
         return p
+
+    @app.put("/api/projects/{project_id}/cover")
+    def project_cover(project_id: str, body: CoverIn, conn: sqlite3.Connection = Conn):
+        """Set the cover photo shown on the Projects page (null = choose automatically)."""
+        return guard(catalogue.set_project_cover, conn, project_id, body.asset_id)
 
     @app.post("/api/projects/{project_id}/archive")
     def archive(project_id: str, conn: sqlite3.Connection = Conn):
@@ -512,7 +534,21 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
 
     @app.patch("/api/presets/{preset_id}")
     def presets_patch(preset_id: str, body: PresetPatch, conn: sqlite3.Connection = Conn):
-        return preset_guard(presets_mod.update, conn, preset_id, body.favourite, body.name, body.category)
+        return preset_guard(presets_mod.update, conn, preset_id, body.favourite, body.name, body.category,
+                            body.settings)
+
+    @app.get("/api/presets/samples")
+    def presets_samples(conn: sqlite3.Connection = Conn):
+        """Photos to show presets on (Presets page before/after)."""
+        return {"assets": presets_mod.sample_assets(conn)}
+
+    @app.post("/api/presets/draft/preview")
+    def presets_draft_preview(body: DraftPreviewIn, conn: sqlite3.Connection = Conn):
+        return {"settings": preset_guard(presets_mod.preview_draft, conn, body.asset_id, body.settings, body.intensity)}
+
+    @app.post("/api/presets/{preset_id}/spin-off", status_code=201)
+    def presets_spin_off(preset_id: str, body: SpinOffIn, conn: sqlite3.Connection = Conn):
+        return preset_guard(presets_mod.spin_off, conn, preset_id, body.name, body.settings, body.category)
 
     @app.delete("/api/presets/{preset_id}")
     def presets_delete(preset_id: str, conn: sqlite3.Connection = Conn):
