@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 (2026-12-13)
+
+- Auto exposure (Shift+A): brings the photo to a good overall brightness without blowing more highlights than the camera did.
+- Auto straighten (Shift+S): levels the photo by vertical lines near the centre, or by horizontal lines when there are no verticals. New Angle slider under Geometry; rotation crops to the original aspect ratio.
+- Layout: icon sidebar (narrow, like VS Code), filmstrip along the bottom of Develop, histogram and colour warper side by side.
+
 ## 0.3.0 (2026-12-13)
 
 - White balance in Kelvin for RAW files, starting at the camera's as-shot temperature; "As shot" button; pasting white balance gives every photo the same light.

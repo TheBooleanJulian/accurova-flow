@@ -4,7 +4,7 @@
 
 **Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
 
-![Version](https://img.shields.io/badge/version-0.3.0-00E5FF)
+![Version](https://img.shields.io/badge/version-0.4.0-00E5FF)
 ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/-FastAPI-009688?logo=fastapi&logoColor=white)
 ![LibRaw](https://img.shields.io/badge/RAW-LibRaw%200.22-00E5FF)
@@ -22,7 +22,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## Status
 
-**Phase 0 done, Phase 1 under way (v0.3.0).** What works today and what doesn't:
+**Phase 0 done, Phase 1 under way (v0.4.0).** What works today and what doesn't:
 
 | Works | Not yet |
 |---|---|
@@ -35,7 +35,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 | Sharpness and clipping scores, "soft" marker, softest-first sort | AI retouching: Phase 3 |
 | Batches: a photo can be in several | Cloud sync: Phase 4 |
 | Job queue: progress, pause, resume, retry, cancel, recovery after restart | |
-| **Develop:** white balance in Kelvin for RAW with an eyedropper, colour warper over a vectorscope with a skin-tone line, exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation, tone curve, histogram with clipping, before/after, undo/redo history, copy/paste to many photos; edited thumbnails in the grid | |
+| **Develop:** white balance in Kelvin for RAW with an eyedropper, colour warper over a vectorscope with a skin-tone line, auto exposure, auto straighten (vertical lines near the centre first), exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation, tone curve, histogram with clipping, before/after, undo/redo history, copy/paste to many photos; edited thumbnails in the grid | |
 
 The sidebar shows the unbuilt workspaces greyed out with their phase. None of them pretends to work.
 
@@ -74,6 +74,7 @@ Then create a project, click **Import folder**, and pick a folder of NEFs (for e
 | Key | Action | Key | Action |
 |---|---|---|---|
 | ← → | Previous / next photo | \\ | Before / after |
+| Shift+A / Shift+S | Auto exposure / auto straighten | | |
 | W | White-balance eyedropper (click a neutral; Esc cancels) | Drag / double-click a warper node | Shift that hue / reset the node |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo | Ctrl+Shift+C / V | Copy / paste settings (paste goes to Ctrl+clicked photos in the strip, if any) |
 | Double-click a slider | Reset it | G | Back to the grid |

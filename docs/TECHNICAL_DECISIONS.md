@@ -130,6 +130,14 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - **Tone** (blacks, shadows, highlights, whites, contrast, curve) is one 4096-entry monotonic lookup table on encoded luminance, applied as a luminance ratio to preserve hue. Shadows/highlights are global in process 1; spatially adaptive versions are P1-12b.
 - **Speed** (2-core sandbox, one thread): 2048 px proxy renders in 100–150 ms; the Develop view renders at screen size, 30–60 ms. Decoding a 16 MP NEF to a proxy takes about 0.7 s the first time; proxies are cached on disk (float16, capped by `FLOW_PROXY_CACHE_MB`, default 3000).
 
+<a id="d16"></a>
+## D16. Auto exposure and auto straighten (accepted, 2026-12-13)
+
+- **Auto exposure** finds, by bisection on a 512 px copy and with every other setting as it is, the exposure that gives a mean sRGB luminance of 0.40. It then backs off in 1/6 EV steps while it clips more than 1% of the frame, or more than 1.5× what the camera's own exposure already clips (sun, spotlights and windows stay as the camera had them). The result is saved as a normal edit, so it can be undone.
+- **Auto straighten** looks for lines with a structure tensor (smoothed gradients, coherence > 0.75, strongest 10% of edges) on a 1024 px render. Near-vertical lines decide first, weighted by a Gaussian around the frame's centre line (σ = 30% of the width), because verticals near the middle are what viewers judge and wide-angle lenses bend them least. If there are too few, near-horizontal lines (horizons, tables, stage edges) decide. The angle is then refined by a projection search (the rotation at which the edge map's column or row sums are sharpest), because pixel-level gradient angles are biased towards the axes. Limited to ±15°. Accurate to about 0.1° on test scenes.
+- **Rotation** is the new `rotate` setting (degrees, clockwise positive, as in Lightroom). It is applied last, bicubic, and cropped to the largest rectangle of the original aspect ratio with no empty corners. It is not copied with "Copy settings", like crops.
+- **Not yet:** perspective (keystone) correction of converging verticals, i.e. Lightroom's "Upright: Vertical". It needs a homography and is ticket P1-12d.
+
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)
 
