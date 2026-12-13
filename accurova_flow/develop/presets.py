@@ -86,6 +86,31 @@ def preview(conn: sqlite3.Connection, asset_id: str, preset_id: str, intensity: 
     return scaled(current, get(conn, preset_id)["settings"], intensity)
 
 
+def preview_draft(conn: sqlite3.Connection, asset_id: str, settings: dict[str, Any], intensity: float = 1.0) -> dict:
+    """As preview(), for a preset still being edited (the spin-off editor)."""
+    current = edits.get(conn, asset_id)["settings"]
+    return scaled(current, clean_settings(settings), intensity)
+
+
+def spin_off(conn: sqlite3.Connection, preset_id: str, name: str, settings: dict[str, Any] | None = None,
+             category: str = "My presets") -> dict:
+    """A new preset of Julian's own, starting from any preset (starter ones included).
+    The original is left exactly as it was."""
+    source = get(conn, preset_id)
+    return create(conn, name, settings if settings is not None else source["settings"], category)
+
+
+def sample_assets(conn: sqlite3.Connection, limit: int = 16) -> list[dict[str, Any]]:
+    """Photos to preview presets on: picks and high ratings first, from active projects."""
+    rows = conn.execute("""
+        SELECT a.id, a.original_filename, a.project_id, p.name AS project_name
+        FROM assets a JOIN projects p ON p.id = a.project_id
+        WHERE p.status = 'active' AND a.preview_state = 'ready' AND a.missing = 0 AND a.flag != 'reject'
+        ORDER BY a.flag = 'pick' DESC, a.rating DESC, a.updated_at DESC
+        LIMIT ?""", (limit,))
+    return [dict(r) for r in rows]
+
+
 # ----------------------------------------------------------------------------- CRUD
 
 
@@ -137,9 +162,13 @@ def delete(conn: sqlite3.Connection, preset_id: str) -> None:
 
 
 def update(conn: sqlite3.Connection, preset_id: str, favourite: bool | None = None, name: str | None = None,
-           category: str | None = None) -> dict:
+           category: str | None = None, settings: dict[str, Any] | None = None) -> dict:
     p = get(conn, preset_id)
     values: dict[str, Any] = {}
+    if settings is not None:
+        if p["builtin"]:
+            raise InvalidPreset("Starter presets can't be changed. Spin off your own version instead.")
+        values["settings_json"] = db.dumps(clean_settings(settings))
     if favourite is not None:
         values["favourite"] = int(bool(favourite))
     if name is not None or category is not None:

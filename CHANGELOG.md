@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0 (2026-12-14)
+
+- **Paste folder paths** wherever Flow asks for a folder (import, export destination, card, vault). Quotes from Windows "Copy as path", `file:///` links and a pasted file's path (its folder is used) all work. The folder list follows as you type; Enter or the button uses the path.
+- **Project covers:** each project card shows a photo. Flow picks one (first pick, else highest rated, else the earliest frame; never a reject), or choose your own in Cull with "Set as project cover" (migration 0008).
+- **Presets page rebuilt:** presets by category beside a before/after split view on one of your photos (drag the divider, change the Amount, switch photos).
+- **Spin off** any preset, starter ones included, into your own: tick the settings it should hold, set each value, watch the result, save it under a new name. Your own presets can also be edited, renamed and deleted. Starter presets never change.
+- The favourite button is bigger and says **Fav** or **Unfav**.
+
 ## 0.8.2 (2026-12-14)
 
 - Fixed: Flow never started from `Run Accurova Flow.bat` or the shortcuts. These start it with `pythonw` (no console window), which leaves Python without a console, and the web server's log setup crashed on that before the window opened, without writing an error. Flow now runs without a console, and the web server logs into `data\flow.log`.
