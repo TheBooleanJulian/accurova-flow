@@ -33,7 +33,10 @@ SLIDERS: dict[str, tuple[float, float, float]] = {
     "blacks": (0, -100, 100),
     "vibrance": (0, -100, 100),
     "saturation": (0, -100, 100),
+    "rotate": (0.0, -45.0, 45.0),   # degrees, positive = clockwise (as in Lightroom)
 }
+
+_FINE = ("exposure", "rotate")  # kept to 2 decimals; the rest are whole numbers
 
 DEFAULT_CURVE: list[list[float]] = [[0.0, 0.0], [1.0, 1.0]]
 
@@ -50,6 +53,7 @@ GROUPS: dict[str, list[str]] = {
     "presence": ["vibrance", "saturation"],
     "curve": ["curve"],
     "color_warper": ["warp"],
+    "geometry": ["rotate"],
 }
 
 
@@ -121,7 +125,7 @@ def normalize(data: dict[str, Any] | None, base: dict[str, Any] | None = None) -
             if v != v:  # NaN
                 raise InvalidRecipe(f"{key} must be a number.")
             v = min(hi, max(lo, v))
-            out[key] = round(v, 2) if key == "exposure" else round(v)
+            out[key] = round(v, 2) if key in _FINE else round(v)
         else:
             raise InvalidRecipe(f"Unknown setting {key}.")
     return out

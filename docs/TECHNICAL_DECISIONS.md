@@ -109,6 +109,7 @@ Originally proposed as an operation list. Built instead as a flat settings objec
 | Dependency | Why | Licence |
 |---|---|---|
 | fastapi, uvicorn | House standard for HTTP services | MIT, BSD-3 |
+| pywebview (Windows only) | Native app window over Edge WebView2, so Flow runs as a program rather than a browser tab (D17). Julian asked for this on 2026-12-13 | BSD-3 |
 | rawpy (LibRaw) | RAW decoding (D2) | MIT (LibRaw LGPL-2.1/CDDL) |
 | Pillow | JPEG/TIFF I/O, EXIF reading, resizing | MIT-CMU |
 | numpy | Pixel maths | BSD-3 |
@@ -129,6 +130,38 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - **Highlights:** a shoulder above 0.8 maps [0.8, sensor white] onto [0.8, 1], so pushing exposure rolls off instead of clipping, while clipped sensor areas stay pure white.
 - **Tone** (blacks, shadows, highlights, whites, contrast, curve) is one 4096-entry monotonic lookup table on encoded luminance, applied as a luminance ratio to preserve hue. Shadows/highlights are global in process 1; spatially adaptive versions are P1-12b.
 - **Speed** (2-core sandbox, one thread): 2048 px proxy renders in 100–150 ms; the Develop view renders at screen size, 30–60 ms. Decoding a 16 MP NEF to a proxy takes about 0.7 s the first time; proxies are cached on disk (float16, capped by `FLOW_PROXY_CACHE_MB`, default 3000).
+
+<a id="d16"></a>
+## D16. Auto exposure and auto straighten (accepted, 2026-12-13)
+
+- **Auto exposure** finds, by bisection on a 512 px copy and with every other setting as it is, the exposure that gives a mean sRGB luminance of 0.40. It then backs off in 1/6 EV steps while it clips more than 1% of the frame, or more than 1.5× what the camera's own exposure already clips (sun, spotlights and windows stay as the camera had them). The result is saved as a normal edit, so it can be undone.
+- **Auto straighten** looks for lines with a structure tensor (smoothed gradients, coherence > 0.75, strongest 10% of edges) on a 1024 px render. Near-vertical lines decide first, weighted by a Gaussian around the frame's centre line (σ = 30% of the width), because verticals near the middle are what viewers judge and wide-angle lenses bend them least. If there are too few, near-horizontal lines (horizons, tables, stage edges) decide. The angle is then refined by a projection search (the rotation at which the edge map's column or row sums are sharpest), because pixel-level gradient angles are biased towards the axes. Limited to ±15°. Accurate to about 0.1° on test scenes.
+- **Rotation** is the new `rotate` setting (degrees, clockwise positive, as in Lightroom). It is applied last, bicubic, and cropped to the largest rectangle of the original aspect ratio with no empty corners. It is not copied with "Copy settings", like crops.
+- **Not yet:** perspective (keystone) correction of converging verticals, i.e. Lightroom's "Upright: Vertical". It needs a homography and is ticket P1-12d.
+
+<a id="d17"></a>
+## D17. Flow runs as a standalone program (accepted, Julian, 2026-12-13)
+
+**Context.** Port 8765 was taken by another local project, so Flow would not open, and Julian wants a program rather than a browser tab.
+
+**Decision.**
+- **Port:** `FLOW_PORT=auto` (the default) uses 8765 when it is free, otherwise any free port the OS gives. A pinned port that is busy stops with a clear message.
+- **Window:** a native window through pywebview, which on Windows uses Edge WebView2 (part of Windows 10/11). Without it, a chromeless Edge/Chrome `--app` window with its own profile, so Flow knows when it closes. Last resort: a browser tab. Closing the window stops the server.
+- **Single instance:** a running Flow writes `data/flow.instance.json` with its URL. A second start checks that URL answers `/api/health` with `"app": "Accurova Flow"` (not just any program on that port) and opens a window onto it instead of starting a second server on the same catalogue.
+- **Windows launch:** `Run Accurova Flow.bat` uses `pythonw` (no console) and creates Desktop and Start menu shortcuts with the brand-mark icon on first run (`python -m accurova_flow.shortcut`). Logs go to `data/flow.log`.
+
+**Not yet:** a single installer `.exe` (PyInstaller) with no Python setup, which is ticket P1-21.
+
+<a id="d18"></a>
+## D18. Export (accepted, 2026-12-13)
+
+- **Unit of work:** an export job with one item per photo, each a queue job, so exports run in the background, survive restarts and can be cancelled or retried per photo. The profile is copied into the job, so editing a preset never changes a past export.
+- **Names:** planned when the export is created (`{prefix}_{date}_{seq}` gives `ACC_20261212_0001.jpg`; tokens `{prefix} {date} {seq} {original} {suffix} {client} {project} {batch}`; `{date}` is the project's event date, else the capture date). Names are unique within the export and skip files already in the folder, with a "-2" suffix. A file that appears after planning is not overwritten either: the item takes the next free name. Characters Windows forbids are replaced.
+- **Pixels:** RAW decoded at full size by LibRaw and rendered in 384-row strips with the proxy's baseline exposure and as-shot illuminant, so the export matches Develop. Rotation is applied to the assembled image. About 600 MB for a D850 file; `FLOW_EXPORT_PARALLEL` (default 1) limits concurrent full-size renders.
+- **Base look is RAW-only** (process 1 correction, 2026-12-13): JPEG/TIFF originals already carry a camera or editor rendering, so an unedited JPEG exports one-to-one (within 16-bit encode rounding) instead of gaining extra contrast and colour.
+- **Files:** JPEG (baseline, 4:4:4 at quality ≥ 90), 8-bit LZW TIFF, or PNG; sRGB ICC profile embedded; EXIF capture data copied (camera, lens, exposure, capture time and offset) plus Artist, Copyright and Software; orientation 1. Output sharpening is an unsharp mask scaled to the output size. Written as `.part` and renamed.
+- **Manifest:** `_manifest_<id>.json` and `.csv` in the export folder: every file with its original, size and SHA-256. Each written file becomes an `asset_versions` row (`kind = export`) and the photo's status becomes `exported`.
+- **Not yet:** watermarks (Phase 2 previews), 16-bit TIFF, Display P3/Adobe RGB output, ExifTool for IPTC/XMP fields and maker notes (lens names), batch rename of exports (P1-18).
 
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)

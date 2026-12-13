@@ -4,3 +4,5 @@ uvicorn==0.54.0
 rawpy==0.28.0
 Pillow==13.0.0
 numpy==2.5.3
+# Native app window on Windows (Edge WebView2). Elsewhere Flow falls back to an Edge/Chrome app window.
+pywebview==6.2.1; sys_platform == "win32"

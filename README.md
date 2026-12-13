@@ -4,7 +4,7 @@
 
 **Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
 
-![Version](https://img.shields.io/badge/version-0.3.0-00E5FF)
+![Version](https://img.shields.io/badge/version-0.5.0-00E5FF)
 ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/-FastAPI-009688?logo=fastapi&logoColor=white)
 ![LibRaw](https://img.shields.io/badge/RAW-LibRaw%200.22-00E5FF)
@@ -22,20 +22,21 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## Status
 
-**Phase 0 done, Phase 1 under way (v0.3.0).** What works today and what doesn't:
+**Phase 0 done, Phase 1 under way (v0.5.0).** What works today and what doesn't:
 
 | Works | Not yet |
 |---|---|
 | Projects and clients | Develop: HSL, colour grading, clarity, sharpening, noise, crop (P1-12b); 1:1 zoom (P1-13b) |
 | Import a folder (RAW, JPEG, TIFF) by reference, with subfolders and external drives | Card ingest (VaultFlow port): P1-10 |
 | Resumable imports, duplicate detection, full-file hashes in the background | Presets, LUTs, batch sync: P1-15, P1-16 |
-| EXIF: camera, lens, exposure, capture time (UTC when the offset is known) | Export and renaming: P1-17, P1-18 |
+| EXIF: camera, lens, exposure, capture time (UTC when the offset is known) | Watermarks and galleries (Phase 2); batch rename of exports (P1-18) |
 | Thumbnails and 2048 px previews from the RAW's embedded JPEG (LibRaw fallback) | Similar-frame stacks, face-based culling: P1-11, Phase 3 |
 | Cull grid and loupe: stars, pick/reject, colour labels, multi-select, Lightroom-style keys | Galleries, proofing, delivery: Phase 2 |
 | Sharpness and clipping scores, "soft" marker, softest-first sort | AI retouching: Phase 3 |
 | Batches: a photo can be in several | Cloud sync: Phase 4 |
 | Job queue: progress, pause, resume, retry, cancel, recovery after restart | |
-| **Develop:** white balance in Kelvin for RAW with an eyedropper, colour warper over a vectorscope with a skin-tone line, exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation, tone curve, histogram with clipping, before/after, undo/redo history, copy/paste to many photos; edited thumbnails in the grid | |
+| **Deliver:** export a batch, the picks or the shoot at full size or resized, as JPEG/TIFF/PNG with `ACC_20261212_0001.jpg`-style names, sRGB, capture metadata and copyright; never overwrites; manifest with SHA-256; resumes after a restart | |
+| **Develop:** white balance in Kelvin for RAW with an eyedropper, colour warper over a vectorscope with a skin-tone line, auto exposure, auto straighten (vertical lines near the centre first), exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation, tone curve, histogram with clipping, before/after, undo/redo history, copy/paste to many photos; edited thumbnails in the grid | |
 
 The sidebar shows the unbuilt workspaces greyed out with their phase. None of them pretends to work.
 
@@ -47,17 +48,20 @@ On your own PC. Flow is a local app: it reads RAW files from your drives and doe
 
 Needs Python 3.11 or newer.
 
-**Windows:** double-click `Run Accurova Flow.bat`. The first run creates `.venv` and installs the requirements.
+**Windows:** double-click `Run Accurova Flow.bat`. The first run creates `.venv`, installs the requirements and adds **Accurova Flow** shortcuts to the Desktop and Start menu; after that, start it like any program. Flow opens in its own window (Edge WebView2), with no console. Closing the window stops it. Starting it again while it is open just opens another window onto the running copy. Problems are written to `data/flow.log`.
+
+Flow picks its own port: 8765 when free, otherwise any free one, so it never clashes with other local projects. To pin one, set `FLOW_PORT`.
 
 **Any platform:**
 
 ```bash
 python -m venv .venv
 .venv/Scripts/pip install -r requirements.txt     # macOS/Linux: .venv/bin/pip
-.venv/Scripts/python -m accurova_flow                    # opens http://127.0.0.1:8765
+.venv/Scripts/python -m accurova_flow             # own window; --mode app|browser|none to choose
+.venv/Scripts/python -m accurova_flow.shortcut    # Windows: (re)create the shortcuts
 ```
 
-Then create a project, click **Import folder**, and pick a folder of NEFs (for example a VaultFlow vault day folder). Thumbnails appear as they render.
+Without pywebview (macOS/Linux), Flow opens a chromeless Edge or Chrome app window, or a browser tab if neither is installed. Then create a project, click **Import folder**, and pick a folder of NEFs (for example a VaultFlow vault day folder). Thumbnails appear as they render.
 
 ### Cull keys
 
@@ -74,6 +78,7 @@ Then create a project, click **Import folder**, and pick a folder of NEFs (for e
 | Key | Action | Key | Action |
 |---|---|---|---|
 | ← → | Previous / next photo | \\ | Before / after |
+| Shift+A / Shift+S | Auto exposure / auto straighten | | |
 | W | White-balance eyedropper (click a neutral; Esc cancels) | Drag / double-click a warper node | Shift that hue / reset the node |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo | Ctrl+Shift+C / V | Copy / paste settings (paste goes to Ctrl+clicked photos in the strip, if any) |
 | Double-click a slider | Reset it | G | Back to the grid |
@@ -85,7 +90,7 @@ All optional, in `.env` (see [.env.example](.env.example)):
 | Variable | Default | Meaning |
 |---|---|---|
 | `FLOW_DATA_DIR` | `data` | Catalogue and preview cache. Put it on a fast internal drive |
-| `FLOW_HOST` / `FLOW_PORT` | `127.0.0.1` / `8765` | Keep it local: the UI has no login |
+| `FLOW_HOST` / `FLOW_PORT` | `127.0.0.1` / `auto` | Keep the host local (the UI has no login). `auto` = 8765 if free, else any free port |
 | `FLOW_WORKERS` | cores − 1 | Background worker threads |
 | `FLOW_THUMB_SIZE` / `FLOW_PREVIEW_SIZE` | `400` / `2048` | Long edge of thumbnails and previews |
 | `FLOW_PROXY_CACHE_MB` | `3000` | Disk space for develop proxies (about 16 MB each); oldest are removed first |

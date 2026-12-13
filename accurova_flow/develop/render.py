@@ -14,6 +14,8 @@ Order of operations (fixed for process 1):
 5. Colour              vibrance and saturation on encoded values
 6. Colour warper       hue/saturation mesh on the Cb/Cr plane (warp.py)
 7. Output              sRGB, 8-bit
+8. Geometry            rotation (straighten), cropped to the largest rectangle of the
+                       original aspect ratio that has no empty corners
 
 Shadows/highlights are global tone controls in this process version, not
 Lightroom's local (spatially adaptive) ones. A local version is ticket P1-12b.
@@ -26,7 +28,10 @@ from __future__ import annotations
 
 from typing import Any
 
+import math
+
 import numpy as np
+from PIL import Image
 
 from . import warp, wb
 from .recipe import normalize
@@ -77,7 +82,7 @@ def _monotone_cubic(points: list[list[float]], xs: np.ndarray) -> np.ndarray:
     return out
 
 
-def tone_lut(r: dict[str, Any]) -> np.ndarray:
+def tone_lut(r: dict[str, Any], base_contrast: float = BASE_CONTRAST) -> np.ndarray:
     """Encoded luminance in (index / (LUT_SIZE-1)) -> encoded luminance out. Monotonic."""
     y = np.linspace(0.0, 1.0, LUT_SIZE)
     b, s, h, w = (r["blacks"] / 100, r["shadows"] / 100, r["highlights"] / 100, r["whites"] / 100)
@@ -86,7 +91,7 @@ def tone_lut(r: dict[str, Any]) -> np.ndarray:
     y = y + h * 2.0 * y ** 3 * (1 - y)
     y = y + w * 0.15 * y ** 4
     y = np.clip(y, 0.0, 1.0)
-    c = BASE_CONTRAST + r["contrast"] / 100
+    c = base_contrast + r["contrast"] / 100
     y = y - c * 0.6 * (2 * y ** 3 - 3 * y ** 2 + y)
     y = np.clip(y, 0.0, 1.0)
     y = _monotone_cubic(r["curve"], y)
@@ -115,7 +120,8 @@ def render(src: Source, recipe: dict[str, Any] | None) -> np.ndarray:
                         SHOULDER_KNEE + (1 - SHOULDER_KNEE) * (1 - (1 - t) ** p), lum).astype(np.float32)
 
     # Tone in encoded space via the LUT, applied as a ratio on linear RGB.
-    lut = tone_lut(r)
+    # The base look is for RAW only: JPEG/TIFF were already rendered by the camera or an editor.
+    lut = tone_lut(r, BASE_CONTRAST if src.raw else 0.0)
     lut_lin = srgb_to_linear(lut)  # 4096 entries: tone result straight back to linear
     li = (encode(lum2) * (LUT_SIZE - 1) + 0.5).astype(np.int32)
     out_lin = lut_lin[li]
@@ -132,10 +138,10 @@ def render(src: Source, recipe: dict[str, Any] | None) -> np.ndarray:
 
     e = encode(rgb)
     sat, vib = r["saturation"] / 100, r["vibrance"] / 100
-    # Base chroma always applies in process 1.
-    if True:
+    base_chroma = BASE_CHROMA if src.raw else 1.0
+    if sat or vib or base_chroma != 1.0:
         l = (0.2126 * e[..., 0] + 0.7152 * e[..., 1] + 0.0722 * e[..., 2])[..., None]
-        k = np.float32(BASE_CHROMA * (1 + sat))
+        k = np.float32(base_chroma * (1 + sat))
         if vib:
             r_, g_, b_ = e[..., 0], e[..., 1], e[..., 2]
             chroma = (np.maximum(np.maximum(r_, g_), b_) - np.minimum(np.minimum(r_, g_), b_))[..., None]
@@ -143,7 +149,27 @@ def render(src: Source, recipe: dict[str, Any] | None) -> np.ndarray:
             k = k * (1 + vib * (1 - np.clip(chroma, 0, 1)) ** 2) if vib > 0 else k * (1 + vib)
         e = np.clip(l + (e - l) * k, 0.0, 1.0)
     e = warp.apply(e, r["warp"])
-    return (e * 255 + 0.5).astype(np.uint8)
+    out = (e * 255 + 0.5).astype(np.uint8)
+    if r["rotate"]:
+        out = rotate_crop(out, r["rotate"])
+    return out
+
+
+def inscribed_scale(w: int, h: int, degrees: float) -> float:
+    """Largest s so an axis-aligned (s*w, s*h) rectangle fits inside a w x h image rotated by degrees."""
+    a = math.radians(abs(degrees))
+    c, s = math.cos(a), math.sin(a)
+    return min(w / (w * c + h * s), h / (w * s + h * c))
+
+
+def rotate_crop(img: np.ndarray, degrees: float) -> np.ndarray:
+    """Rotate clockwise by degrees (bicubic) and crop to the largest same-aspect rectangle inside."""
+    h, w = img.shape[:2]
+    rot = Image.fromarray(img).rotate(-degrees, resample=Image.Resampling.BICUBIC, expand=False)
+    s = inscribed_scale(w, h, degrees)
+    cw, ch = max(1, int(w * s)), max(1, int(h * s))
+    left, top = (w - cw) // 2, (h - ch) // 2
+    return np.asarray(rot.crop((left, top, left + cw, top + ch)))
 
 
 def histogram(img: np.ndarray, step: int = 2) -> dict[str, Any]:

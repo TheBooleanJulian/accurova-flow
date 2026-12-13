@@ -1,0 +1,230 @@
+from __future__ import annotations
+
+import json
+import shutil
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from accurova_flow import catalogue, db, export, jobs, pipeline
+from accurova_flow.develop import edits
+from tests.conftest import make_jpeg
+
+
+def _project(conn, ctx, tmp_path, n=3, name="Gala", event_date="2026-12-12"):
+    card = tmp_path / "2026_12_12 Gala" / "RAW" / "CAM_RAW"
+    for i in range(n):
+        make_jpeg(card / f"DSC_{i:04d}.jpg", seed=i, when=f"2026:12:12 19:{30 + i:02d}:00")
+    p = catalogue.create_project(conn, name, event_date=event_date)
+    pipeline.start_import(conn, p["id"], str(card))
+    jobs.run_pending(ctx)
+    return p, catalogue.list_assets(conn, p["id"])
+
+
+# --------------------------------------------------------------------------- names and profiles
+
+
+def test_default_template_matches_the_brief():
+    prof = export.normalize_profile(None)
+    names = export.plan_filenames(prof, {"event_date": "2026-12-12", "name": "Gala"}, None,
+                                  [{"original_filename": f"DSC_{i}.NEF"} for i in range(3)], None)
+    assert names == ["ACC_20261212_0001.jpg", "ACC_20261212_0002.jpg", "ACC_20261212_0003.jpg"]
+
+
+def test_templates_tokens_and_sanitising():
+    prof = export.normalize_profile({"template": "{client}_{project}_{batch}_{original}{suffix}", "suffix": "-web",
+                                     "format": "png"})
+    names = export.plan_filenames(prof, {"event_date": None, "name": "Year/End: Gala?", "client_name": "Acme"},
+                                  "Speeches", [{"original_filename": "DSC_7.NEF", "captured_at": "2026-12-12T11:00:00Z"}],
+                                  None)
+    assert names == ["Acme_Year_End_Gala_Speeches_DSC_7-web.png"]
+    assert all(c not in names[0] for c in '<>:"/\\|?*')
+
+
+@pytest.mark.parametrize("bad", [{"format": "gif"}, {"template": "{prefix}_{date}"}, {"template": "{nope}_{seq}"},
+                                 {"sharpen": "max"}, {"colour": 1}])
+def test_profile_validation(bad):
+    with pytest.raises(export.InvalidExport):
+        export.normalize_profile(bad)
+
+
+def test_names_never_clash_with_existing_files(tmp_path):
+    (tmp_path / "ACC_20261212_0001.jpg").write_bytes(b"someone else's file")
+    prof = export.normalize_profile(None)
+    names = export.plan_filenames(prof, {"event_date": "2026-12-12"}, None,
+                                  [{"original_filename": "a.NEF"}, {"original_filename": "b.NEF"}], tmp_path)
+    assert names == ["ACC_20261212_0001-2.jpg", "ACC_20261212_0002.jpg"]
+
+
+def test_duplicate_names_from_original_token_are_made_unique():
+    prof = export.normalize_profile({"template": "{original}"})
+    names = export.plan_filenames(prof, {}, None, [{"original_filename": "DSC_1.NEF"}, {"original_filename": "DSC_1.JPG"}],
+                                  None)
+    assert names == ["DSC_1.jpg", "DSC_1-2.jpg"]
+
+
+def test_suggested_folder_sits_beside_raw(tmp_path):
+    assets = [{"original_path": str(tmp_path / "Shoot" / "RAW" / "CAM_RAW" / "a.NEF")}]
+    assert export.suggest_dest(assets, "Highlights") == str(tmp_path / "Shoot" / "Export" / "Highlights")
+
+
+# --------------------------------------------------------------------------- end to end
+
+
+def test_export_batch_writes_files_manifest_and_statuses(conn, ctx, tmp_path):
+    p, assets = _project(conn, ctx, tmp_path, n=3)
+    batch = catalogue.create_batch(conn, p["id"], "Highlights")
+    catalogue.add_to_batch(conn, batch["id"], [a["id"] for a in assets[:2]])
+    edits.apply(conn, assets[0]["id"], {"exposure": 1.0, "rotate": 3.0})
+    originals = {a["id"]: Path(conn.execute("SELECT original_path FROM assets WHERE id = ?", (a["id"],)).fetchone()[0])
+                 for a in assets}
+    before = {k: v.read_bytes() for k, v in originals.items()}
+
+    dest = tmp_path / "out"
+    job = export.create(conn, p["id"], {"artist": "Julian", "copyright": "Accurova"}, str(dest), batch_id=batch["id"])
+    jobs.run_pending(ctx)
+    job = export.get(conn, job["id"])
+    assert job["status"] == "done" and job["counts"] == {"done": 2}
+
+    files = sorted(f.name for f in dest.iterdir())
+    assert files[:2] == ["ACC_20261212_0001.jpg", "ACC_20261212_0002.jpg"]
+    assert not any(f.endswith(".part") for f in files)
+    manifest = json.loads(Path(job["manifest_path"]).read_text())
+    assert [f["file"] for f in manifest["files"]] == files[:2] and all(len(f["sha256"]) == 64 for f in manifest["files"])
+
+    with Image.open(dest / "ACC_20261212_0001.jpg") as im:
+        exif = im.getexif()
+        assert exif[0x013B] == "Julian" and exif[0x8298] == "Accurova" and exif[0x0110] == "NIKON D850"
+        assert im.info.get("icc_profile")
+        # rotated 3 degrees and cropped, so smaller than the 600x400 original
+        assert im.size[0] < 600 and abs(im.size[0] / im.size[1] - 1.5) < 0.02
+    with Image.open(dest / "ACC_20261212_0002.jpg") as im:
+        assert im.size == (600, 400)
+
+    statuses = {a["id"]: a["status"] for a in catalogue.list_assets(conn, p["id"])}
+    assert statuses[assets[0]["id"]] == "exported" and statuses[assets[2]["id"]] != "exported"
+    assert conn.execute("SELECT COUNT(*) FROM asset_versions WHERE kind = 'export'").fetchone()[0] == 2
+    assert {k: v.read_bytes() for k, v in originals.items()} == before  # originals untouched
+
+
+def test_unedited_jpeg_exports_one_to_one(conn, ctx, tmp_path):
+    p, assets = _project(conn, ctx, tmp_path, n=1)
+    dest = tmp_path / "out"
+    export.create(conn, p["id"], {"format": "png", "sharpen": "none"}, str(dest))
+    jobs.run_pending(ctx)
+    orig = np.asarray(Image.open(Path(conn.execute("SELECT original_path FROM assets").fetchone()[0]))).astype(int)
+    out = np.asarray(Image.open(next(dest.glob("*.png"))).convert("RGB")).astype(int)
+    assert out.shape == orig.shape and np.abs(out - orig).max() <= 2
+
+
+def test_long_edge_resizes_and_rejects_are_skipped(conn, ctx, tmp_path):
+    p, assets = _project(conn, ctx, tmp_path, n=3)
+    catalogue.set_culling(conn, [assets[1]["id"]], flag="reject")
+    dest = tmp_path / "web"
+    job = export.create(conn, p["id"], {"long_edge": 300, "format": "jpeg"}, str(dest))
+    assert job["total"] == 2
+    jobs.run_pending(ctx)
+    sizes = [Image.open(f).size for f in sorted(dest.glob("*.jpg"))]
+    assert sizes == [(300, 200), (300, 200)]
+
+
+def test_only_picks_and_nothing_to_export(conn, ctx, tmp_path):
+    p, assets = _project(conn, ctx, tmp_path, n=2)
+    with pytest.raises(export.InvalidExport, match="Nothing to export"):
+        export.create(conn, p["id"], None, str(tmp_path / "x"), only_picks=True)
+    catalogue.set_culling(conn, [assets[0]["id"]], flag="pick")
+    assert export.create(conn, p["id"], None, str(tmp_path / "x"), only_picks=True)["total"] == 1
+
+
+def test_export_never_overwrites_a_file_that_appears_later(conn, ctx, tmp_path):
+    p, assets = _project(conn, ctx, tmp_path, n=1)
+    dest = tmp_path / "out"
+    job = export.create(conn, p["id"], None, str(dest))
+    dest.mkdir()
+    (dest / "ACC_20261212_0001.jpg").write_bytes(b"precious")
+    jobs.run_pending(ctx)
+    assert (dest / "ACC_20261212_0001.jpg").read_bytes() == b"precious"
+    assert (dest / "ACC_20261212_0001-2.jpg").is_file()
+    assert export.get(conn, job["id"])["status"] == "done"
+
+
+def test_interrupted_export_resumes_without_duplicates(conn, ctx, tmp_path):
+    p, assets = _project(conn, ctx, tmp_path, n=3)
+    dest = tmp_path / "out"
+    job = export.create(conn, p["id"], None, str(dest))
+    jobs.run_one(ctx)  # one file written, then the app "crashes" with another job mid-flight
+    conn.execute("UPDATE jobs SET status = 'running', attempts = 1, lease_until = ? WHERE kind = 'export_item' AND "
+                 "status = 'queued' AND id = (SELECT id FROM jobs WHERE kind = 'export_item' AND status = 'queued' "
+                 "ORDER BY created_at LIMIT 1)", (time.time() - 1,))
+    jobs.run_pending(ctx)
+    files = sorted(f.name for f in dest.glob("*.jpg"))
+    assert files == ["ACC_20261212_0001.jpg", "ACC_20261212_0002.jpg", "ACC_20261212_0003.jpg"]
+    assert export.get(conn, job["id"])["status"] == "done"
+
+
+def test_missing_original_fails_item_and_retry_recovers(conn, ctx, tmp_path):
+    p, assets = _project(conn, ctx, tmp_path, n=2)
+    card = Path(conn.execute("SELECT original_path FROM assets LIMIT 1").fetchone()[0]).parent
+    hidden = tmp_path / "unplugged"
+    shutil.move(str(card), str(hidden))
+    dest = tmp_path / "out"
+    job = export.create(conn, p["id"], None, str(dest))
+    jobs.run_pending(ctx)
+    job = export.get(conn, job["id"])
+    assert job["status"] == "done_with_errors" and job["counts"] == {"failed": 2}
+    assert "Reconnect the drive" in job["errors"][0]["error"]
+    shutil.move(str(hidden), str(card))  # drive back
+    export.retry_failed(conn, job["id"])
+    jobs.run_pending(ctx)
+    assert export.get(conn, job["id"])["status"] == "done"
+
+
+def test_cancel_keeps_written_files(conn, ctx, tmp_path):
+    p, assets = _project(conn, ctx, tmp_path, n=3)
+    dest = tmp_path / "out"
+    job = export.create(conn, p["id"], None, str(dest))
+    jobs.run_one(ctx)
+    job = export.cancel(conn, job["id"])
+    jobs.run_pending(ctx)
+    assert job["status"] == "cancelled" and job["counts"] == {"done": 1, "cancelled": 2}
+    assert len(list(dest.glob("*.jpg"))) == 1
+
+
+def test_export_raw_full_size(sample_raw, conn, ctx, tmp_path):
+    if sample_raw is None:
+        pytest.skip("set FLOW_SAMPLE_RAW to a NEF file to run")
+    card = tmp_path / "card"
+    card.mkdir()
+    shutil.copy(sample_raw, card / "DSC_0001.NEF")
+    p = catalogue.create_project(conn, "Raw", event_date="2026-12-12")
+    pipeline.start_import(conn, p["id"], str(card))
+    jobs.run_pending(ctx)
+    aid = catalogue.list_assets(conn, p["id"])[0]["id"]
+    full = catalogue.get_asset(conn, aid)
+    dest = tmp_path / "out"
+    export.create(conn, p["id"], {"quality": 85}, str(dest))
+    jobs.run_pending(ctx)
+    with Image.open(dest / "ACC_20261212_0001.jpg") as im:
+        assert max(im.size) == max(full["width"], full["height"])
+        assert 10 < np.asarray(im).mean() < 245
+
+
+# --------------------------------------------------------------------------- API
+
+
+def test_export_api(client, conn, ctx, tmp_path):
+    p, assets = _project(conn, ctx, tmp_path, n=2)
+    profiles = client.get("/api/export-profiles").json()
+    assert len(profiles["profiles"]) == 3 and "seq" in profiles["tokens"]
+    prev = client.post("/api/exports/preview", json={"project_id": p["id"]}).json()
+    assert prev["count"] == 2 and prev["filenames"][0] == "ACC_20261212_0001.jpg"
+    assert prev["dest_dir"].endswith(str(Path("2026_12_12 Gala") / "Export" / "All"))
+    bad = client.post("/api/exports", json={"project_id": p["id"], "profile": {"format": "bmp"}})
+    assert bad.status_code == 400
+    made = client.post("/api/exports", json={"project_id": p["id"], "dest_dir": str(tmp_path / "o")}).json()
+    jobs.run_pending(ctx)
+    assert client.get(f"/api/exports/{made['id']}").json()["status"] == "done"
+    assert len(client.get("/api/exports", params={"project_id": p["id"]}).json()) == 1
