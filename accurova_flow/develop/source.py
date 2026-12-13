@@ -36,7 +36,7 @@ from .. import imaging
 PROXY_EDGE = 2048
 MEMORY_ITEMS = 6
 DISK_CAP_BYTES = int(os.environ.get("FLOW_PROXY_CACHE_MB", "3000")) * 1024 * 1024
-DECODER_VERSION = 3  # bump to invalidate cached proxies when decoding changes
+DECODER_VERSION = 4  # bump to invalidate cached proxies when decoding changes
 
 
 @dataclass
@@ -45,6 +45,7 @@ class Source:
     baseline_ev: float       # applied before the recipe's exposure
     full_size: tuple[int, int]
     shot_xy: tuple[float, float] | None = None  # as-shot illuminant (RAW only), for Kelvin white balance
+    raw: bool = False  # RAW sources get process 1's base look; JPEG/TIFF already have one, so they render 1:1
 
 
 def srgb_to_linear(a: np.ndarray) -> np.ndarray:
@@ -96,7 +97,7 @@ def calibrate_baseline(linear: np.ndarray, camera_preview: np.ndarray) -> float:
     lo, hi = -1.0, 3.0
     for _ in range(12):
         mid = (lo + hi) / 2
-        got = _mean_luma(render(Source(small, mid, (0, 0)), None).astype(np.float32))
+        got = _mean_luma(render(Source(small, mid, (0, 0), raw=True), None).astype(np.float32))
         if got < target:
             lo = mid
         else:
@@ -146,7 +147,7 @@ def decode(path: Path, long_edge: int | None = PROXY_EDGE) -> Source:
         baseline = calibrate_baseline(arr, np.asarray(ref, dtype=np.uint8))
     except Exception:  # noqa: BLE001 - no usable preview: no baseline
         baseline = 0.0
-    return Source(arr, baseline, full, shot_xy)
+    return Source(arr, baseline, full, shot_xy, raw=True)
 
 
 class ProxyCache:
@@ -193,7 +194,8 @@ class ProxyCache:
             arr = np.load(npy).astype(np.float32)
             os.utime(npy)  # mark as recently used for eviction
             shot = info.get("shot_xy")
-            return Source(arr, float(info["baseline_ev"]), tuple(info["full_size"]), tuple(shot) if shot else None)
+            return Source(arr, float(info["baseline_ev"]), tuple(info["full_size"]), tuple(shot) if shot else None,
+                          raw=bool(info.get("raw")))
         except (OSError, ValueError, KeyError):
             return None
 
@@ -207,7 +209,7 @@ class ProxyCache:
         os.replace(tmp, npy)
         tmpm = meta.with_name(meta.name + ".part")
         tmpm.write_text(json.dumps({"key": key, "baseline_ev": src.baseline_ev, "full_size": list(src.full_size),
-                                    "shot_xy": list(src.shot_xy) if src.shot_xy else None}))
+                                    "shot_xy": list(src.shot_xy) if src.shot_xy else None, "raw": src.raw}))
         os.replace(tmpm, meta)
         self._evict()
         return src

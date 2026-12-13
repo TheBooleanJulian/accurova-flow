@@ -1,31 +1,31 @@
-"""Run Accurova Flow: python -m accurova_flow [--no-browser]"""
+"""Run Accurova Flow: python -m accurova_flow [--mode window|app|browser|none]"""
 
 from __future__ import annotations
 
 import argparse
 import logging
-import threading
-import webbrowser
-
-import uvicorn
+import logging.handlers
 
 from . import config
-from .server import create_app
+from .launcher import run
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="accurova_flow", description="Accurova Flow")
-    parser.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    parser.add_argument("--mode", choices=["auto", "window", "app", "browser", "none"], default="auto",
+                        help="auto (default): native window, else Edge/Chrome app window, else browser tab; "
+                             "none: server only")
+    parser.add_argument("--no-browser", action="store_true", help="same as --mode none")
     args = parser.parse_args()
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = config.load()
-    app = create_app(settings)
-    url = f"http://{settings.host}:{settings.port}/"
-    if not args.no_browser:
-        threading.Timer(1.0, webbrowser.open, args=(url,)).start()
-    print(f"Accurova Flow on {url}  (data: {settings.data_dir})")
-    uvicorn.run(app, host=settings.host, port=settings.port, log_level="warning")
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    # Log to a file too: started from the desktop shortcut there is no console to read.
+    file_log = logging.handlers.RotatingFileHandler(settings.data_dir / "flow.log", maxBytes=2_000_000,
+                                                    backupCount=2, encoding="utf-8")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                        handlers=[logging.StreamHandler(), file_log])
+    run(settings, "none" if args.no_browser else args.mode)
 
 
 if __name__ == "__main__":

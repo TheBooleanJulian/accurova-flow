@@ -44,7 +44,7 @@ What exists today is everything inside **Workstation** except exports. Cloud box
 
 ## Processes
 
-One process: `python -m accurova_flow`. It runs migrations, starts N worker threads (default: CPU count minus one) and serves the API and UI on `http://127.0.0.1:8765`. Closing it at any point is safe. Unfinished jobs keep their rows and are claimed again on the next start ([D5](TECHNICAL_DECISIONS.md#d5)).
+One process: `python -m accurova_flow`. It runs migrations, starts N worker threads (default: CPU count minus one) and serves the API and UI on a free local port (8765 when free), and opens them in its own window ([D17](TECHNICAL_DECISIONS.md#d17)). Closing it at any point is safe. Unfinished jobs keep their rows and are claimed again on the next start ([D5](TECHNICAL_DECISIONS.md#d5)).
 
 ## Module boundaries
 

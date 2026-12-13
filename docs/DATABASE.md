@@ -43,7 +43,7 @@ erDiagram
 
 ## Tables
 
-**Bold** = built (migrations `0001_initial.sql`, `0002_edit_recipes.sql`). Others are designed here and arrive in the migration listed.
+**Bold** = built (migrations `0001_initial.sql`, `0002_edit_recipes.sql`, `0003_exports.sql`). Others are designed here and arrive in the migration listed.
 
 | Table | Purpose | Key columns | Migration |
 |---|---|---|---|
@@ -61,8 +61,9 @@ erDiagram
 | **edit_operations** | Edit history; undo/redo | recipe_id, seq, label, before_json, after_json, undone | 0002 |
 | presets | Named recipes | name, category, favourite, recipe_json, lut_id, intensity default | 0003 (P1-15) |
 | luts | 3D LUT files (.cube) by reference | name, path, size, sha256 | 0003 |
-| export_profiles | Format, colour space, size, quality, sharpening, watermark, naming template | name, settings_json | 0004 (P1-17) |
-| export_jobs | One export of a batch or selection | batch_id, profile_id, status, manifest_path | 0004 |
+| **export_profiles** | Saved export presets (3 seeded: client JPEG, web 2048 px, print TIFF) | name, settings_json | 0003 |
+| **export_jobs** | One export of a batch or selection; profile copied in | batch_id, dest_dir, profile_json, status, total, manifest_path | 0003 |
+| **export_items** | One file per photo: planned filename, status, size, SHA-256 | export_job_id, asset_id, seq, filename, status, sha256 | 0003 |
 | storage_references | Where a rendition lives outside this machine | asset_version_id, provider (`local`, `r2`, `gdrive`), key, file_id, sha256, verified_at | 0004 |
 | masks | Non-destructive masks linked to a recipe | recipe_id, kind (brush, linear, radial, colour, luminance, ai), params_json, bitmap_ref | Phase 1 (gradients) / 3 (AI) |
 | selections | Client picks, kept separate from the photographer's flags | gallery_item_id, client label, created_at | Phase 2 |

@@ -51,17 +51,18 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-12 ✅ | Develop engine v1: LibRaw linear decode, proxy cache, WB, exposure, contrast, highlights/shadows/whites/blacks, vibrance/saturation, curves, histogram, clipping | Golden-image tests per operation; < 100 ms per slider on proxy | L |
 | P1-13 ✅ | Develop UI: right-hand panel, before/after, reset per control, copy/paste settings, tone-curve editor, history | Keyboard-first; undo/redo | M |
 | P1-12c ✅ | Kelvin white balance for RAW, white-balance eyedropper, colour warper with vectorscope and skin-tone line | Eyedropper makes the patch neutral (tests); warper keeps neutrals and luminance | M |
+| P1-12d | Auto exposure, auto straighten (rotation) ✅; perspective "upright" correction of converging verticals: to do | Straighten within 0.15° on test scenes ✅ | M |
 | P1-13b | Develop zoom/pan with 1:1 tiles from the full-size decode | 1:1 view in under 2 s on a D850 file | M |
 | P1-14 ✅ | Recipes and history tables (migration 0002), undo/redo | History survives restart | M |
 | P1-14b | Virtual copies (several recipes per photo) | Each copy exports separately | S |
 | P1-12b | Develop engine v2: HSL, colour grading wheels, clarity, texture, dehaze, vignette, grain, sharpening, noise reduction, crop/rotate, lens correction (LibRaw/lensfun, licence check) | Golden-image tests | L |
 | P1-15 | Presets and LUTs: create, categories, favourites, previews, intensity, stacking, import/export, .cube support; starter presets | Preset ≠ LUT in the data model; LUT maths tested | M |
 | P1-16 | Batch sync: Full, Selective, Adaptive (keep per-photo exposure and WB) | Crops, masks and retouches never sync unless selected | M |
-| P1-17 | Export engine: full-res render in jobs, JPEG/TIFF/PNG, sRGB/Display P3/Adobe RGB, resize, quality, output sharpening, watermark, metadata and copyright (ExifTool), naming templates (`ACC_20261212_0001.jpg`), collision prevention, manifest | Export of a batch survives a restart; manifest lists every file with hash | L |
+| P1-17 ✅ | Export engine: full-res render in jobs, JPEG/TIFF/PNG, sRGB/Display P3/Adobe RGB, resize, quality, output sharpening, watermark, metadata and copyright (ExifTool), naming templates (`ACC_20261212_0001.jpg`), collision prevention, manifest | Export of a batch survives a restart; manifest lists every file with hash | L |
 | P1-18 | Batch rename (Exifinator port), including the event preset | Preview before apply; never renames originals, only exports | S |
 | P1-19 | Dashboard: per-batch progress, recent exports, active jobs | Matches catalogue counts | S |
 | P1-20 | Benchmark on real D850 NEFs; 1,000-photo acceptance run | Numbers recorded in `docs/benchmarks.md` | S |
-| P1-21 | Windows launcher: a `.bat` file now, a packaged installer later | Double-click starts Flow and opens the browser | S |
+| P1-21 | Windows: standalone window, automatic free port, single instance, Desktop/Start shortcuts ✅; packaged installer `.exe` (PyInstaller): to do | Double-click starts Flow in its own window | S |
 | P1-22 | XMP sidecar read/write for rating, label, flag and keywords (Lightroom-compatible) | Lightroom reads Flow ratings and the reverse | M |
 
 ## Phase 2: client delivery
