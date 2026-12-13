@@ -41,7 +41,7 @@ def test_recipe_rejects_bad_input(bad):
 
 def test_pick_expands_groups():
     r = R.normalize({"temperature": 10, "tint": -5, "exposure": 1})
-    assert R.pick(r, ["white_balance"]) == {"temperature": 10, "tint": -5}
+    assert R.pick(r, ["white_balance"]) == {"kelvin": None, "temperature": 10, "tint": -5}
 
 
 # --------------------------------------------------------------------------- renderer
@@ -227,3 +227,136 @@ def test_develop_api(client, ctx, conn, tmp_path):
     assert client.post(f"/api/recipes/paste", json={"asset_ids": [aid], "settings": {"tint": 5}}).json() == {"changed": 1}
     assert client.post(f"/api/assets/{aid}/reset", json={}).json()["settings"]["tint"] == 0
     assert client.get("/api/assets/nope/recipe").status_code == 404
+
+
+# --------------------------------------------------------------------------- white balance (Kelvin, eyedropper)
+
+from accurova_flow.develop import warp, wb  # noqa: E402
+
+SHOT_XY = wb.planck_xy(5500)
+
+
+def _raw_like(rgb=(0.2, 0.2, 0.2)) -> source.Source:
+    return source.Source(np.full((16, 16, 3), rgb, dtype=np.float32), 0.0, (16, 16), SHOT_XY)
+
+
+def test_planck_and_cct_agree():
+    for k in (2800, 4000, 5500, 6500, 9000):
+        assert wb.xy_to_cct(*wb.planck_xy(k)) == pytest.approx(k, rel=0.02)
+
+
+def test_as_shot_xy_from_camera_data():
+    # A camera whose XYZ->camera matrix is the identity sees D65 white as XYZ(0.9505, 1, 1.089).
+    d65 = np.array([0.9505, 1.0, 1.089])
+    xy = wb.as_shot_xy(1 / d65, np.eye(3))
+    assert wb.xy_to_cct(*xy) == pytest.approx(6504, rel=0.01)
+    assert wb.as_shot_xy([0, 1, 1], np.eye(3)) is None
+
+
+def test_kelvin_at_as_shot_changes_nothing_and_direction_matches_lightroom():
+    src = _raw_like()
+    k0 = wb.as_shot_kelvin(SHOT_XY)
+    assert np.array_equal(render.render(src, None), render.render(src, {"kelvin": k0}))
+    cool, warm = render.render(src, {"kelvin": 3200}), render.render(src, {"kelvin": 9000})
+    assert cool[..., 2].mean() > cool[..., 0].mean()   # lower K = bluer result
+    assert warm[..., 0].mean() > warm[..., 2].mean()
+
+
+def test_kelvin_is_ignored_for_non_raw():
+    src = source.Source(np.full((8, 8, 3), 0.2, dtype=np.float32), 0.0, (8, 8), None)
+    assert np.array_equal(render.render(src, None), render.render(src, {"kelvin": 3000}))
+
+
+@pytest.mark.parametrize("shot", [SHOT_XY, None])
+def test_eyedropper_makes_the_sample_neutral(shot):
+    cast = np.array([0.30, 0.22, 0.15], dtype=np.float32)  # a warm, slightly green grey card
+    src = source.Source(np.full((8, 8, 3), cast, dtype=np.float32), 0.0, (8, 8), shot)
+    fix = wb.solve_neutral(cast, shot)
+    assert ("kelvin" in fix) == (shot is not None)
+    out = render.render(src, fix).reshape(-1, 3).mean(axis=0)
+    assert out.max() - out.min() <= 3
+
+
+def test_recipe_kelvin_validation():
+    assert R.normalize({"kelvin": 1000})["kelvin"] == 2000
+    assert R.normalize({"kelvin": 5555})["kelvin"] == 5560
+    assert R.normalize({"kelvin": None})["kelvin"] is None
+    with pytest.raises(R.InvalidRecipe):
+        R.normalize({"kelvin": "warm"})
+
+
+# --------------------------------------------------------------------------- colour warper
+
+
+def test_warp_validation_and_cleanup():
+    assert warp.normalize([[0, 1, 0.0, 0.0]]) == []
+    assert warp.normalize([[2, 3, 0.9, -0.01]]) == [[2, 3, 0.5, -0.01]]
+    for bad in ([[6, 1, 0, 0]], [[0, 0, 0.1, 0]], [[0, 1, 0.1]]):
+        with pytest.raises(warp.InvalidWarp):
+            warp.normalize(bad)
+    with pytest.raises(R.InvalidRecipe):
+        R.normalize({"warp": [[9, 9, 0, 0]]})
+
+
+def test_warp_moves_the_targeted_hue_and_keeps_neutrals_and_luma():
+    red = np.array([[[0.8, 0.3, 0.3]]], dtype=np.float32)
+    blue = np.array([[[0.3, 0.3, 0.8]]], dtype=np.float32)
+    grey = np.array([[[0.5, 0.5, 0.5]]], dtype=np.float32)
+    pts = [[0, r, 0.0, -0.08] for r in range(1, warp.RINGS + 1)]  # pull the red spoke downwards (towards green/yellow)
+    assert np.allclose(warp.apply(grey, pts), grey, atol=1e-6)
+    moved = warp.apply(red, pts)
+    assert np.abs(moved - red).max() > 0.05
+    assert np.abs(warp.apply(blue, pts) - blue).max() < 0.02  # far side of the wheel barely moves
+
+    def luma(a):
+        return 0.2126 * a[..., 0] + 0.7152 * a[..., 1] + 0.0722 * a[..., 2]
+
+    assert luma(moved) == pytest.approx(luma(red), abs=0.01)
+
+
+def test_skin_line_is_the_classic_angle():
+    assert 120 < warp.SKIN_ANGLE_DEG < 126
+
+
+def test_vectorscope_shape_and_centre():
+    grey = np.full((20, 20, 3), 128, dtype=np.uint8)
+    v = warp.vectorscope(grey, size=64)
+    assert v.shape == (64, 64) and v[32, 32] == 255 and v.sum() == 255
+
+
+def test_wb_pick_and_scope_api(client, ctx, conn, tmp_path):
+    (aid,) = _asset(conn, ctx, tmp_path)
+    r = client.post(f"/api/assets/{aid}/wb-pick", json={"x": 0.5, "y": 0.5})
+    assert r.status_code in (200, 422)
+    if r.status_code == 200:
+        assert set(r.json()) == {"temperature", "tint"}  # JPEG: relative white balance
+    out = client.post(f"/api/assets/{aid}/render", json={"width": 300}).json()
+    assert out["scope_size"] == 128 and out["as_shot_kelvin"] is None
+    meta = client.get(f"/api/assets/{aid}/recipe").json()
+    assert meta["warp_mesh"]["spokes"] == 6 and 120 < meta["warp_mesh"]["skin_angle_deg"] < 126
+    assert client.put(f"/api/assets/{aid}/recipe", json={"changes": {"warp": [[1, 2, 0.05, 0.0]]}}).json()["settings"]["warp"] == [[1, 2, 0.05, 0.0]]
+
+
+def test_raw_kelvin_round_trip(sample_raw):
+    if sample_raw is None:
+        pytest.skip("set FLOW_SAMPLE_RAW to a NEF file to run")
+    src = source.decode(sample_raw)
+    assert src.shot_xy is not None
+    k0 = wb.as_shot_kelvin(src.shot_xy)
+    assert 2500 < k0 < 10000
+    assert np.array_equal(render.render(src, None), render.render(src, {"kelvin": k0}))
+
+
+def test_api_reports_as_shot_kelvin_for_raw_at_any_width(sample_raw, client, ctx, conn, tmp_path):
+    if sample_raw is None:
+        pytest.skip("set FLOW_SAMPLE_RAW to a NEF file to run")
+    import shutil
+    card = tmp_path / "card"
+    card.mkdir()
+    shutil.copy(sample_raw, card / "DSC_0001.NEF")
+    p = catalogue.create_project(conn, "Raw")
+    pipeline.start_import(conn, p["id"], str(card))
+    jobs.run_pending(ctx)
+    aid = catalogue.list_assets(conn, p["id"])[0]["id"]
+    for width in (400, 4096):  # a downscaled copy must keep the as-shot illuminant
+        assert client.post(f"/api/assets/{aid}/render", json={"width": width}).json()["as_shot_kelvin"]
