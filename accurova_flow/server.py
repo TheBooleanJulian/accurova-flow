@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import threading
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -18,7 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, catalogue, db, jobs, pipeline
+from . import __version__, catalogue, db, imaging, jobs, pipeline
 from .config import Settings
 
 log = logging.getLogger("flow.server")
@@ -57,6 +59,26 @@ class BatchAssetsIn(BaseModel):
 
 class PauseIn(BaseModel):
     paused: bool
+
+
+class RenderIn(BaseModel):
+    settings: dict[str, Any] | None = None   # None = the saved recipe
+    width: int = Field(default=1600, ge=200, le=4096)
+    before: bool = False                     # render the default recipe instead
+
+
+class RecipeIn(BaseModel):
+    changes: dict[str, Any]
+    label: str | None = None
+
+
+class ResetIn(BaseModel):
+    keys: list[str] | None = None
+
+
+class PasteIn(BaseModel):
+    asset_ids: list[str] = Field(min_length=1, max_length=5000)
+    settings: dict[str, Any]
 
 
 def _list_dirs(path: str | None) -> dict[str, Any]:
@@ -234,11 +256,110 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         path = pipeline.cache_paths(settings, asset_id)[kind]
         if not path.is_file():
             raise HTTPException(404, "Preview not generated yet.")
-        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+        # no-cache = revalidate each time (a cheap 304 locally), so edited thumbnails show at once.
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
 
     @app.post("/api/cull")
     def cull(body: CullIn, conn: sqlite3.Connection = Conn):
         return {"updated": guard(catalogue.set_culling, conn, body.asset_ids, body.rating, body.flag, body.color_label)}
+
+    # ------------------------------------------------------------------ develop
+
+    from .develop import edits, proxy_cache
+    from .develop import recipe as recipe_mod
+    from .develop import render as render_mod
+    from .develop.source import Source, _resize_linear
+
+    sized: OrderedDict[tuple, Source] = OrderedDict()
+    sized_lock = threading.Lock()
+
+    def develop_guard(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except edits.NotFound as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except recipe_mod.InvalidRecipe as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    def source_for(conn, asset_id: str, width: int) -> Source:
+        asset = guard(catalogue.get_asset, conn, asset_id)
+        path = Path(asset["original_path"])
+        if not path.is_file():
+            raise HTTPException(409, "The original is not reachable. Reconnect the drive.")
+        try:
+            src = proxy_cache(settings.cache_dir).get(asset_id, path)
+        except imaging.DecodeError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        bucket = min(max(src.rgb.shape[:2]), -(-width // 256) * 256)  # round up to 256 px steps
+        if bucket >= max(src.rgb.shape[:2]):
+            return src
+        key = (asset_id, id(src), bucket)
+        with sized_lock:
+            if key in sized:
+                sized.move_to_end(key)
+                return sized[key]
+        small = Source(_resize_linear(src.rgb, bucket), src.baseline_ev, src.full_size)
+        with sized_lock:
+            sized[key] = small
+            while len(sized) > 8:
+                sized.popitem(last=False)
+        return small
+
+    @app.get("/api/assets/{asset_id}/recipe")
+    def get_recipe(asset_id: str, conn: sqlite3.Connection = Conn):
+        out = develop_guard(edits.get, conn, asset_id)
+        out["sliders"] = {k: {"default": d, "min": lo, "max": hi} for k, (d, lo, hi) in recipe_mod.SLIDERS.items()}
+        out["groups"] = recipe_mod.GROUPS
+        return out
+
+    @app.put("/api/assets/{asset_id}/recipe")
+    def put_recipe(asset_id: str, body: RecipeIn, conn: sqlite3.Connection = Conn):
+        return develop_guard(edits.apply, conn, asset_id, body.changes, body.label)
+
+    @app.post("/api/assets/{asset_id}/undo")
+    def undo(asset_id: str, conn: sqlite3.Connection = Conn):
+        return develop_guard(edits.undo, conn, asset_id)
+
+    @app.post("/api/assets/{asset_id}/redo")
+    def redo(asset_id: str, conn: sqlite3.Connection = Conn):
+        return develop_guard(edits.redo, conn, asset_id)
+
+    @app.post("/api/assets/{asset_id}/reset")
+    def reset(asset_id: str, body: ResetIn, conn: sqlite3.Connection = Conn):
+        return develop_guard(edits.reset, conn, asset_id, body.keys)
+
+    @app.post("/api/recipes/paste")
+    def paste(body: PasteIn, conn: sqlite3.Connection = Conn):
+        return {"changed": develop_guard(edits.paste, conn, body.asset_ids, body.settings)}
+
+    @app.post("/api/assets/{asset_id}/render")
+    def render_asset(asset_id: str, body: RenderIn, conn: sqlite3.Connection = Conn):
+        """Interactive render for the Develop view: JPEG as a data URL plus the histogram.
+        The first call for a photo decodes the RAW (about a second); later calls are fast."""
+        import base64
+        import io
+        import time
+
+        from PIL import Image
+
+        src = source_for(conn, asset_id, body.width)
+        if body.before:
+            settings_ = None
+        elif body.settings is not None:
+            settings_ = develop_guard(recipe_mod.normalize, body.settings)
+        else:
+            settings_ = edits.get(conn, asset_id)["settings"]
+        t = time.perf_counter()
+        img = render_mod.render(src, settings_)
+        ms = (time.perf_counter() - t) * 1000
+        buf = io.BytesIO()
+        Image.fromarray(img).save(buf, "JPEG", quality=88)
+        return {
+            "image": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode(),
+            "width": img.shape[1], "height": img.shape[0], "render_ms": round(ms),
+            "baseline_ev": src.baseline_ev, "full_size": list(src.full_size),
+            "histogram": render_mod.histogram(img),
+        }
 
     # ------------------------------------------------------------------ batches
 

@@ -1,9 +1,10 @@
 # Handover: accurova-flow
 
-_Last updated: 2026-12-12_
+_Last updated: 2026-12-13_
 
 ## Your next steps
 
+- [ ] **Try Develop on real D850 NEFs.** Press D on a photo in Cull. Compare the default render with the camera preview (\\ toggles before/after) and tell Claude what looks off: too flat, too contrasty, colours. The base look (D15) was tuned on sample NEFs only.
 - [ ] **Try it on a real shoot.** Double-click `Run Accurova Flow.bat`, create a project, import a vault day folder of D850 NEFs, and cull with the keys. Tell Claude what feels wrong.
 - [ ] **Benchmark a D850 file** (P1-20), from the repo folder:
   ```
@@ -16,13 +17,13 @@ _Last updated: 2026-12-12_
 
 ## Current state
 
-- v0.1.0: Phase 0 documents and the Phase 1 scaffold (tickets P1-01 to P1-09). 29 tests pass, plus one RAW test that runs when `FLOW_SAMPLE_RAW` is set (it passed here on a Nikon D3S NEF).
-- Verified in a headless browser: create project → import 24 NEFs → thumbnails → pick, reject, rate and label by keyboard → loupe → dashboard counts, in dark and light themes.
+- v0.2.0: Phase 0 documents, the Phase 1 scaffold (P1-01 to P1-09) and develop engine v1 (P1-12, P1-13, P1-14). 58 tests pass, plus two RAW tests that run when `FLOW_SAMPLE_RAW` is set (they pass on a Nikon D3S NEF).
+- Verified in a headless browser: create project → import 24 NEFs → thumbnails → pick, reject, rate and label by keyboard → loupe → dashboard counts, in dark and light themes; Develop: sliders, curve point, undo, copy, paste to the next photo, before/after, edited thumbnail back in the grid.
 - Not verified: Windows (CI runs a Windows job), real D850 files, imports of 1,000+ files, external HDD unplug during an import (simulated in tests only).
 
 ## Next tickets
 
-P1-20 benchmark, then P1-10 (card ingest, VaultFlow port) and P1-12 (develop engine) in parallel. The order and acceptance criteria are in `docs/ROADMAP.md`.
+P1-20 benchmark and base-look tuning on real D850 files; then P1-17 export (the develop renderer is per-pixel, so full-size export can render in tiles), P1-15 presets and P1-16 batch sync; P1-10 card ingest in parallel. The order and acceptance criteria are in `docs/ROADMAP.md`.
 
 ## Open questions / not done
 

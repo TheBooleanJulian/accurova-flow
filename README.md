@@ -4,7 +4,7 @@
 
 **Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
 
-![Version](https://img.shields.io/badge/version-0.1.0-00E5FF)
+![Version](https://img.shields.io/badge/version-0.2.0-00E5FF)
 ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/-FastAPI-009688?logo=fastapi&logoColor=white)
 ![LibRaw](https://img.shields.io/badge/RAW-LibRaw%200.22-00E5FF)
@@ -22,11 +22,11 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## Status
 
-**Phase 0 done, Phase 1 started (v0.1.0).** What works today and what doesn't:
+**Phase 0 done, Phase 1 under way (v0.2.0).** What works today and what doesn't:
 
 | Works | Not yet |
 |---|---|
-| Projects and clients | Develop (RAW editing): P1-12 |
+| Projects and clients | Develop: HSL, colour grading, clarity, sharpening, noise, crop (P1-12b); 1:1 zoom (P1-13b) |
 | Import a folder (RAW, JPEG, TIFF) by reference, with subfolders and external drives | Card ingest (VaultFlow port): P1-10 |
 | Resumable imports, duplicate detection, full-file hashes in the background | Presets, LUTs, batch sync: P1-15, P1-16 |
 | EXIF: camera, lens, exposure, capture time (UTC when the offset is known) | Export and renaming: P1-17, P1-18 |
@@ -35,6 +35,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 | Sharpness and clipping scores, "soft" marker, softest-first sort | AI retouching: Phase 3 |
 | Batches: a photo can be in several | Cloud sync: Phase 4 |
 | Job queue: progress, pause, resume, retry, cancel, recovery after restart | |
+| **Develop:** white balance, exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation, tone curve, histogram with clipping, before/after, undo/redo history, copy/paste to many photos; edited thumbnails in the grid | |
 
 The sidebar shows the unbuilt workspaces greyed out with their phase. None of them pretends to work.
 
@@ -62,6 +63,15 @@ Then create a project, click **Import folder**, and pick a folder of NEFs (for e
 | P / X / U | Pick / reject / unflag | 0–5 | Stars |
 | 6 / 7 / 8 / 9 | Red / yellow / green / blue label | B | Add selection to a batch |
 | Shift+click | Select range | Ctrl+A / Esc | Select all / clear |
+| D | Develop this photo | | |
+
+### Develop keys
+
+| Key | Action | Key | Action |
+|---|---|---|---|
+| ← → | Previous / next photo | \\ | Before / after |
+| Ctrl+Z / Ctrl+Shift+Z | Undo / redo | Ctrl+Shift+C / V | Copy / paste settings (paste goes to Ctrl+clicked photos in the strip, if any) |
+| Double-click a slider | Reset it | G | Back to the grid |
 
 ## Configuration
 
@@ -73,6 +83,7 @@ All optional, in `.env` (see [.env.example](.env.example)):
 | `FLOW_HOST` / `FLOW_PORT` | `127.0.0.1` / `8765` | Keep it local: the UI has no login |
 | `FLOW_WORKERS` | cores − 1 | Background worker threads |
 | `FLOW_THUMB_SIZE` / `FLOW_PREVIEW_SIZE` | `400` / `2048` | Long edge of thumbnails and previews |
+| `FLOW_PROXY_CACHE_MB` | `3000` | Disk space for develop proxies (about 16 MB each); oldest are removed first |
 
 ## Architecture
 
@@ -82,6 +93,7 @@ Browser UI (vanilla JS, Julian Unified UI)
 FastAPI (accurova_flow/server.py)
   catalogue.py   projects, assets, culling, batches
   pipeline.py    import scan, preview and hash jobs
+  develop/       recipes + history, linear proxies, process-1 renderer
   jobs.py        durable queue (ported from accurova-pixelrelay)
   imaging.py     LibRaw/Pillow decoding, EXIF, fingerprints, quality metrics
   db.py          SQLite (WAL) + numbered migrations

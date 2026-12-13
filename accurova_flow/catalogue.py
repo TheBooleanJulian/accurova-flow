@@ -112,10 +112,12 @@ def list_assets(conn: sqlite3.Connection, project_id: str, flag: str | None = No
         SELECT a.id, a.original_filename, a.file_format, a.captured_at, a.camera_model, a.lens,
                a.focal_length, a.aperture, a.shutter_seconds, a.iso, a.width, a.height,
                a.status, a.rating, a.flag, a.color_label, a.preview_state, a.missing,
-               c.sharpness, c.clipped_highlights, c.clipped_shadows, c.mean_luma
+               c.sharpness, c.clipped_highlights, c.clipped_shadows, c.mean_luma,
+               (er.id IS NOT NULL) AS has_recipe
         FROM assets a
         {join}
         LEFT JOIN culling_results c ON c.asset_id = a.id AND c.analyser = 'basic-v1'
+        LEFT JOIN edit_recipes er ON er.asset_id = a.id
         WHERE {' AND '.join(clauses)}
         ORDER BY COALESCE(a.captured_at, ''), a.original_filename
     """, args).fetchall()

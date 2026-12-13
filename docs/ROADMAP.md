@@ -48,9 +48,11 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-10b | Relink moved or missing originals (pick the new folder; match by fingerprint) | Missing assets recover without re-import | S |
 | P1-11 | Similar-frame grouping and best-frame suggestion (perceptual hash + capture-time gap + sharpness) | Bursts collapse into stacks; best frame marked; overrideable | M |
 | P1-11b | Culling profiles per genre: weights for sharpness, clipping and (later) faces | Changing genre re-ranks; weights editable | S |
-| P1-12 | Develop engine v1: LibRaw linear decode, proxy cache, WB, exposure, contrast, highlights/shadows/whites/blacks, vibrance/saturation, curves, histogram, clipping | Golden-image tests per operation; < 100 ms per slider on proxy | L |
-| P1-13 | Develop UI: right-hand panel, before/after, zoom/pan with 1:1 tiles, reset per control, copy/paste settings | Keyboard-first; undo/redo | M |
-| P1-14 | Recipes and history tables (migration 0002), undo/redo, virtual copies | History survives restart | M |
+| P1-12 ✅ | Develop engine v1: LibRaw linear decode, proxy cache, WB, exposure, contrast, highlights/shadows/whites/blacks, vibrance/saturation, curves, histogram, clipping | Golden-image tests per operation; < 100 ms per slider on proxy | L |
+| P1-13 ✅ | Develop UI: right-hand panel, before/after, reset per control, copy/paste settings, tone-curve editor, history | Keyboard-first; undo/redo | M |
+| P1-13b | Develop zoom/pan with 1:1 tiles from the full-size decode | 1:1 view in under 2 s on a D850 file | M |
+| P1-14 ✅ | Recipes and history tables (migration 0002), undo/redo | History survives restart | M |
+| P1-14b | Virtual copies (several recipes per photo) | Each copy exports separately | S |
 | P1-12b | Develop engine v2: HSL, colour grading wheels, clarity, texture, dehaze, vignette, grain, sharpening, noise reduction, crop/rotate, lens correction (LibRaw/lensfun, licence check) | Golden-image tests | L |
 | P1-15 | Presets and LUTs: create, categories, favourites, previews, intensity, stacking, import/export, .cube support; starter presets | Preset ≠ LUT in the data model; LUT maths tested | M |
 | P1-16 | Batch sync: Full, Selective, Adaptive (keep per-photo exposure and WB) | Crops, masks and retouches never sync unless selected | M |

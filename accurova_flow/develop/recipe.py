@@ -1,0 +1,120 @@
+"""Edit recipes: the complete, reversible develop state of one photo.
+
+A recipe is a flat dict of named settings plus a process version. Flat rather
+than an operation list (D12, revised): sliders map one-to-one to keys, which
+makes reset, copy/paste and the three batch-sync modes simple key copies.
+History is kept separately as before/after diffs (edit_operations).
+
+Every value is validated and clamped here, so the renderer can trust it.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+# Bump only when rendering maths changes in a way that would alter existing
+# photos. Old recipes keep their process version and render the old way.
+PROCESS_VERSION = 1
+
+# name -> (default, min, max). Ranges follow Lightroom's conventions so the
+# numbers feel familiar. temperature/tint are relative to the camera's
+# as-shot white balance in this process version (see TECHNICAL_DECISIONS D15).
+SLIDERS: dict[str, tuple[float, float, float]] = {
+    "temperature": (0, -100, 100),
+    "tint": (0, -100, 100),
+    "exposure": (0.0, -5.0, 5.0),
+    "contrast": (0, -100, 100),
+    "highlights": (0, -100, 100),
+    "shadows": (0, -100, 100),
+    "whites": (0, -100, 100),
+    "blacks": (0, -100, 100),
+    "vibrance": (0, -100, 100),
+    "saturation": (0, -100, 100),
+}
+
+DEFAULT_CURVE: list[list[float]] = [[0.0, 0.0], [1.0, 1.0]]
+
+# Groups used by the UI and by Selective/Adaptive sync.
+GROUPS: dict[str, list[str]] = {
+    "white_balance": ["temperature", "tint"],
+    "exposure": ["exposure"],
+    "tone": ["contrast", "highlights", "shadows", "whites", "blacks"],
+    "presence": ["vibrance", "saturation"],
+    "curve": ["curve"],
+}
+
+
+class InvalidRecipe(ValueError):
+    pass
+
+
+def default() -> dict[str, Any]:
+    r: dict[str, Any] = {"process": PROCESS_VERSION}
+    for name, (dflt, _lo, _hi) in SLIDERS.items():
+        r[name] = dflt
+    r["curve"] = [list(p) for p in DEFAULT_CURVE]
+    return r
+
+
+def _curve(points: Any) -> list[list[float]]:
+    if not isinstance(points, list) or not 2 <= len(points) <= 16:
+        raise InvalidRecipe("Curve needs 2 to 16 points.")
+    out = []
+    for p in points:
+        if not isinstance(p, (list, tuple)) or len(p) != 2:
+            raise InvalidRecipe("Curve points are [x, y] pairs.")
+        x, y = float(p[0]), float(p[1])
+        out.append([min(1.0, max(0.0, x)), min(1.0, max(0.0, y))])
+    out.sort(key=lambda p: p[0])
+    xs = [p[0] for p in out]
+    if len(set(xs)) != len(xs):
+        raise InvalidRecipe("Curve points need distinct x values.")
+    return out
+
+
+def normalize(data: dict[str, Any] | None, base: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Merge data over base (default: the default recipe), validate and clamp.
+
+    Unknown keys are rejected so typos do not silently do nothing.
+    """
+    out = dict(base) if base else default()
+    for key, value in (data or {}).items():
+        if key == "process":
+            if int(value) != PROCESS_VERSION:
+                raise InvalidRecipe(f"Process version {value} is not supported by this version of Accurova Flow.")
+            out["process"] = PROCESS_VERSION
+        elif key == "curve":
+            out["curve"] = _curve(value)
+        elif key in SLIDERS:
+            _d, lo, hi = SLIDERS[key]
+            try:
+                v = float(value)
+            except (TypeError, ValueError) as exc:
+                raise InvalidRecipe(f"{key} must be a number.") from exc
+            if v != v:  # NaN
+                raise InvalidRecipe(f"{key} must be a number.")
+            v = min(hi, max(lo, v))
+            out[key] = round(v, 2) if key == "exposure" else round(v)
+        else:
+            raise InvalidRecipe(f"Unknown setting {key}.")
+    return out
+
+
+def is_default(r: dict[str, Any]) -> bool:
+    return normalize(r) == default()
+
+
+def diff(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    """Keys whose values differ, with the after value."""
+    return {k: after[k] for k in after if before.get(k) != after.get(k)}
+
+
+def pick(r: dict[str, Any], keys: list[str]) -> dict[str, Any]:
+    """The subset of settings named by keys and/or group names (for copy/paste and sync)."""
+    names: list[str] = []
+    for k in keys:
+        names.extend(GROUPS.get(k, [k]))
+    unknown = [n for n in names if n not in SLIDERS and n != "curve"]
+    if unknown:
+        raise InvalidRecipe(f"Unknown setting {unknown[0]}.")
+    return {n: r[n] for n in names}
