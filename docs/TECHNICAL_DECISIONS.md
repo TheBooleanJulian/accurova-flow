@@ -213,6 +213,12 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - **The eyedropper** maps a click on the displayed (straightened, cropped) photo back to the source through crop and rotation (`render.display_to_source`), tested by finding a marked pixel.
 - **Lens correction is not built yet.** The usual route is lensfun: library LGPL-3.0, lens database CC BY-SA 3.0, Python binding lensfunpy (MIT) with Windows wheels. LGPL is fine as a dynamically linked library, and the database can be used with attribution; but it is a new runtime dependency, which needs Julian's go-ahead (AGENTS.md rule 7). The alternative is to write profiles by hand for Julian's own lenses only (no dependency).
 
+## D24. 1:1 zoom renders a view, not tiles (accepted, 2026-12-14)
+
+- A zoomed view is one request: the view's centre (fractions of the finished frame), a scale (output pixels per full-resolution pixel) and the stage size in device pixels. The server maps every output pixel to the source through one affine transform (crop offset, the rotation's inscribed rectangle, the rotation), renders only the source rectangle under the view (plus the HALO margin) with the proxy's guide maps and its position in the frame, resamples it once (a plain cut at 100 % without rotation), then applies vignette and grain at the view's place in the frame. Tests compare a 100 % view with the same pixels of a whole full-size render (within 2 levels), a rotated view's alignment, and a fit-size view with the preview.
+- The full-size decode (linear uint16, ~270 MB for 45 MP) is kept in memory for the current photo (`FLOW_FULL_CACHE`, default 1). Pre-rendered tile pyramids were not chosen: every slider move would invalidate them, and a view render is fast enough.
+- Detail radii: anything rendered with a position in the full frame (export strip, zoom tile) is full resolution; only whole images are scaled from their width (bug found by the zoom tests: tiles narrower than the photo were treated as downscaled).
+
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)
 

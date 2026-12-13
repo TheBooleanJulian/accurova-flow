@@ -91,6 +91,15 @@ class RecipeIn(BaseModel):
     label: str | None = None
 
 
+class ZoomIn(BaseModel):
+    settings: dict[str, Any] | None = None   # None = the saved recipe
+    cx: float = Field(default=0.5, ge=0, le=1)       # view centre, fractions of the finished frame
+    cy: float = Field(default=0.5, ge=0, le=1)
+    scale: float = Field(default=1.0, gt=0, le=4)    # output pixels per full-resolution pixel
+    width: int = Field(default=1600, ge=16, le=4096)
+    height: int = Field(default=1000, ge=16, le=4096)
+
+
 class PickIn(BaseModel):
     x: float = Field(ge=0, le=1)   # fraction of the image width, from the left
     y: float = Field(ge=0, le=1)   # fraction of the image height, from the top
@@ -441,6 +450,45 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
                 raise HTTPException(422, "No clear vertical or horizontal lines to straighten by.")
             return out
         raise HTTPException(400, "Unknown auto tool.")
+
+    from .develop import zoom as zoom_mod
+
+    full_cache = zoom_mod.FullCache()
+
+    @app.post("/api/assets/{asset_id}/zoom")
+    def zoom(asset_id: str, body: ZoomIn, conn: sqlite3.Connection = Conn):
+        """1:1 zoom: the visible part of the photo rendered from the full-size decode. The first
+        call for a photo decodes it at full size (a few seconds for a D850 NEF); panning is fast."""
+        import base64
+        import io
+        import time
+
+        from PIL import Image
+
+        asset = guard(catalogue.get_asset, conn, asset_id)
+        path = Path(asset["original_path"])
+        if not path.is_file():
+            raise HTTPException(409, "The original is not reachable. Reconnect the drive.")
+        settings_ = (develop_guard(recipe_mod.normalize, body.settings) if body.settings is not None
+                     else edits.get(conn, asset_id)["settings"])
+        t = time.perf_counter()
+        try:
+            proxy = proxy_cache(settings.cache_dir).get(asset_id, path)
+            full = full_cache.get(asset_id, path)
+        except imaging.DecodeError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        decoded = time.perf_counter()
+        h, w = full.shape[:2]
+        view = zoom_mod.plan_view(w, h, settings_, body.cx, body.cy, body.scale, body.width, body.height)
+        img = zoom_mod.render_view(full, proxy, settings_, view)
+        buf = io.BytesIO()
+        Image.fromarray(img).save(buf, "JPEG", quality=90)
+        return {
+            "image": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode(),
+            "view": {"x0": view.x0, "y0": view.y0, "frame_w": view.frame_w, "frame_h": view.frame_h,
+                     "scale": view.scale, "width": view.out_w, "height": view.out_h},
+            "decode_ms": round((decoded - t) * 1000), "render_ms": round((time.perf_counter() - decoded) * 1000),
+        }
 
     @app.post("/api/assets/{asset_id}/wb-pick")
     def wb_pick(asset_id: str, body: PickIn, conn: sqlite3.Connection = Conn):

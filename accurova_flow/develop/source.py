@@ -105,6 +105,27 @@ def calibrate_baseline(linear: np.ndarray, camera_preview: np.ndarray) -> float:
     return round(((lo + hi) / 2) * 6) / 6
 
 
+def full_linear(path: Path) -> np.ndarray:
+    """The original at full size as linear sRGB, uint16 (half the memory of float32: about
+    270 MB for a 45 MP D850 file). Shared by the full-size export and 1:1 zoom."""
+    fmt = imaging.file_format(path)
+    if fmt == "raw":
+        import rawpy
+
+        try:
+            with rawpy.imread(str(path)) as raw:
+                return raw.postprocess(half_size=False, use_camera_wb=True, no_auto_bright=True, gamma=(1, 1),
+                                       output_bps=16, output_color=rawpy.ColorSpace.sRGB,
+                                       highlight_mode=rawpy.HighlightMode.Blend)
+        except rawpy.LibRawError as exc:
+            raise imaging.DecodeError(f"LibRaw could not decode {path.name}: {exc}") from exc
+    if fmt is None:
+        raise imaging.DecodeError(f"Unsupported file type: {path.suffix}")
+    img = np.asarray(imaging.open_display_image(path), dtype=np.uint8)
+    lut = (srgb_to_linear(np.arange(256, dtype=np.float64) / 255.0) * 65535 + 0.5).astype(np.uint16)
+    return lut[img]
+
+
 def decode(path: Path, long_edge: int | None = PROXY_EDGE) -> Source:
     """Decode an original into scene-linear float32. long_edge=None means full size."""
     fmt = imaging.file_format(path)

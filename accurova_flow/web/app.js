@@ -600,6 +600,8 @@ async function viewDevelop(projectId, assetId) {
       <span class="queuebar__spacer"></span>
       <label class="muted mono" style="font-size:11.5px"><input type="checkbox" id="dv-picks" ${showPicks ? "checked" : ""}> Picks only</label>
       <span class="sep"></span>
+      <select class="input select dev-zoomsel" id="dv-zoomsel" title="Zoom (Z toggles fit / 100%; click the photo to zoom there)">
+        <option value="fit">Fit</option><option value="0.5">50%</option><option value="1">100%</option><option value="2">200%</option></select>
       <button class="btn btn--sm" id="dv-before" title="Before / after (\\)">Before</button>
       <button class="btn btn--sm" id="dv-undo" title="Undo (Ctrl+Z)">Undo</button>
       <button class="btn btn--sm" id="dv-redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
@@ -610,7 +612,7 @@ async function viewDevelop(projectId, assetId) {
     </div>
     <div class="dev-body">
       <div class="dev-strip" id="dv-strip"></div>
-      <div class="dev-stage" id="dv-stage"><img id="dv-img" alt=""><div class="dev-status mono" id="dv-status">Decoding RAW…</div>
+      <div class="dev-stage" id="dv-stage"><img id="dv-img" alt=""><img id="dv-zoom" alt="" hidden><div class="dev-status mono" id="dv-status">Decoding RAW…</div>
         <div class="crop-layer" id="dv-crop" hidden><div class="crop-box" id="dv-cropbox">
           <i class="crop-third crop-third--v1"></i><i class="crop-third crop-third--v2"></i><i class="crop-third crop-third--h1"></i><i class="crop-third crop-third--h2"></i>
           ${["nw", "n", "ne", "e", "se", "s", "sw", "w"].map((h) => `<b class="crop-h crop-h--${h}" data-h="${h}"></b>`).join("")}</div></div>
@@ -951,6 +953,20 @@ async function viewDevelop(projectId, assetId) {
     const stage = $("#dv-stage");
     const width = Math.min(2048, Math.round(stage.clientWidth * (window.devicePixelRatio || 1)));
     try {
+      if (st.zoom && !st.cropping) {
+        const dpr = window.devicePixelRatio || 1;
+        const z = await api(`/api/assets/${a.id}/zoom`, { method: "POST", body: {
+          settings: st.before ? { crop: st.settings.crop, rotate: st.settings.rotate } : st.settings,
+          cx: st.zoom.cx, cy: st.zoom.cy, scale: st.zoom.scale,
+          width: Math.min(4096, Math.round(stage.clientWidth * dpr)), height: Math.min(4096, Math.round(stage.clientHeight * dpr)) } });
+        if (!st.alive || assets[idx].id !== a.id || !st.zoom) return;
+        st.zoom.view = z.view;
+        const zi = $("#dv-zoom");
+        zi.src = z.image; zi.style.width = `${z.view.width / dpr}px`; zi.style.height = `${z.view.height / dpr}px`; zi.style.transform = "";
+        $("#dv-status").textContent = `${st.before ? "BEFORE · " : ""}${Math.round(st.zoom.scale * 100)}%`
+          + `${z.decode_ms > 300 ? ` · full-size decode ${(z.decode_ms / 1000).toFixed(1)} s` : ""} · ${z.render_ms} ms · Z or Esc to fit`;
+        return;
+      }
       const shown = st.cropping ? { ...st.settings, crop: [0, 0, 1, 1] } : st.settings;
       const out = await api(`/api/assets/${a.id}/render`, { method: "POST", body: { settings: shown, width, before: st.before && !st.cropping } });
       if (!st.alive || assets[idx].id !== a.id) return;
@@ -1047,10 +1063,71 @@ async function viewDevelop(projectId, assetId) {
     if (on) $("#dv-status").textContent = "Click a neutral grey or white. Esc cancels.";
   }
   $("#dv-pick").onclick = () => setPicking(!st.picking);
+  $("#dv-img").addEventListener("click", (e) => {
+    if (st.picking || st.cropping) return;
+    const r = e.target.getBoundingClientRect();
+    setZoom(1, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+  });
+  // Where a click on the zoomed view lands, as fractions of the finished frame.
+  const zoomPoint = (e) => {
+    const v = st.zoom.view, dpr = window.devicePixelRatio || 1, r = $("#dv-zoom").getBoundingClientRect();
+    return [(v.x0 + (e.clientX - r.left) * dpr / v.scale) / v.frame_w, (v.y0 + (e.clientY - r.top) * dpr / v.scale) / v.frame_h];
+  };
+  function setZoom(scale, cx, cy) {
+    if (scale === "fit" || scale == null) {
+      st.zoom = null;
+      $("#dv-zoom").hidden = true; $("#dv-img").hidden = false;
+      $("#dv-stage").classList.remove("is-zoomed");
+      $("#dv-zoomsel").value = "fit";
+    } else {
+      if (st.cropping) cropCancel();
+      const prev = st.zoom;
+      st.zoom = { scale: Number(scale), cx: cx ?? prev?.cx ?? 0.5, cy: cy ?? prev?.cy ?? 0.5, view: prev?.view };
+      $("#dv-zoom").hidden = false; $("#dv-img").hidden = true;
+      $("#dv-stage").classList.add("is-zoomed");
+      $("#dv-zoomsel").value = String(scale);
+      $("#dv-status").textContent = "Rendering at full size… (the first zoom on a photo decodes it in full)";
+    }
+    rerender();
+  }
+  $("#dv-zoomsel").onchange = (e) => setZoom(e.target.value === "fit" ? "fit" : Number(e.target.value));
+  {
+    const zi = $("#dv-zoom");
+    let pan = null;
+    zi.onpointerdown = (e) => {
+      if (st.picking) return;
+      e.preventDefault(); zi.setPointerCapture(e.pointerId);
+      pan = { x: e.clientX, y: e.clientY, moved: false };
+    };
+    zi.onpointermove = (e) => {
+      if (!pan) return;
+      const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true;
+      zi.style.transform = `translate(${dx}px, ${dy}px)`;
+    };
+    zi.onpointerup = (e) => {
+      if (!pan) return;
+      const { moved, x, y } = pan;
+      pan = null;
+      if (!moved) { setZoom("fit"); return; }   // a click without dragging goes back to fit
+      const v = st.zoom.view, dpr = window.devicePixelRatio || 1;
+      const centre = [v.x0 + v.width / 2 / v.scale, v.y0 + v.height / 2 / v.scale];
+      st.zoom.cx = Math.min(1, Math.max(0, (centre[0] - (e.clientX - x) * dpr / v.scale) / v.frame_w));
+      st.zoom.cy = Math.min(1, Math.max(0, (centre[1] - (e.clientY - y) * dpr / v.scale) / v.frame_h));
+      rerender();
+    };
+    zi.addEventListener("click", async (e) => {
+      if (!st.picking) return;
+      const [x, y] = zoomPoint(e);
+      await pickAt(Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y)));
+    });
+  }
   $("#dv-img").addEventListener("click", async (e) => {
     if (!st.picking) return;
     const r = e.target.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    await pickAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+  });
+  async function pickAt(x, y) {
     setPicking(false);
     try {
       const changes = await api(`/api/assets/${assets[idx].id}/wb-pick`, { method: "POST", body: { x, y, settings: st.settings } });
@@ -1058,7 +1135,7 @@ async function viewDevelop(projectId, assetId) {
       await save(changes, "white balance");
       rerender();
     } catch (err) { toast(err.message, true); }
-  });
+  }
 
   // ---- auto exposure / auto straighten (saved as one undoable step each)
   async function autoTool(tool, label) {
@@ -1399,8 +1476,10 @@ async function viewDevelop(projectId, assetId) {
     else if (st.cropping && k === "Enter") cropDone();
     else if (st.cropping && k === "Escape") cropCancel();
     else if (st.cropping && (k === "x" || k === "X") && !ctrl) cropFlip();
-    else if ((k === "r" || k === "R") && !ctrl) (st.cropping ? cropDone() : cropStart());
+    else if ((k === "r" || k === "R") && !ctrl) (st.cropping ? cropDone() : (setZoom("fit"), cropStart()));
     else if (k === "Escape" && st.picking) setPicking(false);
+    else if ((k === "z" || k === "Z") && !ctrl) setZoom(st.zoom ? "fit" : 1);
+    else if (k === "Escape" && st.zoom) setZoom("fit");
     else if (k === "ArrowRight" && e.target.type !== "range") open(idx + 1);
     else if (k === "ArrowLeft" && e.target.type !== "range") open(idx - 1);
     else if ((k === "g" || k === "G") && !ctrl) location.hash = `#/cull/${projectId}`;

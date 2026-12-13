@@ -286,3 +286,12 @@ h3[data-group]:has(+ .dev-group.is-collapsed) .dev-fold::before { transform: rot
 .dev-note { font-size: 11.5px; margin: 0 0 var(--space-2); }
 .dev-croprow { margin-top: var(--space-2); align-items: center; }
 .dev-stage { user-select: none; -webkit-user-select: none; }
+
+/* Develop: 1:1 zoom */
+#dv-img { cursor: zoom-in; }
+.dev-stage.is-picking #dv-img, .dev-stage.is-picking #dv-zoom { cursor: crosshair; }
+#dv-zoom { max-width: none; max-height: none; cursor: grab; touch-action: none; image-rendering: auto; }
+#dv-zoom:active { cursor: grabbing; }
+.dev-stage.is-zoomed { padding: 0; }
+.dev-zoomsel { height: 28px; width: auto; }
+.dev-stage.is-zoomed .dev-status { background: rgba(5,6,13,.72); color: #fff; padding: 2px 8px; border-radius: var(--radius-sm); }
