@@ -542,6 +542,9 @@ async function viewCull(projectId) {
 
 // ------------------------------------------------------------------ develop
 
+const CROP_ASPECTS = [["free", "Free"], ["original", "Original"], ["1", "1 : 1"], ["0.8", "4 : 5"], ["1.25", "5 : 4"],
+  ["0.6667", "2 : 3"], ["1.5", "3 : 2"], ["1.7778", "16 : 9"], ["0.5625", "9 : 16"]];
+const isCropped = (s) => !!s.crop && s.crop.join() !== "0,0,1,1";
 const HSL_BANDS = [["red", "Red", "#e5484d"], ["orange", "Orange", "#f76b15"], ["yellow", "Yellow", "#ffc53d"], ["green", "Green", "#46a758"],
   ["aqua", "Aqua", "#12a594"], ["blue", "Blue", "#0090ff"], ["purple", "Purple", "#8e4ec6"], ["magenta", "Magenta", "#d6409f"]];
 const HSL_KINDS = [["hue", "Hue"], ["sat", "Saturation"], ["lum", "Luminance"]];
@@ -553,6 +556,8 @@ const SLIDER_GROUPS = [
   ["HSL", HSL_KINDS.flatMap(([k]) => HSL_BANDS.map(([b, name]) => [`hsl_${k}_${b}`, name]))],
   ["Colour grading", [...GRADE_WHEELS.flatMap(([w]) => [[`grade_${w}_hue`, "Hue"], [`grade_${w}_sat`, "Saturation"], [`grade_${w}_lum`, "Luminance"]]),
     ["grade_blending", "Blending"], ["grade_balance", "Balance"]]],
+  ["Detail", [["sharpen_amount", "Sharpening"], ["sharpen_radius", "Radius"], ["sharpen_masking", "Masking"],
+    ["nr_luminance", "Noise"], ["nr_color", "Colour noise"]]],
   ["Effects", [["vignette_amount", "Vignette"], ["vignette_midpoint", "Midpoint"], ["vignette_feather", "Feather"], ["grain_amount", "Grain"], ["grain_size", "Grain size"]]],
   ["Geometry", [["rotate", "Angle"]]],
 ];
@@ -561,7 +566,9 @@ const LABEL = {
   ...Object.fromEntries(HSL_KINDS.flatMap(([k, kn]) => HSL_BANDS.map(([b, bn]) => [`hsl_${k}_${b}`, `${bn} ${kn.toLowerCase()}`]))),
   ...Object.fromEntries(GRADE_WHEELS.flatMap(([w, wn]) => [["hue", "hue"], ["sat", "saturation"], ["lum", "luminance"]].map(([p, pn]) => [`grade_${w}_${p}`, `${wn} ${pn}`]))),
   grade_blending: "Grading blending", grade_balance: "Grading balance", vignette_midpoint: "Vignette midpoint", vignette_feather: "Vignette feather",
+  sharpen_radius: "Sharpening radius", sharpen_masking: "Sharpening masking", nr_luminance: "Noise reduction", nr_color: "Colour noise reduction", crop: "Crop",
 };
+const FINE_KEYS = { exposure: [0.05, 2], rotate: [0.05, 2], sharpen_radius: [0.1, 1] };   // step, decimals
 // Kelvin slider runs linearly in mired (1e6/K), which is how temperature differences are perceived.
 const K_MIN = 2000, K_MAX = 25000, M_HI = 1e6 / K_MIN, M_LO = 1e6 / K_MAX;
 const kToPos = (k) => Math.round(((M_HI - 1e6 / k) / (M_HI - M_LO)) * 1000);
@@ -603,7 +610,16 @@ async function viewDevelop(projectId, assetId) {
     </div>
     <div class="dev-body">
       <div class="dev-strip" id="dv-strip"></div>
-      <div class="dev-stage" id="dv-stage"><img id="dv-img" alt=""><div class="dev-status mono" id="dv-status">Decoding RAW…</div></div>
+      <div class="dev-stage" id="dv-stage"><img id="dv-img" alt=""><div class="dev-status mono" id="dv-status">Decoding RAW…</div>
+        <div class="crop-layer" id="dv-crop" hidden><div class="crop-box" id="dv-cropbox">
+          <i class="crop-third crop-third--v1"></i><i class="crop-third crop-third--v2"></i><i class="crop-third crop-third--h1"></i><i class="crop-third crop-third--h2"></i>
+          ${["nw", "n", "ne", "e", "se", "s", "sw", "w"].map((h) => `<b class="crop-h crop-h--${h}" data-h="${h}"></b>`).join("")}</div></div>
+        <div class="crop-bar" id="dv-cropbar" hidden>
+          <select class="input select" id="dv-aspect" title="Aspect ratio">${CROP_ASPECTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
+          <button class="btn btn--sm btn--ghost" id="dv-crop-flip" title="Swap portrait and landscape (X)">Rotate frame</button>
+          <button class="btn btn--sm btn--ghost" id="dv-crop-reset">Reset</button>
+          <button class="btn btn--sm btn--ghost" id="dv-crop-cancel" title="Esc">Cancel</button>
+          <button class="btn btn--sm btn--primary" id="dv-crop-done" title="Enter">Done</button></div></div>
       <aside class="inspector dev-panel" id="dv-panel">
         <div class="dev-scopes">
           <div><h3>Histogram</h3><canvas id="dv-hist" width="320" height="320" class="dev-hist"></canvas>
@@ -626,7 +642,7 @@ async function viewDevelop(projectId, assetId) {
 
   // ---- sliders
   let collapsed = {};
-  try { collapsed = JSON.parse(localStorage.getItem("flow_dev_collapsed") || "null") || { HSL: true, "Colour grading": true, Effects: true }; } catch (e) {}
+  try { collapsed = JSON.parse(localStorage.getItem("flow_dev_collapsed") || "null") || { HSL: true, "Colour grading": true, Detail: true, Effects: true }; } catch (e) {}
   $("#dv-sliders").innerHTML = SLIDER_GROUPS.map(([title, list]) => `<h3 data-group="${title}">${title}</h3>
     <div class="dev-group ${collapsed[title] ? "is-collapsed" : ""}" data-group="${title}">${list.map(([key, label]) => `
     <div class="dev-slider" data-key="${key}" id="row-${key}">
@@ -667,10 +683,15 @@ async function viewDevelop(projectId, assetId) {
       syncControls();
       rerender();
     };
-    for (const g of ["Presence", "HSL", "Colour grading", "Effects"]) {
+    for (const g of ["Presence", "HSL", "Colour grading", "Detail", "Effects"]) {
       head(g).insertAdjacentHTML("beforeend", `<span><button class="btn btn--sm btn--ghost" data-reset-group="${g}" title="Reset ${g}">Reset</button></span>`);
     }
     panel.querySelectorAll("[data-reset-group]").forEach((b) => (b.onclick = () => resetGroup(b.dataset.resetGroup)));
+    panel.querySelector('.dev-group[data-group="Detail"]').insertAdjacentHTML("afterbegin",
+      `<p class="muted dev-note">Sharpening and noise reduction work at full resolution; this preview shows them scaled down. Judge them in a full-size export until 1:1 zoom arrives.</p>`);
+    panel.querySelector('.dev-group[data-group="Geometry"]').insertAdjacentHTML("beforeend",
+      `<div class="row dev-croprow"><button class="btn btn--sm" id="dv-crop-btn" title="Crop (R)">Crop…</button><span class="mono muted" id="dv-crop-info"></span>
+        <button class="btn btn--sm btn--ghost" id="dv-crop-clear" title="Remove the crop">Clear</button></div>`);
 
     // HSL: one tab of eight bands at a time
     let kind = "hue";
@@ -745,6 +766,134 @@ async function viewDevelop(projectId, assetId) {
     $(`#wheelval-${w}`).textContent = sat ? `${hue}° · ${sat}` : "neutral";
   }
 
+  // ---- crop: drag the box or its handles on the straightened frame; aspect presets; Enter applies
+  let cropAspect = "free";
+  try { cropAspect = localStorage.getItem("flow_crop_aspect") || "free"; } catch (e) {}
+  const img = () => $("#dv-img");
+  const frameRatio = () => (img().naturalWidth || 3) / (img().naturalHeight || 2);   // straightened frame, W/H
+  // Aspect as width/height in normalised units of the frame.
+  const normAspect = () => {
+    if (cropAspect === "free") return null;
+    const a = cropAspect === "original" ? frameRatio() : Number(cropAspect);
+    return a / frameRatio();
+  };
+  function cropStart() {
+    if (st.cropping) return;
+    st.cropping = { box: [...st.settings.crop] };
+    $("#dv-aspect").value = cropAspect;
+    $("#dv-crop").hidden = false; $("#dv-cropbar").hidden = false;
+    $("#dv-stage").classList.add("is-cropping");
+    $("#dv-status").textContent = "Crop: drag the box or its edges. Enter applies, Esc cancels.";
+    rerender();
+  }
+  function cropEnd() {
+    st.cropping = null;
+    $("#dv-crop").hidden = true; $("#dv-cropbar").hidden = true;
+    $("#dv-stage").classList.remove("is-cropping");
+  }
+  async function cropDone() {
+    if (!st.cropping) return;
+    const box = st.cropping.box.map((v) => Math.round(v * 100000) / 100000);
+    cropEnd();
+    if (box.join() !== st.settings.crop.join()) {
+      st.settings = { ...st.settings, crop: box };
+      await save({ crop: box }, "crop");
+    }
+    syncControls();
+    rerender();
+  }
+  function cropCancel() { cropEnd(); rerender(); }
+  function fitAspect(box) {
+    const ar = normAspect();
+    if (!ar) return box;
+    const cx = (box[0] + box[2]) / 2, cy = (box[1] + box[3]) / 2;
+    let w = box[2] - box[0], h = w / ar;
+    if (h > box[3] - box[1]) { h = box[3] - box[1]; w = h * ar; }
+    // keep inside the frame around the same centre
+    const fw = Math.min(w, 2 * cx, 2 * (1 - cx)) , fh = Math.min(h, 2 * cy, 2 * (1 - cy));
+    const k = Math.min(fw / w, fh / h, 1);
+    w *= k; h *= k;
+    return [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
+  }
+  function cropFlip() {
+    if (cropAspect === "free") return;
+    const a = cropAspect === "original" ? frameRatio() : Number(cropAspect);
+    const flipped = CROP_ASPECTS.find(([v]) => Math.abs(Number(v) - 1 / a) < 0.01);
+    cropAspect = flipped ? flipped[0] : String(Math.round(1 / a * 10000) / 10000);
+    if (!CROP_ASPECTS.some(([v]) => v === cropAspect)) $("#dv-aspect").insertAdjacentHTML("beforeend", `<option value="${cropAspect}">custom</option>`);
+    $("#dv-aspect").value = cropAspect;
+    const b = st.cropping.box, cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, big = 2;
+    st.cropping.box = fitAspect([cx - big, cy - big, cx + big, cy + big].map((v, i) => Math.max(0, Math.min(1, v))));
+    drawCrop();
+  }
+  function drawCrop() {
+    if (!st.cropping) return;
+    const im = img(), layer = $("#dv-crop");
+    layer.style.left = `${im.offsetLeft}px`; layer.style.top = `${im.offsetTop}px`;
+    layer.style.width = `${im.offsetWidth}px`; layer.style.height = `${im.offsetHeight}px`;
+    const [x0, y0, x1, y1] = st.cropping.box;
+    Object.assign($("#dv-cropbox").style, { left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%` });
+  }
+  img().addEventListener("load", drawCrop);
+  $("#dv-aspect").onchange = (e) => {
+    cropAspect = e.target.value;
+    try { localStorage.setItem("flow_crop_aspect", cropAspect); } catch (err) {}
+    st.cropping.box = fitAspect([0, 0, 1, 1]);
+    drawCrop();
+  };
+  $("#dv-crop-flip").onclick = cropFlip;
+  $("#dv-crop-reset").onclick = () => { st.cropping.box = fitAspect([0, 0, 1, 1]); drawCrop(); };
+  $("#dv-crop-cancel").onclick = cropCancel;
+  $("#dv-crop-done").onclick = cropDone;
+  $("#dv-crop-btn").onclick = () => (st.cropping ? cropDone() : cropStart());
+  $("#dv-crop-clear").onclick = async () => {
+    st.settings = { ...st.settings, crop: [0, 0, 1, 1] };
+    await save({ crop: [0, 0, 1, 1] }, "crop");
+    syncControls(); rerender();
+  };
+  {
+    const box = $("#dv-cropbox");
+    let drag = null;
+    box.onpointerdown = (e) => {
+      e.preventDefault();
+      box.setPointerCapture(e.pointerId);
+      drag = { h: e.target.dataset.h || "move", x: e.clientX, y: e.clientY, start: [...st.cropping.box] };
+    };
+    box.onpointermove = (e) => {
+      if (!drag) return;
+      const im = img();
+      const dx = (e.clientX - drag.x) / im.offsetWidth, dy = (e.clientY - drag.y) / im.offsetHeight;
+      let [x0, y0, x1, y1] = drag.start;
+      const MIN = 0.03;
+      if (drag.h === "move") {
+        const w = x1 - x0, h = y1 - y0;
+        x0 = Math.max(0, Math.min(1 - w, x0 + dx)); y0 = Math.max(0, Math.min(1 - h, y0 + dy));
+        st.cropping.box = [x0, y0, x0 + w, y0 + h];
+        drawCrop();
+        return;
+      }
+      if (drag.h.includes("w")) x0 = Math.min(x1 - MIN, Math.max(0, x0 + dx));
+      if (drag.h.includes("e")) x1 = Math.max(x0 + MIN, Math.min(1, x1 + dx));
+      if (drag.h.includes("n")) y0 = Math.min(y1 - MIN, Math.max(0, y0 + dy));
+      if (drag.h.includes("s")) y1 = Math.max(y0 + MIN, Math.min(1, y1 + dy));
+      const ar = normAspect();
+      if (ar) {
+        if (drag.h === "n" || drag.h === "s") {            // height drives width, centred
+          const w = (y1 - y0) * ar, cx = (x0 + x1) / 2; x0 = cx - w / 2; x1 = cx + w / 2;
+        } else if (drag.h === "e" || drag.h === "w") {     // width drives height, centred
+          const h = (x1 - x0) / ar, cy = (y0 + y1) / 2; y0 = cy - h / 2; y1 = cy + h / 2;
+        } else {                                           // corner: width drives height, opposite corner fixed
+          const h = (x1 - x0) / ar;
+          if (drag.h.includes("n")) y0 = y1 - h; else y1 = y0 + h;
+        }
+        if (x0 < -1e-6 || y0 < -1e-6 || x1 > 1 + 1e-6 || y1 > 1 + 1e-6) return;   // would leave the frame: hold
+      }
+      st.cropping.box = [x0, y0, x1, y1].map((v) => Math.max(0, Math.min(1, v)));
+      drawCrop();
+    };
+    box.onpointerup = () => { drag = null; };
+  }
+
   function stripTile(a, i) {
     return `<div class="dev-thumb ${i === idx ? "is-focus" : ""} ${st.selected.has(a.id) ? "is-selected" : ""}" data-i="${i}" title="${esc(a.original_filename)}">
       ${a.preview_state === "ready" ? `<img loading="lazy" src="/api/assets/${a.id}/thumb.jpg?v=${a._v || 0}" alt="">` : ""}
@@ -768,18 +917,24 @@ async function viewDevelop(projectId, assetId) {
     for (const [key, spec] of Object.entries(sl)) {
       const r = $(`#sl-${key}`), n = $(`#num-${key}`);
       if (!r) continue;
-      const fine = key === "exposure" || key === "rotate";
-      r.min = spec.min; r.max = spec.max; r.step = fine ? 0.05 : 1;
+      const fine = FINE_KEYS[key];
+      r.min = spec.min; r.max = spec.max; r.step = fine ? fine[0] : 1;
       r.value = st.settings[key];
-      n.value = fine ? Number(st.settings[key]).toFixed(2) : st.settings[key];
+      n.value = fine ? Number(st.settings[key]).toFixed(fine[1]) : st.settings[key];
       r.closest(".dev-slider").classList.toggle("is-changed", st.settings[key] !== spec.default);
     }
     drawWarp();
     for (const [title, list] of SLIDER_GROUPS) {
-      const changed = list.some(([key]) => sl[key] && st.settings[key] !== sl[key].default) || (title === "White balance" && !!st.settings.kelvin);
+      const changed = list.some(([key]) => sl[key] && st.settings[key] !== sl[key].default) || (title === "White balance" && !!st.settings.kelvin)
+        || (title === "Geometry" && isCropped(st.settings));
       $(`#dv-sliders h3[data-group="${title}"]`).classList.toggle("is-changed", changed);
     }
     GRADE_WHEELS.forEach(([w]) => drawWheel(w));
+    if ($("#dv-crop-info")) {
+      const c = st.settings.crop;
+      $("#dv-crop-info").textContent = isCropped(st.settings) ? `${Math.round((c[2] - c[0]) * 100)}% × ${Math.round((c[3] - c[1]) * 100)}%` : "not cropped";
+      $("#dv-crop-clear").hidden = !isCropped(st.settings);
+    }
     $("#dv-undo").disabled = !st.meta.can_undo;
     $("#dv-redo").disabled = !st.meta.can_redo;
     $("#dv-paste").disabled = !clipboard;
@@ -796,7 +951,8 @@ async function viewDevelop(projectId, assetId) {
     const stage = $("#dv-stage");
     const width = Math.min(2048, Math.round(stage.clientWidth * (window.devicePixelRatio || 1)));
     try {
-      const out = await api(`/api/assets/${a.id}/render`, { method: "POST", body: { settings: st.settings, width, before: st.before } });
+      const shown = st.cropping ? { ...st.settings, crop: [0, 0, 1, 1] } : st.settings;
+      const out = await api(`/api/assets/${a.id}/render`, { method: "POST", body: { settings: shown, width, before: st.before && !st.cropping } });
       if (!st.alive || assets[idx].id !== a.id) return;
       $("#dv-img").src = out.image;
       $("#dv-status").textContent = `${st.before ? "BEFORE · " : ""}${out.render_ms} ms · baseline ${out.baseline_ev >= 0 ? "+" : ""}${out.baseline_ev.toFixed(2)} EV`;
@@ -853,7 +1009,7 @@ async function viewDevelop(projectId, assetId) {
     }
     if (!key || e.target.type !== "range") return;
     st.settings = { ...st.settings, [key]: Number(e.target.value) };
-    $(`#num-${key}`).value = key === "exposure" || key === "rotate" ? Number(e.target.value).toFixed(2) : e.target.value;
+    $(`#num-${key}`).value = FINE_KEYS[key] ? Number(e.target.value).toFixed(FINE_KEYS[key][1]) : e.target.value;
     rerender();
   });
   $("#dv-sliders").addEventListener("change", (e) => {
@@ -1240,6 +1396,10 @@ async function viewDevelop(projectId, assetId) {
     else if ((k === "w" || k === "W") && !ctrl) setPicking(!st.picking);
     else if (k === "A" && e.shiftKey && !ctrl) autoTool("exposure", "auto exposure");
     else if (k === "S" && e.shiftKey && !ctrl) autoTool("straighten", "auto straighten");
+    else if (st.cropping && k === "Enter") cropDone();
+    else if (st.cropping && k === "Escape") cropCancel();
+    else if (st.cropping && (k === "x" || k === "X") && !ctrl) cropFlip();
+    else if ((k === "r" || k === "R") && !ctrl) (st.cropping ? cropDone() : cropStart());
     else if (k === "Escape" && st.picking) setPicking(false);
     else if (k === "ArrowRight" && e.target.type !== "range") open(idx + 1);
     else if (k === "ArrowLeft" && e.target.type !== "range") open(idx - 1);
