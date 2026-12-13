@@ -1,0 +1,135 @@
+# Technical decisions
+
+Each decision records the context, the choice and what would make us revisit it. New decisions get the next number. Status: **accepted** (in force), **proposed** (needs Julian), **superseded**.
+
+<a id="d1"></a>
+## D1. Python engine with a local web UI, not Tauri + React + Rust (accepted, Julian, 2026-12-12)
+
+**Context.** The brief prefers Tauri 2, React, TypeScript, Vite, Tailwind and Rust modules. tbj-brand `AGENTS.md` defaults to Python with the standard library first, and vanilla HTML/JS without a build step. Every existing Accurova tool is Python. The heavy work (LibRaw, OpenCV, ONNX Runtime) is equally available from Python, and NumPy covers per-pixel maths.
+
+**Decision.** `accurova_flow/` is a Python package. A FastAPI server bound to 127.0.0.1 serves a vanilla JS UI and runs the job workers in the same process. This is the same "local studio driven from a browser" pattern as accurova-rhenium.
+
+**Consequences.**
+- One language for engine, API and tests. No Node toolchain to maintain.
+- A browser cannot open a native folder dialog that returns a path, so the import dialog lists folders through the local API (`/api/fs`).
+- If a native window, tray or installer is wanted later, a thin Tauri or pywebview shell can load the same local URL without changing the engine. That would be a new decision.
+
+**Revisit if** the develop engine cannot reach the slider-latency target on the 2048 px proxy with NumPy/OpenCV. The first fallback is a small native extension for the hot path, not a rewrite.
+
+<a id="d2"></a>
+## D2. RAW decoding with LibRaw through rawpy (accepted)
+
+**Options considered:** LibRaw (rawpy), OpenImageIO, darktable's rawspeed, Adobe DNG SDK.
+
+**Decision.** `rawpy` 0.28 (MIT) with its bundled LibRaw 0.22 (LGPL-2.1 or CDDL-1.0, used unmodified as a shared library). LibRaw supports the D850 and every other camera Julian is likely to use. OpenImageIO adds a large dependency for features we don't need yet (it uses LibRaw for RAW anyway).
+
+**Verified here:** rawpy reads Nikon NEFs, extracts the embedded full-size JPEG in about 10 ms, and a half-size demosaic of a 16 MP NEF takes about 0.35 s on one core.
+
+**Not yet verified:** a real D850 file. Run `scripts/benchmark.py --sample <D850.NEF>` (ticket P1-20).
+
+<a id="d3"></a>
+## D3. Browse from embedded previews, develop from the RAW (accepted)
+
+Culling uses the camera's embedded JPEG (D850: full size), decoded at reduced scale with libjpeg DCT scaling, so 1,000 previews take minutes rather than an hour. Develop and export use a real LibRaw decode into a linear 16-bit buffer and Flow's own pipeline. Consequence: the culling preview shows the camera's Picture Control look, while Develop starts from a neutral render. The UI must say which one you are looking at. This is the usual "look jump" that Lightroom also has.
+
+<a id="d4"></a>
+## D4. SQLite catalogue now, Postgres-compatible later (accepted)
+
+One SQLite file per machine in WAL mode. IDs are UUID text, timestamps are ISO 8601 UTC strings, and there are no SQLite-only types, so the schema can be created in the shared Supabase project for Phase 4 sync (the house rule for cloud data). accurova-pixelrelay already has a small layer over SQLite and Postgres that can be ported when sync arrives.
+
+<a id="d5"></a>
+## D5. Job queue ported from accurova-pixelrelay (accepted)
+
+Jobs are rows claimed with `UPDATE ... RETURNING` and a lease. An expired lease means the worker died, so the job is claimed again on the next run. Added for Flow: priority (thumbnails before hashes), progress, pause/resume, cancel and manual retry. Handlers must be idempotent. Worker threads run in the server process. NumPy, Pillow and LibRaw release the GIL for the heavy parts, so threads scale across cores. If they stop scaling, the same queue can be served by worker processes (`python -m accurova_flow.worker`, as PixelRelay does).
+
+<a id="d6"></a>
+## D6. Duplicate detection by fingerprint, full hash in the background (accepted)
+
+A full SHA-256 of 1,000 × 50 MB NEFs on an external HDD takes many minutes and would delay the first thumbnails. Import uses a fingerprint: file size plus SHA-256 of the first and last 4 MiB. For camera files the head holds the capture timestamp and the preview, so a collision between two different photos is not a realistic case. The full SHA-256 is computed by a low-priority job and stored in `assets.sha256` for verification and exact duplicate checks.
+
+<a id="d7"></a>
+## D7. Originals by reference, derivatives in a cache folder (accepted)
+
+Assets record the absolute path of the original. Flow opens originals read-only and never writes beside them. Thumbnails (400 px) and previews (2048 px) are written atomically to `DATA_DIR/cache/<id[:2]>/`. No image bytes are stored in the database (brief rule 14). If a drive is not connected, the asset is flagged `missing` and jobs fail with "Reconnect the drive and retry". Nothing is deleted.
+
+Open: relinking a moved folder (ticket P1-10b).
+
+<a id="d8"></a>
+## D8. Local server safety (accepted)
+
+The server listens on 127.0.0.1 only and has no login. To stop a web page in the same browser from driving it, the server refuses requests whose `Host` is not local (DNS rebinding) and requests whose `Origin` is another site (CSRF). The folder listing is read-only. All destructive operations remain unimplemented until they come with an explicit confirmation step (brief rule 16).
+
+<a id="d9"></a>
+## D9. Proofing gallery in Flow, LuxSync for final delivery (accepted, Julian, 2026-12-12)
+
+**Context.** LuxSync-v3 is live and good at delivery: a Drive or Dropbox folder becomes a gallery with an R2 mirror and zip downloads. It has no gallery records, passwords, expiry, watermarks, favourites, comments or selection limits. Its whole "publishing model" is the URL `?provider=drive&source=<folderId>`. Admin hooks: `/api/admin/prepare` (mirror a gallery into R2) and watched folders.
+
+**Decision.** Phase 2 builds a new gallery app in `apps/gallery/` of this repository for Preview and Proofing modes, with gallery and image identities owned by Flow, so final files can replace previews without losing comments or selections. Delivery mode reuses LuxSync: Flow uploads finals to Drive, verifies them, builds the LuxSync URL and optionally calls `prepare`. This goes behind a `DeliveryTarget` adapter interface, so another target can be added later.
+
+**Hosting** follows the house rule: Cloudflare Workers, Supabase (own schema, least-privilege role) and R2. No Zeabur.
+
+**Proposed, needs Julian:** build the gallery in vanilla JS (house default) rather than React as the brief suggests.
+
+<a id="d10"></a>
+## D10. Flow absorbs VaultFlow Ingest, Exifinator and PhotoVault Tracker (accepted, Julian, 2026-12-12)
+
+| Existing tool | What moves into Flow | Where |
+|---|---|---|
+| vaultflow-ingest v1.8 | Card detection, shoot splitting by time gap, atomic copy, SHA-256 verify, copyright tagging, the `YYYY_MM/YYYY_MM_DD Job/RAW/...` vault layout | `accurova_flow/ingest_card.py` (P1-10) |
+| exifinator v2.4 | Metadata batch edit (Artist/Copyright across EXIF, IPTC and XMP) and rename presets, including the event naming convention | `accurova_flow/metadata_write.py`, `accurova_flow/rename.py` (P1-17, P1-18) |
+| accurova-photovault-tracker v1.8 | RAW vs processed progress per shoot | Replaced by Flow's own per-photo statuses. A Google Sheet export can be added if the Workflow Dashboard still needs it |
+
+The code is ported with its tests, not imported as a dependency. Each tool stays usable until Flow covers its job. Then its `repos.toml` status changes to `retired`, with Flow as `successor`.
+
+<a id="d11"></a>
+## D11. AI models: only licences that permit commercial use (accepted as a rule; each model is checked when its ticket starts)
+
+Accurova is a commercial studio, so every model's code **and weights** must allow commercial use. ONNX Runtime (MIT) is the runtime. Candidates as understood today, **to re-verify from the model card at implementation time**:
+
+| Need | Candidate | Licence (to verify) | Note |
+|---|---|---|---|
+| Face detection and 5 landmarks | OpenCV YuNet | MIT/Apache family | Small and fast; ships with opencv_zoo |
+| Dense face landmarks, eye openness | MediaPipe Face Landmarker | Apache-2.0 | Blendshapes give eye-blink scores for closed-eye detection |
+| Image embeddings, near-duplicates | Perceptual hash first; OpenCLIP if needed | — / MIT code, weights vary | Start without a model |
+| Person and subject masks | rembg u2net / BiRefNet | Apache-2.0 / MIT | background-be-gone already ships rembg |
+| Face parsing (skin, hair, teeth) | Needs a model trained on commercially usable data | Open | Many face-parsing weights are trained on CelebAMask-HQ, which is **non-commercial**. This is the biggest model-licensing gap |
+| Inpainting | LaMa | Apache-2.0 | Object and blemish removal |
+| **Avoid** | InsightFace model zoo | Non-commercial | Common in tutorials; do not use |
+
+<a id="d12"></a>
+## D12. Edit recipes are versioned flat settings, history is before/after diffs (accepted, revised 2026-12-13)
+
+Originally proposed as an operation list. Built instead as a flat settings object, `{"process": 1, "exposure": 0.3, "curve": [[0,0],[1,1]], ...}`, one per photo in `edit_recipes`, because sliders map one-to-one to keys: reset, copy/paste and the three batch-sync modes (P1-16) become key copies. Every saved change appends one `edit_operations` row with the changed keys before and after, so undo and redo replay exactly and survive restarts. A new edit after an undo discards the redo branch, as in every editor.
+
+`process` pins the rendering maths. A future process 2 must keep process-1 recipes rendering the process-1 way until the user upgrades them, so delivered photos never change silently.
+
+<a id="d13"></a>
+## D13. Dependencies (accepted)
+
+| Dependency | Why | Licence |
+|---|---|---|
+| fastapi, uvicorn | House standard for HTTP services | MIT, BSD-3 |
+| rawpy (LibRaw) | RAW decoding (D2) | MIT (LibRaw LGPL-2.1/CDDL) |
+| Pillow | JPEG/TIFF I/O, EXIF reading, resizing | MIT-CMU |
+| numpy | Pixel maths | BSD-3 |
+| **Later, with approval:** opencv-python-headless | Face detection, filters, LUTs | Apache-2.0 |
+| **Later, with approval:** onnxruntime | AI models | MIT |
+| **External tool, later:** ExifTool | Writing metadata on export (as VaultFlow and Exifinator already do) | Perl Artistic/GPL |
+
+Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 import needs no external tool. Nikon lens names often live in maker notes rather than the EXIF `LensModel` tag. If D850 files show an empty lens, reading with ExifTool is the fix (P1-05b).
+
+<a id="d15"></a>
+## D15. Process version 1 rendering (accepted, 2026-12-13)
+
+- **Working space:** scene-linear with sRGB/Rec.709 primaries (LibRaw `output_color=sRGB`, gamma 1). Simple and fast. Very saturated colours outside sRGB are clipped at decode; a wide-gamut working space (ProPhoto/Rec.2020) is a process-2 candidate.
+- **White balance** is relative to the camera's as-shot setting (±100, like Lightroom's JPEG mode). Absolute Kelvin needs per-camera matrices handled by us rather than LibRaw; deferred.
+- **Baseline exposure:** LibRaw's linear output is darker than the camera's JPEG. Each RAW gets a baseline EV, found by bisection so that the default render has the camera preview's mean brightness (rounded to 1/6 EV, limited to −1…+3). It is stored with the proxy, not in the recipe, and the same function is used for export.
+- **Base look:** a gentle S-curve (contrast 0.30) and +12% chroma, so a default render is not flat. Tuned on sample NEFs only; **retune on real D850 event photos** (P1-20).
+- **Highlights:** a shoulder above 0.8 maps [0.8, sensor white] onto [0.8, 1], so pushing exposure rolls off instead of clipping, while clipped sensor areas stay pure white.
+- **Tone** (blacks, shadows, highlights, whites, contrast, curve) is one 4096-entry monotonic lookup table on encoded luminance, applied as a luminance ratio to preserve hue. Shadows/highlights are global in process 1; spatially adaptive versions are P1-12b.
+- **Speed** (2-core sandbox, one thread): 2048 px proxy renders in 100–150 ms; the Develop view renders at screen size, 30–60 ms. Decoding a 16 MP NEF to a proxy takes about 0.7 s the first time; proxies are cached on disk (float16, capped by `FLOW_PROXY_CACHE_MB`, default 3000).
+
+<a id="d14"></a>
+## D14. Fonts load from Google Fonts with system fallbacks (accepted)
+
+The Unified UI stylesheet imports its fonts from Google Fonts. Offline, the UI falls back to system fonts and stays usable. If offline use turns out to be common, bundle the WOFF2 files under `accurova_flow/web/fonts/` (all three fonts are OFL).

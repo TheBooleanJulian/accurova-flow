@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Accurova Flow</title>
+<script>
+  try { const t = localStorage.getItem("flow_theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/ui.css">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="app">
+  <header class="titlebar">
+    <span class="brand"><span class="brand__mark signal"></span>ACCUROVA FLOW</span>
+    <span class="titlebar__context" id="context"></span>
+    <button class="btn btn--ghost btn--sm" id="theme-toggle" title="Switch light / dark">Theme</button>
+  </header>
+
+  <nav class="sidebar" aria-label="Main">
+    <a class="nav" data-view="dashboard" href="#/dashboard">Dashboard</a>
+    <a class="nav" data-view="projects" href="#/projects">Projects</a>
+    <a class="nav" data-view="cull" href="#/cull" id="nav-cull">Cull</a>
+    <a class="nav" data-view="develop" href="#/develop" id="nav-develop">Develop</a>
+    <span class="nav nav--later" title="Phase 3">Retouch <em>P3</em></span>
+    <span class="nav nav--later" title="Phase 1 export, Phase 2 galleries">Deliver <em>soon</em></span>
+    <span class="nav nav--later" title="Phase 1, ticket P1-15">Presets <em>soon</em></span>
+    <a class="nav" data-view="settings" href="#/settings">Settings</a>
+  </nav>
+
+  <main class="main" id="main" tabindex="-1"></main>
+
+  <footer class="queuebar" id="queuebar" aria-live="polite">
+    <span class="queuebar__dot" id="queue-dot"></span>
+    <span id="queue-text">Queue idle</span>
+    <span class="queuebar__spacer"></span>
+    <button class="btn btn--sm" id="queue-retry" hidden>Retry failed</button>
+    <button class="btn btn--sm" id="queue-pause">Pause</button>
+    <button class="btn btn--sm btn--ghost" id="queue-open">Jobs</button>
+  </footer>
+</div>
+
+<dialog class="dialog" id="dialog"></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="/static/app.js" type="module"></script>
+</body>
+</html>

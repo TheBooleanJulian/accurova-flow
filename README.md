@@ -1,0 +1,123 @@
+<div align="center">
+
+# Accurova Flow
+
+**Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
+
+![Version](https://img.shields.io/badge/version-0.2.0-00E5FF)
+![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/-FastAPI-009688?logo=fastapi&logoColor=white)
+![LibRaw](https://img.shields.io/badge/RAW-LibRaw%200.22-00E5FF)
+![License](https://img.shields.io/badge/license-AGPLv3%20%2B%20Commercial-00E5FF.svg)
+
+</div>
+
+---
+
+## What it does
+
+Accurova Flow takes a shoot from the card to the client. It keeps one catalogue in which every photo has a permanent ID and a status, and it delivers **batch by batch**, so highlights can go out tonight while the rest is still being edited. Originals are never modified: Flow reads them where they are and stores everything else as data.
+
+It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova's own work, and in time absorbs VaultFlow Ingest, Exifinator and PhotoVault Tracker. See [docs/PRD.md](docs/PRD.md).
+
+## Status
+
+**Phase 0 done, Phase 1 under way (v0.2.0).** What works today and what doesn't:
+
+| Works | Not yet |
+|---|---|
+| Projects and clients | Develop: HSL, colour grading, clarity, sharpening, noise, crop (P1-12b); 1:1 zoom (P1-13b) |
+| Import a folder (RAW, JPEG, TIFF) by reference, with subfolders and external drives | Card ingest (VaultFlow port): P1-10 |
+| Resumable imports, duplicate detection, full-file hashes in the background | Presets, LUTs, batch sync: P1-15, P1-16 |
+| EXIF: camera, lens, exposure, capture time (UTC when the offset is known) | Export and renaming: P1-17, P1-18 |
+| Thumbnails and 2048 px previews from the RAW's embedded JPEG (LibRaw fallback) | Similar-frame stacks, face-based culling: P1-11, Phase 3 |
+| Cull grid and loupe: stars, pick/reject, colour labels, multi-select, Lightroom-style keys | Galleries, proofing, delivery: Phase 2 |
+| Sharpness and clipping scores, "soft" marker, softest-first sort | AI retouching: Phase 3 |
+| Batches: a photo can be in several | Cloud sync: Phase 4 |
+| Job queue: progress, pause, resume, retry, cancel, recovery after restart | |
+| **Develop:** white balance, exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation, tone curve, histogram with clipping, before/after, undo/redo history, copy/paste to many photos; edited thumbnails in the grid | |
+
+The sidebar shows the unbuilt workspaces greyed out with their phase. None of them pretends to work.
+
+## Quick start
+
+Needs Python 3.11 or newer.
+
+**Windows:** double-click `Run Accurova Flow.bat`. The first run creates `.venv` and installs the requirements.
+
+**Any platform:**
+
+```bash
+python -m venv .venv
+.venv/Scripts/pip install -r requirements.txt     # macOS/Linux: .venv/bin/pip
+.venv/Scripts/python -m accurova_flow                    # opens http://127.0.0.1:8765
+```
+
+Then create a project, click **Import folder**, and pick a folder of NEFs (for example a VaultFlow vault day folder). Thumbnails appear as they render.
+
+### Cull keys
+
+| Key | Action | Key | Action |
+|---|---|---|---|
+| ← → ↑ ↓ | Move | Space / Enter | Loupe |
+| P / X / U | Pick / reject / unflag | 0–5 | Stars |
+| 6 / 7 / 8 / 9 | Red / yellow / green / blue label | B | Add selection to a batch |
+| Shift+click | Select range | Ctrl+A / Esc | Select all / clear |
+| D | Develop this photo | | |
+
+### Develop keys
+
+| Key | Action | Key | Action |
+|---|---|---|---|
+| ← → | Previous / next photo | \\ | Before / after |
+| Ctrl+Z / Ctrl+Shift+Z | Undo / redo | Ctrl+Shift+C / V | Copy / paste settings (paste goes to Ctrl+clicked photos in the strip, if any) |
+| Double-click a slider | Reset it | G | Back to the grid |
+
+## Configuration
+
+All optional, in `.env` (see [.env.example](.env.example)):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FLOW_DATA_DIR` | `data` | Catalogue and preview cache. Put it on a fast internal drive |
+| `FLOW_HOST` / `FLOW_PORT` | `127.0.0.1` / `8765` | Keep it local: the UI has no login |
+| `FLOW_WORKERS` | cores − 1 | Background worker threads |
+| `FLOW_THUMB_SIZE` / `FLOW_PREVIEW_SIZE` | `400` / `2048` | Long edge of thumbnails and previews |
+| `FLOW_PROXY_CACHE_MB` | `3000` | Disk space for develop proxies (about 16 MB each); oldest are removed first |
+
+## Architecture
+
+```
+Browser UI (vanilla JS, Julian Unified UI)
+      │ JSON, 127.0.0.1 only
+FastAPI (accurova_flow/server.py)
+  catalogue.py   projects, assets, culling, batches
+  pipeline.py    import scan, preview and hash jobs
+  develop/       recipes + history, linear proxies, process-1 renderer
+  jobs.py        durable queue (ported from accurova-pixelrelay)
+  imaging.py     LibRaw/Pillow decoding, EXIF, fingerprints, quality metrics
+  db.py          SQLite (WAL) + numbered migrations
+      │
+DATA_DIR/flow.sqlite3 · DATA_DIR/cache/   originals stay where they are (read-only)
+```
+
+More: [architecture](docs/ARCHITECTURE.md) · [database](docs/DATABASE.md) · [decisions](docs/TECHNICAL_DECISIONS.md) · [roadmap and Phase 1 tickets](docs/ROADMAP.md).
+
+## Tests and benchmark
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+FLOW_SAMPLE_RAW=path/to/D850.NEF python -m pytest     # also runs the RAW test
+python scripts/benchmark.py --sample path/to/D850.NEF --count 1000 --workers 4
+```
+
+The benchmark makes distinct copies of one RAW file in a temporary folder and times the scan, previews and hashes. Measured in a 2-core cloud sandbox with a 16 MP Nikon NEF: 8 ms per file to register, 89 ms per file for thumbnail + preview + scores with 2 workers. D850 numbers: to do (P1-20).
+
+## License
+
+Dual-licensed: [AGPLv3](LICENSE) or a [commercial licence](COMMERCIAL-LICENSE.md). Bundled LibRaw (through rawpy) is LGPL-2.1 / CDDL-1.0.
+
+---
+
+<div align="center">An <a href="https://accurova.com">Accurova</a> tool · Built by <a href="https://github.com/TheBooleanJulian">TheBooleanJulian</a> · <a href="https://thebooleanjulian.dev">thebooleanjulian.dev</a></div>

@@ -1,0 +1,418 @@
+"""Local HTTP API and UI host.
+
+Binds to 127.0.0.1 only. There is no login because nothing leaves the
+machine; the API refuses requests whose Host or Origin is not local, so a web
+page open in the same browser cannot drive it (DNS-rebinding and CSRF guard).
+"""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+import threading
+from collections import OrderedDict
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import __version__, catalogue, db, imaging, jobs, pipeline
+from .config import Settings
+
+log = logging.getLogger("flow.server")
+WEB_DIR = Path(__file__).with_name("web")
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "testserver"}
+
+
+class ProjectIn(BaseModel):
+    name: str
+    event_date: str | None = None
+    genre: str = "general_event"
+    client_id: str | None = None
+    client_name: str | None = None
+    notes: str | None = None
+
+
+class ImportIn(BaseModel):
+    source_path: str
+    recursive: bool = True
+
+
+class CullIn(BaseModel):
+    asset_ids: list[str] = Field(min_length=1, max_length=5000)
+    rating: int | None = None
+    flag: str | None = None
+    color_label: str | None = "__unchanged__"
+
+
+class BatchIn(BaseModel):
+    name: str
+
+
+class BatchAssetsIn(BaseModel):
+    asset_ids: list[str] = Field(min_length=1, max_length=5000)
+
+
+class PauseIn(BaseModel):
+    paused: bool
+
+
+class RenderIn(BaseModel):
+    settings: dict[str, Any] | None = None   # None = the saved recipe
+    width: int = Field(default=1600, ge=200, le=4096)
+    before: bool = False                     # render the default recipe instead
+
+
+class RecipeIn(BaseModel):
+    changes: dict[str, Any]
+    label: str | None = None
+
+
+class ResetIn(BaseModel):
+    keys: list[str] | None = None
+
+
+class PasteIn(BaseModel):
+    asset_ids: list[str] = Field(min_length=1, max_length=5000)
+    settings: dict[str, Any]
+
+
+def _list_dirs(path: str | None) -> dict[str, Any]:
+    import os
+    import string
+
+    from . import imaging
+
+    if not path:
+        if os.name == "nt":
+            roots = [f"{d}:\\" for d in string.ascii_uppercase if os.path.exists(f"{d}:\\")]
+        else:
+            roots = ["/"] + [str(p) for p in (Path("/media"), Path("/mnt"), Path("/Volumes"), Path.home()) if p.is_dir()]
+        return {"path": None, "parent": None, "dirs": [{"name": r, "path": r} for r in roots], "images": 0}
+    p = Path(path).expanduser()
+    if not p.is_dir():
+        raise ValueError(f"Folder not found: {path}")
+    dirs, images = [], 0
+    try:
+        for entry in sorted(os.scandir(p), key=lambda e: e.name.lower()):
+            if entry.name.startswith((".", "$")):
+                continue
+            try:
+                if entry.is_dir():
+                    dirs.append({"name": entry.name, "path": entry.path})
+                elif imaging.file_format(Path(entry.name)):
+                    images += 1
+            except OSError:
+                continue
+    except PermissionError as exc:
+        raise ValueError(f"No permission to read {path}") from exc
+    parent = str(p.parent) if p.parent != p else None
+    return {"path": str(p), "parent": parent, "dirs": dirs, "images": images}
+
+
+def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    settings.cache_dir.mkdir(parents=True, exist_ok=True)
+    boot = db.connect(settings.db_path)
+    applied = db.migrate(boot)
+    boot.close()
+    if applied:
+        log.info("applied migrations: %s", ", ".join(applied))
+
+    ctx = jobs.Context(settings)
+    workers: list[jobs.Worker] = []
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if start_workers:
+            for i in range(settings.worker_threads):
+                w = jobs.Worker(ctx, i)
+                w.start()
+                workers.append(w)
+        yield
+        for w in workers:
+            w.stop()
+
+    app = FastAPI(title="Accurova Flow", version=__version__, lifespan=lifespan, docs_url="/api/docs")
+    app.state.settings = settings
+    app.state.ctx = ctx
+
+    @app.middleware("http")
+    async def local_only(request: Request, call_next):
+        host = (request.headers.get("host") or "").rsplit(":", 1)[0]
+        origin = request.headers.get("origin")
+        if host not in LOCAL_HOSTS:
+            return JSONResponse({"detail": "Accurova Flow only answers local requests."}, status_code=403)
+        if origin and origin.split("://", 1)[-1].rsplit(":", 1)[0] not in LOCAL_HOSTS:
+            return JSONResponse({"detail": "Cross-site request refused."}, status_code=403)
+        return await call_next(request)
+
+    def conn_dep():
+        conn = db.connect(settings.db_path)
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    Conn = Depends(conn_dep)
+
+    def guard(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except catalogue.NotFound as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except (catalogue.Invalid, ValueError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    # ------------------------------------------------------------------ meta
+
+    @app.get("/api/health")
+    def health(conn: sqlite3.Connection = Conn) -> dict[str, Any]:
+        import rawpy
+
+        return {
+            "ok": True, "version": __version__, "libraw": ".".join(map(str, rawpy.libraw_version)),
+            "data_dir": str(settings.data_dir), "workers": settings.worker_threads,
+            "queue": jobs.summary(conn),
+        }
+
+    @app.get("/api/dashboard")
+    def dashboard(conn: sqlite3.Connection = Conn):
+        return {**catalogue.dashboard(conn), "queue": jobs.summary(conn)}
+
+    # ------------------------------------------------------------------ clients and projects
+
+    @app.get("/api/clients")
+    def clients(conn: sqlite3.Connection = Conn):
+        return catalogue.list_clients(conn)
+
+    @app.get("/api/projects")
+    def projects(archived: bool = False, conn: sqlite3.Connection = Conn):
+        return catalogue.list_projects(conn, include_archived=archived)
+
+    @app.post("/api/projects", status_code=201)
+    def create_project(body: ProjectIn, conn: sqlite3.Connection = Conn):
+        client_id = body.client_id
+        if not client_id and body.client_name and body.client_name.strip():
+            existing = conn.execute("SELECT id FROM clients WHERE name = ? COLLATE NOCASE",
+                                    (body.client_name.strip(),)).fetchone()
+            client_id = existing["id"] if existing else guard(catalogue.create_client, conn, body.client_name)["id"]
+        return guard(catalogue.create_project, conn, body.name, body.event_date, body.genre, client_id, body.notes)
+
+    @app.get("/api/projects/{project_id}")
+    def project(project_id: str, conn: sqlite3.Connection = Conn):
+        p = guard(catalogue.get_project, conn, project_id)
+        p["batches"] = catalogue.list_batches(conn, project_id)
+        p["imports"] = [dict(r) for r in conn.execute(
+            "SELECT * FROM imports WHERE project_id = ? ORDER BY created_at DESC", (project_id,))]
+        p["queue"] = jobs.summary(conn, project_id)
+        return p
+
+    @app.post("/api/projects/{project_id}/archive")
+    def archive(project_id: str, conn: sqlite3.Connection = Conn):
+        guard(catalogue.set_project_status, conn, project_id, "archived")
+        return {"ok": True}
+
+    @app.post("/api/projects/{project_id}/unarchive")
+    def unarchive(project_id: str, conn: sqlite3.Connection = Conn):
+        guard(catalogue.set_project_status, conn, project_id, "active")
+        return {"ok": True}
+
+    # ------------------------------------------------------------------ import
+
+    @app.post("/api/projects/{project_id}/imports", status_code=202)
+    def start_import(project_id: str, body: ImportIn, conn: sqlite3.Connection = Conn):
+        guard(catalogue.get_project, conn, project_id)
+        import_id = guard(pipeline.start_import, conn, project_id, body.source_path, body.recursive)
+        return {"import_id": import_id}
+
+    @app.get("/api/fs")
+    def browse(path: str | None = None):
+        """Folder picker data. Browsers cannot hand a real folder path to a page,
+        so the local server lists folders for the import dialog. Read-only."""
+        return guard(_list_dirs, path)
+
+    # ------------------------------------------------------------------ assets and culling
+
+    @app.get("/api/projects/{project_id}/assets")
+    def assets(project_id: str, flag: str | None = None, min_rating: int = 0, batch_id: str | None = None,
+               label: str | None = None, conn: sqlite3.Connection = Conn):
+        guard(catalogue.get_project, conn, project_id)
+        return catalogue.list_assets(conn, project_id, flag, min_rating, batch_id, label)
+
+    @app.get("/api/assets/{asset_id}")
+    def asset(asset_id: str, conn: sqlite3.Connection = Conn):
+        return guard(catalogue.get_asset, conn, asset_id)
+
+    @app.get("/api/assets/{asset_id}/{kind}.jpg")
+    def asset_image(asset_id: str, kind: str, conn: sqlite3.Connection = Conn):
+        if kind not in ("thumb", "preview"):
+            raise HTTPException(404, "Unknown image kind.")
+        guard(catalogue.get_asset, conn, asset_id)
+        path = pipeline.cache_paths(settings, asset_id)[kind]
+        if not path.is_file():
+            raise HTTPException(404, "Preview not generated yet.")
+        # no-cache = revalidate each time (a cheap 304 locally), so edited thumbnails show at once.
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
+
+    @app.post("/api/cull")
+    def cull(body: CullIn, conn: sqlite3.Connection = Conn):
+        return {"updated": guard(catalogue.set_culling, conn, body.asset_ids, body.rating, body.flag, body.color_label)}
+
+    # ------------------------------------------------------------------ develop
+
+    from .develop import edits, proxy_cache
+    from .develop import recipe as recipe_mod
+    from .develop import render as render_mod
+    from .develop.source import Source, _resize_linear
+
+    sized: OrderedDict[tuple, Source] = OrderedDict()
+    sized_lock = threading.Lock()
+
+    def develop_guard(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except edits.NotFound as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except recipe_mod.InvalidRecipe as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    def source_for(conn, asset_id: str, width: int) -> Source:
+        asset = guard(catalogue.get_asset, conn, asset_id)
+        path = Path(asset["original_path"])
+        if not path.is_file():
+            raise HTTPException(409, "The original is not reachable. Reconnect the drive.")
+        try:
+            src = proxy_cache(settings.cache_dir).get(asset_id, path)
+        except imaging.DecodeError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        bucket = min(max(src.rgb.shape[:2]), -(-width // 256) * 256)  # round up to 256 px steps
+        if bucket >= max(src.rgb.shape[:2]):
+            return src
+        key = (asset_id, id(src), bucket)
+        with sized_lock:
+            if key in sized:
+                sized.move_to_end(key)
+                return sized[key]
+        small = Source(_resize_linear(src.rgb, bucket), src.baseline_ev, src.full_size)
+        with sized_lock:
+            sized[key] = small
+            while len(sized) > 8:
+                sized.popitem(last=False)
+        return small
+
+    @app.get("/api/assets/{asset_id}/recipe")
+    def get_recipe(asset_id: str, conn: sqlite3.Connection = Conn):
+        out = develop_guard(edits.get, conn, asset_id)
+        out["sliders"] = {k: {"default": d, "min": lo, "max": hi} for k, (d, lo, hi) in recipe_mod.SLIDERS.items()}
+        out["groups"] = recipe_mod.GROUPS
+        return out
+
+    @app.put("/api/assets/{asset_id}/recipe")
+    def put_recipe(asset_id: str, body: RecipeIn, conn: sqlite3.Connection = Conn):
+        return develop_guard(edits.apply, conn, asset_id, body.changes, body.label)
+
+    @app.post("/api/assets/{asset_id}/undo")
+    def undo(asset_id: str, conn: sqlite3.Connection = Conn):
+        return develop_guard(edits.undo, conn, asset_id)
+
+    @app.post("/api/assets/{asset_id}/redo")
+    def redo(asset_id: str, conn: sqlite3.Connection = Conn):
+        return develop_guard(edits.redo, conn, asset_id)
+
+    @app.post("/api/assets/{asset_id}/reset")
+    def reset(asset_id: str, body: ResetIn, conn: sqlite3.Connection = Conn):
+        return develop_guard(edits.reset, conn, asset_id, body.keys)
+
+    @app.post("/api/recipes/paste")
+    def paste(body: PasteIn, conn: sqlite3.Connection = Conn):
+        return {"changed": develop_guard(edits.paste, conn, body.asset_ids, body.settings)}
+
+    @app.post("/api/assets/{asset_id}/render")
+    def render_asset(asset_id: str, body: RenderIn, conn: sqlite3.Connection = Conn):
+        """Interactive render for the Develop view: JPEG as a data URL plus the histogram.
+        The first call for a photo decodes the RAW (about a second); later calls are fast."""
+        import base64
+        import io
+        import time
+
+        from PIL import Image
+
+        src = source_for(conn, asset_id, body.width)
+        if body.before:
+            settings_ = None
+        elif body.settings is not None:
+            settings_ = develop_guard(recipe_mod.normalize, body.settings)
+        else:
+            settings_ = edits.get(conn, asset_id)["settings"]
+        t = time.perf_counter()
+        img = render_mod.render(src, settings_)
+        ms = (time.perf_counter() - t) * 1000
+        buf = io.BytesIO()
+        Image.fromarray(img).save(buf, "JPEG", quality=88)
+        return {
+            "image": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode(),
+            "width": img.shape[1], "height": img.shape[0], "render_ms": round(ms),
+            "baseline_ev": src.baseline_ev, "full_size": list(src.full_size),
+            "histogram": render_mod.histogram(img),
+        }
+
+    # ------------------------------------------------------------------ batches
+
+    @app.post("/api/projects/{project_id}/batches", status_code=201)
+    def create_batch(project_id: str, body: BatchIn, conn: sqlite3.Connection = Conn):
+        return guard(catalogue.create_batch, conn, project_id, body.name)
+
+    @app.post("/api/batches/{batch_id}/assets")
+    def add_batch_assets(batch_id: str, body: BatchAssetsIn, conn: sqlite3.Connection = Conn):
+        return {"added": guard(catalogue.add_to_batch, conn, batch_id, body.asset_ids)}
+
+    @app.post("/api/batches/{batch_id}/remove")
+    def remove_batch_assets(batch_id: str, body: BatchAssetsIn, conn: sqlite3.Connection = Conn):
+        return {"removed": guard(catalogue.remove_from_batch, conn, batch_id, body.asset_ids)}
+
+    # ------------------------------------------------------------------ queue
+
+    @app.get("/api/jobs")
+    def list_jobs(status: str | None = None, limit: int = 50, conn: sqlite3.Connection = Conn):
+        args: list[Any] = []
+        where = ""
+        if status:
+            where, args = "WHERE status = ?", [status]
+        rows = conn.execute(
+            f"SELECT id, project_id, kind, status, attempts, max_attempts, progress, error, created_at, updated_at"
+            f" FROM jobs {where} ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'failed' THEN 1 ELSE 2 END,"
+            f" updated_at DESC LIMIT ?", (*args, min(500, max(1, limit)))).fetchall()
+        return {"summary": jobs.summary(conn), "jobs": [dict(r) for r in rows]}
+
+    @app.post("/api/jobs/pause")
+    def pause(body: PauseIn, conn: sqlite3.Connection = Conn):
+        jobs.set_paused(conn, body.paused)
+        return jobs.summary(conn)
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    def cancel_job(job_id: str, conn: sqlite3.Connection = Conn):
+        return {"ok": jobs.cancel(conn, job_id)}
+
+    @app.post("/api/jobs/{job_id}/retry")
+    def retry_job(job_id: str, conn: sqlite3.Connection = Conn):
+        return {"ok": jobs.retry(conn, job_id)}
+
+    @app.post("/api/jobs/retry-failed")
+    def retry_failed(conn: sqlite3.Connection = Conn):
+        ids = [r["id"] for r in conn.execute("SELECT id FROM jobs WHERE status = 'failed'")]
+        return {"requeued": sum(jobs.retry(conn, i) for i in ids)}
+
+    # ------------------------------------------------------------------ UI
+
+    app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+
+    @app.get("/")
+    def index():
+        return FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+    return app

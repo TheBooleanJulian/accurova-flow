@@ -1,0 +1,827 @@
+// Accurova Flow UI. Vanilla JS, no build step. Talks to the local API only.
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const main = $("#main");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const LABELS = { red: "var(--danger)", yellow: "var(--warning)", green: "var(--success)", blue: "var(--cyan)", purple: "var(--magenta)" };
+const GENRES = { corporate_event: "Corporate event", concert: "Concert", portrait: "Portrait", product: "Product", general_event: "General event", convention: "Convention" };
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+    body: opts.body && typeof opts.body !== "string" ? JSON.stringify(opts.body) : opts.body,
+  });
+  const data = res.status === 204 ? null : await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data && (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail))) || res.statusText);
+  return data;
+}
+
+function toast(msg, error = false) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.toggle("is-error", error);
+  t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => (t.hidden = true), error ? 7000 : 3000);
+}
+
+const fmt = {
+  date: (iso) => (iso ? new Date(/Z$/.test(iso) ? iso : iso + (iso.length > 10 ? "" : "T00:00:00")).toLocaleString() : "—"),
+  day: (d) => (d ? new Date(d + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "No date"),
+  shutter: (s) => (!s ? "—" : s >= 1 ? `${s}s` : `1/${Math.round(1 / s)}`),
+  n: (v) => (v ?? 0).toLocaleString(),
+};
+
+// ------------------------------------------------------------------ theme
+
+$("#theme-toggle").addEventListener("click", () => {
+  const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  const next = cur === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("flow_theme", next); } catch (e) {}
+});
+
+// ------------------------------------------------------------------ router
+
+let lastProject = null;
+try { lastProject = localStorage.getItem("flow_last_project"); } catch (e) {}
+let teardown = null;
+
+async function route() {
+  if (teardown) { teardown(); teardown = null; }
+  const [view, arg] = location.hash.replace(/^#\/?/, "").split("/");
+  document.querySelectorAll(".nav[data-view]").forEach((a) => a.classList.toggle("is-active", a.dataset.view === (view || "dashboard")));
+  $("#nav-cull").href = lastProject ? `#/cull/${lastProject}` : "#/projects";
+  $("#nav-develop").href = lastProject ? `#/develop/${lastProject}` : "#/projects";
+  main.classList.remove("main--flush");
+  $("#context").textContent = "";
+  try {
+    if (view === "projects") await viewProjects(arg === "new");
+    else if (view === "cull") await viewCull(arg || lastProject);
+    else if (view === "develop") await viewDevelop(arg || lastProject, location.hash.split("/")[3]);
+    else if (view === "settings") await viewSettings();
+    else if (view === "jobs") await viewJobs();
+    else await viewDashboard();
+  } catch (err) {
+    main.innerHTML = `<div class="alert">${esc(err.message)}</div>`;
+  }
+}
+addEventListener("hashchange", route);
+
+// ------------------------------------------------------------------ dashboard
+
+async function viewDashboard() {
+  const d = await api("/api/dashboard");
+  const p = d.photos;
+  const stat = (label, value) => `<div class="panel"><div class="panel__title">${label}</div><div class="stat">${fmt.n(value)}</div></div>`;
+  main.innerHTML = `
+    <div class="page-head"><div><h1>Dashboard</h1><p>Active work across every project on this machine.</p></div>
+      <a class="btn btn--primary" href="#/projects/new">New project</a></div>
+    <div class="stats">
+      ${stat("Active projects", d.active_projects)}${stat("Imported", p.imported)}${stat("Picked", p.selected)}
+      ${stat("Rejected", p.rejected)}${stat("Exported", p.exported)}${stat("Delivered", p.delivered)}
+      ${stat("Jobs waiting", (d.queue.counts.queued || 0) + (d.queue.counts.running || 0))}
+    </div>
+    ${p.missing ? `<div class="alert" style="margin-bottom:var(--space-5)">${fmt.n(p.missing)} originals are not where they were imported from. Reconnect the drive, then retry failed jobs.</div>` : ""}
+    <div class="panel"><div class="panel__title">Recent imports</div>
+      ${d.recent_imports.length ? `<table class="table"><thead><tr><th>Project</th><th>Folder</th><th>Status</th><th>Added</th><th>Duplicates</th><th>When</th></tr></thead><tbody>
+        ${d.recent_imports.map((i) => `<tr><td><a href="#/cull/${i.project_id}" style="color:var(--cyan-ink)">${esc(i.project_name)}</a></td><td>${esc(i.source_path)}</td><td>${esc(i.status)}</td><td>${fmt.n(i.files_added)}</td><td>${fmt.n(i.duplicates)}</td><td>${fmt.date(i.created_at)}</td></tr>`).join("")}
+      </tbody></table>` : `<p class="muted">Nothing imported yet. Create a project, then import a folder of RAW files.</p>`}
+    </div>`;
+}
+
+// ------------------------------------------------------------------ projects
+
+async function viewProjects(showNew) {
+  const projects = await api("/api/projects");
+  main.innerHTML = `
+    <div class="page-head"><div><h1>Projects</h1><p>One project per shoot or event.</p></div>
+      <button class="btn btn--primary" id="new-project">New project</button></div>
+    ${projects.length ? `<div class="cards">${projects.map((p) => `
+      <a class="card-link" href="#/cull/${p.id}"><div class="panel">
+        <div class="panel__title"><span>${esc(GENRES[p.genre] || p.genre)}</span><span class="mono">${fmt.day(p.event_date)}</span></div>
+        <div style="font:600 18px/24px var(--font-display);letter-spacing:.04em">${esc(p.name)}</div>
+        <div class="muted">${esc(p.client_name || "No client")}</div>
+        <div class="row mono muted" style="margin-top:var(--space-3);font-size:11.5px">
+          <span>${fmt.n(p.asset_count)} photos</span><span>${fmt.n(p.picks)} picks</span><span>${fmt.n(p.rejects)} rejects</span>
+          ${p.asset_count && p.previews_ready < p.asset_count ? `<span>${fmt.n(p.previews_ready)}/${fmt.n(p.asset_count)} previews</span>` : ""}
+        </div></div></a>`).join("")}</div>`
+      : `<div class="panel empty">No projects yet.</div>`}`;
+  $("#new-project").onclick = openNewProject;
+  if (showNew || !projects.length) openNewProject();
+}
+
+function openNewProject() {
+  const dlg = $("#dialog");
+  dlg.innerHTML = `<form method="dialog" class="dialog__form">
+    <div class="dialog__body">
+      <h2 class="panel__title" style="margin:0">New project</h2>
+      <label class="field"><span class="field__label label">Project name</span><input class="input" name="name" required placeholder="BNI Crescendo Novena"></label>
+      <div class="row">
+        <label class="field"><span class="field__label label">Event date</span><input class="input" type="date" name="event_date"></label>
+        <label class="field"><span class="field__label label">Genre</span><select class="input select" name="genre">${Object.entries(GENRES).map(([k, v]) => `<option value="${k}" ${k === "corporate_event" ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      </div>
+      <label class="field"><span class="field__label label">Client</span><input class="input" name="client_name" placeholder="Client or company (optional)"></label>
+    </div>
+    <div class="dialog__foot"><button class="btn btn--ghost" value="cancel" formnovalidate>Cancel</button><button class="btn btn--primary" value="ok">Create</button></div>
+  </form>`;
+  dlg.showModal();
+  dlg.querySelector("[name=name]").focus();
+  dlg.querySelector("form").onsubmit = async (e) => {
+    if (e.submitter?.value !== "ok") return;
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    try {
+      const p = await api("/api/projects", { method: "POST", body: f });
+      dlg.close();
+      location.hash = `#/cull/${p.id}`;
+    } catch (err) { toast(err.message, true); }
+  };
+}
+
+// ------------------------------------------------------------------ folder picker
+
+function pickFolder(start) {
+  return new Promise((resolve) => {
+    const dlg = $("#dialog");
+    let current = start || null;
+    const render = async () => {
+      let data;
+      try { data = await api(`/api/fs${current ? `?path=${encodeURIComponent(current)}` : ""}`); }
+      catch (err) { toast(err.message, true); current = null; data = await api("/api/fs"); }
+      dlg.innerHTML = `<div class="dialog__body">
+          <h2 class="panel__title" style="margin:0">Import folder</h2>
+          <input class="input input--mono" id="fs-path" value="${esc(data.path || "")}" placeholder="Type or browse to a folder (external drives work)">
+          <div class="muted mono" style="font-size:11.5px">${data.path ? `${fmt.n(data.images)} photos directly in this folder. Subfolders are included.` : "Choose a drive"}</div>
+          <div class="dirlist">${data.parent ? `<button data-path="${esc(data.parent)}">..</button>` : data.path ? `<button data-path="">Drives</button>` : ""}
+            ${data.dirs.map((d) => `<button data-path="${esc(d.path)}">${esc(d.name)}</button>`).join("")}</div>
+        </div>
+        <div class="dialog__foot"><button class="btn btn--ghost" id="fs-cancel">Cancel</button><button class="btn btn--primary" id="fs-ok" ${data.path ? "" : "disabled"}>Import this folder</button></div>`;
+      dlg.querySelectorAll(".dirlist button").forEach((b) => (b.onclick = () => { current = b.dataset.path || null; render(); }));
+      $("#fs-path", dlg).onkeydown = (e) => { if (e.key === "Enter") { current = e.target.value.trim() || null; render(); } };
+      $("#fs-cancel", dlg).onclick = () => { dlg.close(); resolve(null); };
+      $("#fs-ok", dlg).onclick = () => { dlg.close(); resolve($("#fs-path", dlg).value.trim()); };
+    };
+    dlg.onclose = () => resolve(null);
+    render().then(() => dlg.open || dlg.showModal());
+  });
+}
+
+// ------------------------------------------------------------------ cull
+
+async function viewCull(projectId) {
+  if (!projectId) { location.hash = "#/projects"; return; }
+  let project;
+  try { project = await api(`/api/projects/${projectId}`); }
+  catch (err) { lastProject = null; try { localStorage.removeItem("flow_last_project"); } catch (e) {} throw err; }
+  lastProject = projectId;
+  try { localStorage.setItem("flow_last_project", projectId); } catch (e) {}
+  $("#nav-cull").href = `#/cull/${projectId}`;
+  $("#context").textContent = `${project.name}${project.client_name ? " · " + project.client_name : ""}${project.event_date ? " · " + fmt.day(project.event_date) : ""}`;
+  main.classList.add("main--flush");
+
+  const state = { editSeq: 0, assets: [], filter: { flag: "", min_rating: 0, batch_id: "", label: "" }, focus: 0, selected: new Set(), anchor: null, loupe: false, project };
+
+  main.innerHTML = `
+    <div class="cull-toolbar">
+      <button class="btn btn--primary btn--sm" id="import">Import folder</button>
+      <span class="sep"></span>
+      <select class="input select" id="f-flag" title="Flag filter"><option value="">All photos</option><option value="pick">Picks</option><option value="none">Unflagged</option><option value="reject">Rejects</option></select>
+      <select class="input select" id="f-rating" title="Minimum rating"><option value="0">Any rating</option>${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${"★".repeat(n)}+</option>`).join("")}</select>
+      <select class="input select" id="f-batch" title="Batch"></select>
+      <span class="sep"></span>
+      <button class="btn btn--sm" id="sort-sharp" title="Show the softest frames first">Softest first</button>
+      <button class="btn btn--sm" id="new-batch">New batch</button>
+      <button class="btn btn--sm" id="to-batch" title="Add selection to a batch (B)">Add to batch</button>
+      <span class="sep"></span>
+      <label class="muted mono" style="font-size:11.5px">Size <input type="range" id="size" min="110" max="360" value="180"></label>
+      <span class="queuebar__spacer"></span>
+      <span class="muted mono" id="count" style="font-size:11.5px"></span>
+    </div>
+    <div class="cull-body">
+      <div class="cull-stage"><div class="grid-wrap" id="grid-wrap"><div class="thumbs" id="thumbs"></div></div></div>
+      <aside class="inspector" id="inspector"></aside>
+    </div>`;
+
+  const grid = $("#thumbs");
+  const renderBatches = () => {
+    $("#f-batch").innerHTML = `<option value="">All batches</option>${state.project.batches.map((b) => `<option value="${b.id}">${esc(b.name)} (${b.asset_count})</option>`).join("")}`;
+    $("#f-batch").value = state.filter.batch_id;
+  };
+  renderBatches();
+
+  let sortSoft = false;
+  async function load(keepFocusId) {
+    const q = new URLSearchParams(Object.entries(state.filter).filter(([, v]) => v));
+    let fresh;
+    // A rating or flag saved while this request was in flight would be overwritten by stale data: fetch again.
+    for (let tries = 0; tries < 3; tries++) {
+      const seq = state.editSeq;
+      fresh = await api(`/api/projects/${projectId}/assets?${q}`);
+      if (seq === state.editSeq) break;
+    }
+    state.assets = fresh;
+    if (sortSoft) state.assets.sort((a, b) => (a.sharpness ?? 1e9) - (b.sharpness ?? 1e9));
+    const idx = keepFocusId ? state.assets.findIndex((a) => a.id === keepFocusId) : -1;
+    state.focus = Math.max(0, Math.min(idx >= 0 ? idx : state.focus, state.assets.length - 1));
+    renderGrid();
+  }
+
+  // Sharpness is only meaningful relative to the rest of the shoot: flag the bottom 10%.
+  const softLimit = () => {
+    const s = state.assets.map((a) => a.sharpness).filter((v) => v != null).sort((a, b) => a - b);
+    return s.length >= 10 ? s[Math.floor(s.length * 0.1)] : null;
+  };
+
+  function tile(a, i, soft) {
+    const cls = ["thumb", state.selected.has(a.id) && "is-selected", i === state.focus && "is-focus", a.flag === "reject" && "is-reject"].filter(Boolean).join(" ");
+    const img = a.preview_state === "ready" ? `<img loading="lazy" decoding="async" src="/api/assets/${a.id}/thumb.jpg" alt="">`
+      : `<div class="thumb__pending">${a.preview_state === "failed" ? "Preview failed" : "Rendering…"}</div>`;
+    return `<div class="${cls}" data-i="${i}">${img}
+      ${a.color_label ? `<span class="thumb__label" style="background:${LABELS[a.color_label]}"></span>` : ""}
+      ${a.flag !== "none" ? `<span class="thumb__flag thumb__flag--${a.flag}">${a.flag === "pick" ? "PICK" : "REJ"}</span>` : ""}
+      <div class="thumb__meta"><span class="thumb__name">${esc(a.original_filename)}</span>
+        ${soft != null && a.sharpness != null && a.sharpness < soft ? `<span class="soft" title="Among the softest 10% of this shoot">SOFT</span>` : ""}
+        <span class="stars">${"★".repeat(a.rating)}</span></div></div>`;
+  }
+
+  function renderGrid() {
+    const soft = softLimit();
+    grid.innerHTML = state.assets.length ? state.assets.map((a, i) => tile(a, i, soft)).join("")
+      : `<div class="empty" style="grid-column:1/-1">${state.filter.flag || state.filter.min_rating || state.filter.batch_id ? "No photos match these filters." : "No photos yet. Import a folder of RAW, JPEG or TIFF files."}</div>`;
+    renderCount();
+    renderInspector();
+  }
+
+  function renderCount() {
+    const picks = state.assets.filter((a) => a.flag === "pick").length;
+    $("#count").textContent = `${fmt.n(state.assets.length)} shown · ${fmt.n(picks)} picks · ${fmt.n(state.selected.size)} selected`;
+  }
+
+  function updateTile(i) {
+    const el = grid.querySelector(`[data-i="${i}"]`);
+    if (el) el.outerHTML = tile(state.assets[i], i, softLimit());
+  }
+
+  async function renderInspector() {
+    const a = state.assets[state.focus];
+    const ins = $("#inspector");
+    if (!a) {
+      ins.innerHTML = keyHelp();
+      return;
+    }
+    ins.innerHTML = `
+      ${a.preview_state === "ready" ? `<img src="/api/assets/${a.id}/thumb.jpg" alt="">` : ""}
+      <h3>${esc(a.original_filename)}</h3>
+      <dl>
+        <dt>Captured</dt><dd>${fmt.date(a.captured_at)}</dd>
+        <dt>Camera</dt><dd>${esc(a.camera_model || "—")}</dd>
+        <dt>Lens</dt><dd>${esc(a.lens || "—")}</dd>
+        <dt>Exposure</dt><dd>${a.focal_length ? Math.round(a.focal_length) + "mm " : ""}${a.aperture ? "f/" + a.aperture : ""} ${fmt.shutter(a.shutter_seconds)} ${a.iso ? "ISO " + a.iso : ""}</dd>
+        <dt>Size</dt><dd>${a.width && a.height ? `${a.width}×${a.height}` : "—"}</dd>
+        <dt>Status</dt><dd>${esc(a.status.replaceAll("_", " "))}</dd>
+        <dt>Sharpness</dt><dd>${a.sharpness != null ? a.sharpness.toFixed(0) : "—"}</dd>
+        <dt>Clipped</dt><dd>${a.clipped_highlights != null ? `${(a.clipped_highlights * 100).toFixed(1)}% hi · ${(a.clipped_shadows * 100).toFixed(1)}% lo` : "—"}</dd>
+        ${a.missing ? `<dt>Original</dt><dd style="color:var(--danger)">Not found</dd>` : ""}
+      </dl>
+      ${keyHelp()}`;
+  }
+
+  function keyHelp() {
+    return `<h3>Keys</h3><div class="keys">
+      <span class="kbd">← →</span><span>Previous / next</span><span class="kbd">Space</span><span>Loupe</span>
+      <span class="kbd">P</span><span>Pick</span><span class="kbd">X</span><span>Reject</span><span class="kbd">U</span><span>Unflag</span>
+      <span class="kbd">0–5</span><span>Rating</span><span class="kbd">6–9</span><span>Red, yellow, green, blue label</span>
+      <span class="kbd">Shift+click</span><span>Select range</span><span class="kbd">Ctrl+A</span><span>Select all</span>
+      <span class="kbd">B</span><span>Add selection to batch</span><span class="kbd">D</span><span>Develop this photo</span><span class="kbd">Esc</span><span>Clear selection</span></div>`;
+  }
+
+  // Selection: an explicit selection wins; otherwise act on the focused photo.
+  const targets = () => (state.selected.size ? state.assets.filter((a) => state.selected.has(a.id)) : state.assets[state.focus] ? [state.assets[state.focus]] : []);
+
+  // Optimistic: update the tiles at once (keys can be pressed faster than the server answers),
+  // then save. On failure, reload from the server.
+  async function cull(change) {
+    const ts = targets();
+    if (!ts.length) return;
+    const ids = new Set(ts.map((a) => a.id));
+    state.editSeq++;
+    for (const a of state.assets) {
+      if (!ids.has(a.id)) continue;
+      if (change.rating != null) a.rating = change.rating;
+      if (change.flag) a.flag = change.flag;
+      if ("color_label" in change && change.color_label !== "__unchanged__") a.color_label = change.color_label;
+    }
+    if (change.flag && state.filter.flag) renderGrid();
+    else { state.assets.forEach((a, i) => ids.has(a.id) && updateTile(i)); renderCount(); renderInspector(); }
+    try {
+      await api("/api/cull", { method: "POST", body: { asset_ids: [...ids], ...change } });
+    } catch (err) {
+      toast(err.message, true);
+      load(state.assets[state.focus]?.id);
+    } finally {
+      state.editSeq++;
+    }
+  }
+
+  function setFocus(i, scroll = true) {
+    if (!state.assets.length) return;
+    const prev = state.focus;
+    state.focus = Math.max(0, Math.min(i, state.assets.length - 1));
+    updateTile(prev);
+    updateTile(state.focus);
+    if (scroll) grid.querySelector(`[data-i="${state.focus}"]`)?.scrollIntoView({ block: "nearest" });
+    renderInspector();
+    if (state.loupe) showLoupe();
+  }
+
+  function showLoupe() {
+    const a = state.assets[state.focus];
+    if (!a) return;
+    let el = $(".loupe");
+    if (!el) { el = document.createElement("div"); el.className = "loupe"; $(".cull-stage").append(el); el.onclick = () => toggleLoupe(false); }
+    el.innerHTML = `<img src="/api/assets/${a.id}/preview.jpg" alt="">
+      <div class="loupe__bar"><span>${esc(a.original_filename)}</span><span>${state.focus + 1} / ${state.assets.length}</span>
+      <span class="stars">${"★".repeat(a.rating)}</span><span>${a.flag !== "none" ? a.flag.toUpperCase() : ""}</span></div>`;
+  }
+  function toggleLoupe(on = !state.loupe) {
+    state.loupe = on;
+    if (on) showLoupe(); else $(".loupe")?.remove();
+  }
+
+  const columns = () => {
+    const first = grid.querySelector(".thumb");
+    if (!first) return 1;
+    return Math.max(1, Math.round(grid.clientWidth / (first.offsetWidth + 8)));
+  };
+
+  async function addToBatch() {
+    const ts = targets();
+    if (!ts.length) return toast("Select photos first.");
+    if (!state.project.batches.length) return toast("Create a batch first.");
+    const dlg = $("#dialog");
+    dlg.innerHTML = `<div class="dialog__body"><h2 class="panel__title" style="margin:0">Add ${ts.length} photo${ts.length > 1 ? "s" : ""} to batch</h2>
+      <div class="dirlist">${state.project.batches.map((b) => `<button data-id="${b.id}">${esc(b.name)} <span class="muted">(${b.asset_count})</span></button>`).join("")}</div>
+      <p class="muted" style="margin:0">A photo can be in several batches.</p></div>
+      <div class="dialog__foot"><button class="btn btn--ghost" id="b-cancel">Cancel</button></div>`;
+    dlg.showModal();
+    $("#b-cancel", dlg).onclick = () => dlg.close();
+    dlg.querySelectorAll(".dirlist button").forEach((b) => (b.onclick = async () => {
+      dlg.close();
+      try {
+        const r = await api(`/api/batches/${b.dataset.id}/assets`, { method: "POST", body: { asset_ids: ts.map((a) => a.id) } });
+        toast(`${r.added} added.`);
+        state.project = await api(`/api/projects/${projectId}`);
+        renderBatches();
+      } catch (err) { toast(err.message, true); }
+    }));
+  }
+
+  grid.addEventListener("click", (e) => {
+    const el = e.target.closest(".thumb");
+    if (!el) return;
+    const i = +el.dataset.i;
+    const id = state.assets[i].id;
+    if (e.shiftKey && state.anchor != null) {
+      const [lo, hi] = [Math.min(state.anchor, i), Math.max(state.anchor, i)];
+      for (let k = lo; k <= hi; k++) state.selected.add(state.assets[k].id);
+    } else if (e.ctrlKey || e.metaKey) {
+      state.selected.has(id) ? state.selected.delete(id) : state.selected.add(id);
+      state.anchor = i;
+    } else {
+      state.selected.clear();
+      state.anchor = i;
+    }
+    state.focus = i;
+    renderGrid();
+  });
+  grid.addEventListener("dblclick", (e) => { if (e.target.closest(".thumb")) toggleLoupe(true); });
+
+  const onKey = (e) => {
+    if (e.target.matches("input, select, textarea") || $("#dialog").open) return;
+    const k = e.key;
+    if (k === "ArrowRight") setFocus(state.focus + 1);
+    else if (k === "ArrowLeft") setFocus(state.focus - 1);
+    else if (k === "ArrowDown" && !state.loupe) setFocus(state.focus + columns());
+    else if (k === "ArrowUp" && !state.loupe) setFocus(state.focus - columns());
+    else if (k === " " || k === "Enter") toggleLoupe();
+    else if (k === "Escape") { if (state.loupe) toggleLoupe(false); else { state.selected.clear(); renderGrid(); } }
+    else if (/^[0-5]$/.test(k) && !e.ctrlKey) cull({ rating: +k });
+    else if (/^[6-9]$/.test(k)) { const lab = ["red", "yellow", "green", "blue"][+k - 6]; cull({ color_label: targets()[0]?.color_label === lab ? null : lab }); }
+    else if (k === "p" || k === "P") cull({ flag: "pick" });
+    else if (k === "x" || k === "X") cull({ flag: "reject" });
+    else if (k === "u" || k === "U") cull({ flag: "none" });
+    else if (k === "b" || k === "B") addToBatch();
+    else if ((k === "d" || k === "D") && state.assets[state.focus]) location.hash = `#/develop/${projectId}/${state.assets[state.focus].id}`;
+    else if ((k === "a" || k === "A") && (e.ctrlKey || e.metaKey)) { state.assets.forEach((a) => state.selected.add(a.id)); renderGrid(); }
+    else return;
+    e.preventDefault();
+  };
+  document.addEventListener("keydown", onKey);
+
+  $("#import").onclick = async () => {
+    const folder = await pickFolder();
+    if (!folder) return;
+    try {
+      await api(`/api/projects/${projectId}/imports`, { method: "POST", body: { source_path: folder, recursive: true } });
+      toast("Import started. Thumbnails appear as they are rendered.");
+    } catch (err) { toast(err.message, true); }
+  };
+  $("#f-flag").onchange = (e) => { state.filter.flag = e.target.value; state.selected.clear(); load(); };
+  $("#f-rating").onchange = (e) => { state.filter.min_rating = +e.target.value; state.selected.clear(); load(); };
+  $("#f-batch").onchange = (e) => { state.filter.batch_id = e.target.value; state.selected.clear(); load(); };
+  $("#sort-sharp").onclick = (e) => { sortSoft = !sortSoft; e.target.textContent = sortSoft ? "Capture order" : "Softest first"; load(); };
+  $("#to-batch").onclick = addToBatch;
+  $("#new-batch").onclick = async () => {
+    const name = prompt("Batch name, for example Highlights or Speeches");
+    if (!name) return;
+    try {
+      await api(`/api/projects/${projectId}/batches`, { method: "POST", body: { name } });
+      state.project = await api(`/api/projects/${projectId}`);
+      renderBatches();
+      toast(`Batch ${name} created.`);
+    } catch (err) { toast(err.message, true); }
+  };
+  $("#size").oninput = (e) => grid.style.setProperty("--thumb", `${e.target.value}px`);
+
+  await load();
+  // While previews are still rendering, refresh tiles that changed.
+  const poll = setInterval(async () => {
+    if (!state.assets.some((a) => a.preview_state === "pending") && !(state.project.queue.counts.running || state.project.queue.counts.queued)) {
+      state.project = await api(`/api/projects/${projectId}`).catch(() => state.project);
+      if (!(state.project.queue.counts.running || state.project.queue.counts.queued)) return;
+    }
+    const focusId = state.assets[state.focus]?.id;
+    const before = state.assets.map((a) => a.preview_state + a.id).join();
+    const fresh = await api(`/api/projects/${projectId}/assets?${new URLSearchParams(Object.entries(state.filter).filter(([, v]) => v))}`).catch(() => null);
+    state.project = await api(`/api/projects/${projectId}`).catch(() => state.project);
+    if (fresh && fresh.map((a) => a.preview_state + a.id).join() !== before) { await load(focusId); }
+  }, 2500);
+  teardown = () => { clearInterval(poll); document.removeEventListener("keydown", onKey); };
+}
+
+// ------------------------------------------------------------------ develop
+
+const SLIDER_GROUPS = [
+  ["White balance", [["temperature", "Temp"], ["tint", "Tint"]]],
+  ["Tone", [["exposure", "Exposure"], ["contrast", "Contrast"], ["highlights", "Highlights"], ["shadows", "Shadows"], ["whites", "Whites"], ["blacks", "Blacks"]]],
+  ["Presence", [["vibrance", "Vibrance"], ["saturation", "Saturation"]]],
+];
+const LABEL = Object.fromEntries(SLIDER_GROUPS.flatMap(([, s]) => s));
+let clipboard = null;
+try { clipboard = JSON.parse(localStorage.getItem("flow_clipboard") || "null"); } catch (e) {}
+
+async function viewDevelop(projectId, assetId) {
+  if (!projectId) { location.hash = "#/projects"; return; }
+  const project = await api(`/api/projects/${projectId}`);
+  lastProject = projectId;
+  try { localStorage.setItem("flow_last_project", projectId); } catch (e) {}
+  main.classList.add("main--flush");
+  let showPicks = false;
+  try { showPicks = localStorage.getItem("flow_dev_picks") === "1"; } catch (e) {}
+  let assets = await api(`/api/projects/${projectId}/assets${showPicks ? "?flag=pick" : ""}`);
+  if (!assets.length && showPicks) { showPicks = false; assets = await api(`/api/projects/${projectId}/assets`); }
+  if (!assets.length) {
+    main.innerHTML = `<div class="empty">No photos in ${esc(project.name)} yet. <a href="#/cull/${projectId}" style="color:var(--cyan-ink)">Import some in Cull</a>.</div>`;
+    return;
+  }
+  let idx = Math.max(0, assets.findIndex((a) => a.id === assetId));
+  const st = { settings: null, meta: null, before: false, inflight: false, dirty: false, alive: true, selected: new Set(), sliders: {} };
+
+  main.innerHTML = `
+    <div class="cull-toolbar">
+      <a class="btn btn--sm btn--ghost" href="#/cull/${projectId}" title="Back to the grid (G)">Grid</a>
+      <span class="mono" id="dv-name" style="font-size:12px"></span>
+      <span class="queuebar__spacer"></span>
+      <label class="muted mono" style="font-size:11.5px"><input type="checkbox" id="dv-picks" ${showPicks ? "checked" : ""}> Picks only</label>
+      <span class="sep"></span>
+      <button class="btn btn--sm" id="dv-before" title="Before / after (\\)">Before</button>
+      <button class="btn btn--sm" id="dv-undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button class="btn btn--sm" id="dv-redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+      <button class="btn btn--sm" id="dv-copy" title="Copy settings (Ctrl+Shift+C)">Copy</button>
+      <button class="btn btn--sm" id="dv-paste" title="Paste settings to this photo, or to the selected photos (Ctrl+Shift+V)">Paste</button>
+      <button class="btn btn--sm" id="dv-reset" title="Reset all settings">Reset all</button>
+    </div>
+    <div class="dev-body">
+      <div class="dev-strip" id="dv-strip"></div>
+      <div class="dev-stage" id="dv-stage"><img id="dv-img" alt=""><div class="dev-status mono" id="dv-status">Decoding RAW…</div></div>
+      <aside class="inspector dev-panel" id="dv-panel">
+        <canvas id="dv-hist" width="560" height="200" class="dev-hist"></canvas>
+        <div class="dev-histinfo mono" id="dv-histinfo"></div>
+        <div id="dv-sliders"></div>
+        <h3>Tone curve</h3>
+        <canvas id="dv-curve" width="512" height="512" class="dev-curve" title="Drag points. Click to add. Double-click a point to remove it."></canvas>
+        <div class="row" style="margin:var(--space-2) 0 var(--space-4)"><button class="btn btn--sm btn--ghost" id="dv-curve-reset">Reset curve</button></div>
+        <h3>History</h3>
+        <ol class="dev-history mono" id="dv-history"></ol>
+      </aside>
+    </div>`;
+
+  // ---- sliders
+  $("#dv-sliders").innerHTML = SLIDER_GROUPS.map(([title, list]) => `<h3>${title}</h3>${list.map(([key, label]) => `
+    <div class="dev-slider" data-key="${key}">
+      <label for="sl-${key}" title="Double-click to reset">${label}</label>
+      <input type="range" id="sl-${key}" data-key="${key}">
+      <input class="input input--mono dev-num" id="num-${key}" data-key="${key}">
+    </div>`).join("")}`).join("");
+
+  function stripTile(a, i) {
+    return `<div class="dev-thumb ${i === idx ? "is-focus" : ""} ${st.selected.has(a.id) ? "is-selected" : ""}" data-i="${i}" title="${esc(a.original_filename)}">
+      ${a.preview_state === "ready" ? `<img loading="lazy" src="/api/assets/${a.id}/thumb.jpg?v=${a._v || 0}" alt="">` : ""}
+      ${a.has_recipe ? `<span class="dev-badge" title="Edited"></span>` : ""}</div>`;
+  }
+  const renderStrip = () => { $("#dv-strip").innerHTML = assets.map(stripTile).join(""); $(`.dev-thumb[data-i="${idx}"]`)?.scrollIntoView({ block: "nearest" }); };
+
+  function syncControls() {
+    const sl = st.meta.sliders;
+    for (const [key, spec] of Object.entries(sl)) {
+      const r = $(`#sl-${key}`), n = $(`#num-${key}`);
+      if (!r) continue;
+      r.min = spec.min; r.max = spec.max; r.step = key === "exposure" ? 0.05 : 1;
+      r.value = st.settings[key];
+      n.value = key === "exposure" ? Number(st.settings[key]).toFixed(2) : st.settings[key];
+      r.closest(".dev-slider").classList.toggle("is-changed", st.settings[key] !== spec.default);
+    }
+    $("#dv-undo").disabled = !st.meta.can_undo;
+    $("#dv-redo").disabled = !st.meta.can_redo;
+    $("#dv-paste").disabled = !clipboard;
+    $("#dv-history").innerHTML = (st.meta.history || []).slice().reverse().slice(0, 12)
+      .map((h) => `<li class="${h.undone ? "is-undone" : ""}">${esc((h.label || "").split(", ").map((k) => LABEL[k] || k).join(", "))}</li>`).join("") || `<li class="muted">No edits yet</li>`;
+    drawCurve();
+  }
+
+  // ---- rendering: at most one request in flight; the latest settings always win
+  async function rerender() {
+    if (st.inflight) { st.dirty = true; return; }
+    st.inflight = true; st.dirty = false;
+    const a = assets[idx];
+    const stage = $("#dv-stage");
+    const width = Math.min(2048, Math.round(stage.clientWidth * (window.devicePixelRatio || 1)));
+    try {
+      const out = await api(`/api/assets/${a.id}/render`, { method: "POST", body: { settings: st.settings, width, before: st.before } });
+      if (!st.alive || assets[idx].id !== a.id) return;
+      $("#dv-img").src = out.image;
+      $("#dv-status").textContent = `${st.before ? "BEFORE · " : ""}${out.render_ms} ms · baseline ${out.baseline_ev >= 0 ? "+" : ""}${out.baseline_ev.toFixed(2)} EV`;
+      drawHistogram(out.histogram);
+    } catch (err) {
+      $("#dv-status").textContent = err.message;
+    } finally {
+      st.inflight = false;
+      if (st.dirty && st.alive) rerender();
+    }
+  }
+
+  async function save(changes, label) {
+    try {
+      const meta = await api(`/api/assets/${assets[idx].id}/recipe`, { method: "PUT", body: { changes, label } });
+      applyMeta(meta);
+      assets[idx].has_recipe = 1; assets[idx]._v = Date.now();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  function applyMeta(meta) {
+    st.meta = { ...st.meta, ...meta };
+    st.settings = meta.settings;
+    syncControls();
+  }
+
+  async function open(i) {
+    idx = Math.max(0, Math.min(i, assets.length - 1));
+    const a = assets[idx];
+    history.replaceState(null, "", `#/develop/${projectId}/${a.id}`);
+    $("#dv-name").textContent = `${a.original_filename} · ${idx + 1}/${assets.length}`;
+    $("#context").textContent = `${project.name} · Develop`;
+    renderStrip();
+    $("#dv-status").textContent = a.file_format === "raw" ? "Decoding RAW…" : "Loading…";
+    st.before = false; $("#dv-before").classList.remove("is-active");
+    st.meta = await api(`/api/assets/${a.id}/recipe`);
+    st.settings = st.meta.settings;
+    syncControls();
+    rerender();
+  }
+
+  // ---- slider events
+  $("#dv-sliders").addEventListener("input", (e) => {
+    const key = e.target.dataset.key;
+    if (!key || e.target.type !== "range") return;
+    st.settings = { ...st.settings, [key]: Number(e.target.value) };
+    $(`#num-${key}`).value = key === "exposure" ? Number(e.target.value).toFixed(2) : e.target.value;
+    rerender();
+  });
+  $("#dv-sliders").addEventListener("change", (e) => {
+    const key = e.target.dataset.key;
+    if (!key) return;
+    const value = Number(e.target.value);
+    if (Number.isNaN(value)) { syncControls(); return; }
+    save({ [key]: value }, key);
+    if (e.target.type !== "range") { st.settings = { ...st.settings, [key]: value }; rerender(); }
+  });
+  $("#dv-sliders").addEventListener("dblclick", (e) => {
+    const row = e.target.closest(".dev-slider");
+    if (!row) return;
+    const key = row.dataset.key;
+    const dflt = st.meta.sliders[key].default;
+    st.settings = { ...st.settings, [key]: dflt };
+    save({ [key]: dflt }, key);
+    rerender();
+  });
+
+  // ---- tone curve editor
+  const cv = $("#dv-curve"), cx = cv.getContext("2d");
+  let drag = -1;
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  function drawCurve() {
+    const W = cv.width, H = cv.height, pts = st.settings.curve;
+    cx.clearRect(0, 0, W, H);
+    cx.strokeStyle = css("--line"); cx.lineWidth = 2;
+    for (let i = 1; i < 4; i++) { cx.beginPath(); cx.moveTo((W * i) / 4, 0); cx.lineTo((W * i) / 4, H); cx.moveTo(0, (H * i) / 4); cx.lineTo(W, (H * i) / 4); cx.stroke(); }
+    cx.beginPath(); cx.moveTo(0, H); cx.lineTo(W, 0); cx.stroke();
+    // Preview with monotone interpolation (same family as the renderer, linear segments for drawing are close enough at this size).
+    cx.strokeStyle = css("--cyan-ink"); cx.lineWidth = 4; cx.beginPath();
+    const ys = monotone(pts, 128);
+    ys.forEach((y, i) => { const X = (i / 127) * W, Y = H - y * H; i ? cx.lineTo(X, Y) : cx.moveTo(X, Y); });
+    cx.stroke();
+    cx.fillStyle = css("--ink");
+    for (const [x, y] of pts) { cx.beginPath(); cx.arc(x * W, H - y * H, 10, 0, Math.PI * 2); cx.fill(); }
+  }
+  function monotone(points, n) {
+    const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]), k = xs.length;
+    const d = []; for (let i = 0; i < k - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]));
+    const m = new Array(k); m[0] = d[0]; m[k - 1] = d[k - 2];
+    for (let i = 1; i < k - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+    for (let i = 0; i < k - 1; i++) {
+      if (d[i] === 0) { m[i] = m[i + 1] = 0; continue; }
+      const a = m[i] / d[i], b = m[i + 1] / d[i], s = a * a + b * b;
+      if (s > 9) { const t = 3 / Math.sqrt(s); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+    }
+    const out = [];
+    for (let j = 0; j < n; j++) {
+      const x = j / (n - 1);
+      if (x <= xs[0]) { out.push(ys[0]); continue; }
+      if (x >= xs[k - 1]) { out.push(ys[k - 1]); continue; }
+      let i = 0; while (i < k - 2 && x > xs[i + 1]) i++;
+      const h = xs[i + 1] - xs[i], t = (x - xs[i]) / h, t2 = t * t, t3 = t2 * t;
+      out.push((2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * m[i] + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h * m[i + 1]);
+    }
+    return out;
+  }
+  const curvePos = (e) => { const r = cv.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height))]; };
+  const hit = (p) => st.settings.curve.findIndex(([x, y]) => Math.hypot(x - p[0], y - p[1]) < 0.05);
+  cv.addEventListener("pointerdown", (e) => {
+    const p = curvePos(e);
+    drag = hit(p);
+    if (drag < 0 && st.settings.curve.length < 16) {
+      const pts = [...st.settings.curve, p].sort((a, b) => a[0] - b[0]);
+      st.settings = { ...st.settings, curve: pts };
+      drag = pts.indexOf(p);
+    }
+    cv.setPointerCapture(e.pointerId); drawCurve(); rerender();
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (drag < 0) return;
+    const pts = st.settings.curve.map((q) => [...q]);
+    let [x, y] = curvePos(e);
+    const lo = drag === 0 ? 0 : pts[drag - 1][0] + 0.01, hi = drag === pts.length - 1 ? 1 : pts[drag + 1][0] - 0.01;
+    if (drag === 0) x = Math.min(x, hi); else if (drag === pts.length - 1) x = Math.max(x, lo); else x = Math.min(hi, Math.max(lo, x));
+    pts[drag] = [x, y];
+    st.settings = { ...st.settings, curve: pts };
+    drawCurve(); rerender();
+  });
+  cv.addEventListener("pointerup", () => { if (drag >= 0) { drag = -1; save({ curve: st.settings.curve }, "curve"); } });
+  cv.addEventListener("dblclick", (e) => {
+    const i = hit(curvePos(e));
+    if (i <= 0 || i >= st.settings.curve.length - 1) return;
+    const pts = st.settings.curve.filter((_, j) => j !== i);
+    st.settings = { ...st.settings, curve: pts };
+    save({ curve: pts }, "curve"); drawCurve(); rerender();
+  });
+  $("#dv-curve-reset").onclick = () => { st.settings = { ...st.settings, curve: [[0, 0], [1, 1]] }; save({ curve: st.settings.curve }, "curve"); rerender(); };
+
+  // ---- histogram
+  function drawHistogram(h) {
+    const c = $("#dv-hist"), g = c.getContext("2d"), W = c.width, H = c.height;
+    g.clearRect(0, 0, W, H);
+    const bins = h.bins, max = Math.max(1, ...["r", "g", "b"].flatMap((k) => bins[k].slice(1, 255)));
+    g.globalCompositeOperation = document.documentElement.dataset.theme === "light" ? "multiply" : "screen";
+    // Channel colours are data, not brand colours: red, green and blue are what the bins mean.
+    for (const [k, col] of [["r", "#ff3b3b"], ["g", "#3bff6b"], ["b", "#3b7bff"]]) {
+      g.fillStyle = col; g.globalAlpha = 0.55; g.beginPath(); g.moveTo(0, H);
+      bins[k].forEach((v, i) => g.lineTo((i / 255) * W, H - Math.min(1, v / max) * H));
+      g.lineTo(W, H); g.closePath(); g.fill();
+    }
+    g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
+    $("#dv-histinfo").innerHTML = `<span class="${h.clipped_shadows > 0.005 ? "soft" : ""}">◀ ${(h.clipped_shadows * 100).toFixed(1)}% black</span><span class="${h.clipped_highlights > 0.005 ? "soft" : ""}">${(h.clipped_highlights * 100).toFixed(1)}% white ▶</span>`;
+  }
+
+  // ---- buttons and keys
+  const step = async (kind) => { applyMeta(await api(`/api/assets/${assets[idx].id}/${kind}`, { method: "POST" })); assets[idx]._v = Date.now(); rerender(); };
+  $("#dv-undo").onclick = () => step("undo");
+  $("#dv-redo").onclick = () => step("redo");
+  $("#dv-before").onclick = () => { st.before = !st.before; $("#dv-before").classList.toggle("is-active", st.before); rerender(); };
+  $("#dv-reset").onclick = async () => { applyMeta(await api(`/api/assets/${assets[idx].id}/reset`, { method: "POST", body: {} })); rerender(); };
+  const copy = () => {
+    const { process, ...rest } = st.settings;
+    clipboard = rest;
+    try { localStorage.setItem("flow_clipboard", JSON.stringify(rest)); } catch (e) {}
+    $("#dv-paste").disabled = false;
+    toast("Settings copied. Crops, masks and retouching are never copied.");
+  };
+  const paste = async () => {
+    if (!clipboard) return;
+    const ids = st.selected.size ? [...st.selected] : [assets[idx].id];
+    try {
+      const r = await api("/api/recipes/paste", { method: "POST", body: { asset_ids: ids, settings: clipboard } });
+      toast(`Pasted to ${r.changed} photo${r.changed === 1 ? "" : "s"}.`);
+      ids.forEach((id) => { const a = assets.find((x) => x.id === id); if (a) { a.has_recipe = 1; a._v = Date.now(); } });
+      if (ids.includes(assets[idx].id)) { applyMeta(await api(`/api/assets/${assets[idx].id}/recipe`)); rerender(); }
+      renderStrip();
+    } catch (err) { toast(err.message, true); }
+  };
+  $("#dv-copy").onclick = copy;
+  $("#dv-paste").onclick = paste;
+  $("#dv-picks").onchange = (e) => {
+    try { localStorage.setItem("flow_dev_picks", e.target.checked ? "1" : "0"); } catch (err) {}
+    route();
+  };
+  $("#dv-strip").addEventListener("click", (e) => {
+    const el = e.target.closest(".dev-thumb");
+    if (!el) return;
+    const i = +el.dataset.i;
+    if (e.ctrlKey || e.metaKey) {
+      const id = assets[i].id;
+      st.selected.has(id) ? st.selected.delete(id) : st.selected.add(id);
+      renderStrip();
+      return;
+    }
+    st.selected.clear();
+    open(i);
+  });
+
+  const onKey = (e) => {
+    if (e.target.matches("input:not([type=range]), select, textarea") || $("#dialog").open) return;
+    const k = e.key, ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && (k === "z" || k === "Z") && !e.shiftKey) step("undo");
+    else if (ctrl && ((k === "z" || k === "Z") && e.shiftKey || k === "y" || k === "Y")) step("redo");
+    else if (ctrl && e.shiftKey && (k === "c" || k === "C")) copy();
+    else if (ctrl && e.shiftKey && (k === "v" || k === "V")) paste();
+    else if (k === "\\") $("#dv-before").click();
+    else if (k === "ArrowRight" && e.target.type !== "range") open(idx + 1);
+    else if (k === "ArrowLeft" && e.target.type !== "range") open(idx - 1);
+    else if ((k === "g" || k === "G") && !ctrl) location.hash = `#/cull/${projectId}`;
+    else return;
+    e.preventDefault();
+  };
+  document.addEventListener("keydown", onKey);
+  const onResize = () => rerender();
+  window.addEventListener("resize", onResize);
+  teardown = () => { st.alive = false; document.removeEventListener("keydown", onKey); window.removeEventListener("resize", onResize); };
+
+  await open(idx);
+}
+
+// ------------------------------------------------------------------ jobs and settings
+
+async function viewJobs() {
+  const d = await api("/api/jobs?limit=200");
+  main.innerHTML = `<div class="page-head"><div><h1>Jobs</h1><p>Background work. Interrupted jobs resume when the app starts again.</p></div></div>
+    <div class="panel"><table class="table"><thead><tr><th>Kind</th><th>Status</th><th>Progress</th><th>Attempts</th><th>Error</th><th>Updated</th><th></th></tr></thead><tbody>
+    ${d.jobs.map((j) => `<tr><td>${esc(j.kind)}</td><td>${esc(j.status)}</td><td>${j.progress != null ? Math.round(j.progress * 100) + "%" : ""}</td><td>${j.attempts}/${j.max_attempts}</td>
+      <td style="color:var(--danger)">${esc(j.error || "")}</td><td>${fmt.date(j.updated_at)}</td>
+      <td>${["queued", "running"].includes(j.status) ? `<button class="btn btn--sm" data-cancel="${j.id}">Cancel</button>` : ["failed", "cancelled"].includes(j.status) ? `<button class="btn btn--sm" data-retry="${j.id}">Retry</button>` : ""}</td></tr>`).join("")}
+    </tbody></table></div>`;
+  main.querySelectorAll("[data-cancel]").forEach((b) => (b.onclick = async () => { await api(`/api/jobs/${b.dataset.cancel}/cancel`, { method: "POST" }); viewJobs(); }));
+  main.querySelectorAll("[data-retry]").forEach((b) => (b.onclick = async () => { await api(`/api/jobs/${b.dataset.retry}/retry`, { method: "POST" }); viewJobs(); }));
+}
+
+async function viewSettings() {
+  const h = await api("/api/health");
+  main.innerHTML = `<div class="page-head"><div><h1>Settings</h1><p>Phase 1 runs entirely on this machine.</p></div></div>
+    <div class="panel inspector" style="border:0"><dl>
+      <dt>Version</dt><dd>${esc(h.version)}</dd><dt>LibRaw</dt><dd>${esc(h.libraw)}</dd>
+      <dt>Catalogue</dt><dd>${esc(h.data_dir)}</dd><dt>Worker threads</dt><dd>${h.workers}</dd></dl>
+      <p class="muted">Change these with the FLOW_DATA_DIR and FLOW_WORKERS environment variables (see .env.example).</p></div>`;
+}
+
+// ------------------------------------------------------------------ queue bar
+
+async function pollQueue() {
+  try {
+    const { counts, paused } = (await api("/api/jobs?limit=1")).summary;
+    const active = (counts.queued || 0) + (counts.running || 0);
+    $("#queue-dot").className = "queuebar__dot" + (paused ? " is-paused" : active ? " is-live" : "");
+    $("#queue-text").textContent = paused ? `Paused · ${fmt.n(active)} waiting` : active ? `Processing · ${fmt.n(counts.running || 0)} running · ${fmt.n(counts.queued || 0)} queued` : "Queue idle";
+    $("#queue-pause").textContent = paused ? "Resume" : "Pause";
+    $("#queue-pause").dataset.paused = paused ? "1" : "0";
+    $("#queue-retry").hidden = !counts.failed;
+    $("#queue-retry").textContent = `Retry ${counts.failed || 0} failed`;
+  } catch (e) {
+    $("#queue-text").textContent = "Flow server not reachable";
+  }
+}
+$("#queue-pause").onclick = async (e) => { await api("/api/jobs/pause", { method: "POST", body: { paused: e.target.dataset.paused !== "1" } }); pollQueue(); };
+$("#queue-retry").onclick = async () => { const r = await api("/api/jobs/retry-failed", { method: "POST" }); toast(`${r.requeued} jobs requeued.`); pollQueue(); };
+$("#queue-open").onclick = () => (location.hash = "#/jobs");
+setInterval(pollQueue, 2000);
+pollQueue();
+route();
