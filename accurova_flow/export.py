@@ -52,7 +52,8 @@ SHARPEN = {"none": None, "low": (0.8, 60, 2), "standard": (1.0, 90, 2), "high": 
 
 DEFAULT_PROFILE: dict[str, Any] = {
     "format": "jpeg", "quality": 92, "long_edge": None, "sharpen": "standard",
-    "template": "{prefix}_{date}_{seq}", "prefix": "ACC", "suffix": "", "seq_digits": 4, "seq_start": 1,
+    # Accurova names files after the camera file: 850_8885.NEF -> Accurova_850_8885.jpg.
+    "template": "{prefix}_{original}", "prefix": "Accurova", "suffix": "", "seq_digits": 4, "seq_start": 1,
     "artist": "Accurova", "copyright": "Accurova",
 }
 
