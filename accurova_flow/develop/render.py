@@ -1,0 +1,164 @@
+"""Process version 1 renderer: scene-linear source + recipe -> sRGB 8-bit.
+
+Order of operations (fixed for process 1):
+
+1. White balance       relative temperature/tint multipliers on linear RGB
+2. Exposure            baseline EV (per file) + recipe EV, in linear light
+3. Highlight shoulder  soft roll-off of luminance above 0.8 so +EV does not hard-clip;
+                       sensor white still renders white
+4. Tone                on sRGB-encoded luminance: blacks, shadows, highlights, whites,
+                       then contrast (base curve + user), then the point curve.
+                       Built as one 4096-entry lookup table and applied as a
+                       luminance ratio, so hue is preserved.
+5. Colour              vibrance and saturation on encoded values
+6. Output              sRGB, 8-bit
+
+Shadows/highlights are global tone controls in this process version, not
+Lightroom's local (spatially adaptive) ones. A local version is ticket P1-12b.
+
+The same function renders the 2048 px proxy and the full-size export, so the
+preview is the deliverable.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+
+from .recipe import normalize
+from .source import Source, linear_to_srgb, srgb_to_linear
+
+LUT_SIZE = 4096
+ENC_SIZE = 65536  # linear -> sRGB encode table resolution (16-bit)
+_ENC = linear_to_srgb(np.linspace(0.0, 1.0, ENC_SIZE, dtype=np.float32))
+
+
+def encode(lin: np.ndarray) -> np.ndarray:
+    """Fast linear -> sRGB via a 16-bit table (max error well under one 8-bit step)."""
+    idx = np.empty(lin.shape, dtype=np.int32)
+    np.multiply(lin, ENC_SIZE - 1, out=idx, casting="unsafe")  # truncation; clip next
+    np.clip(idx, 0, ENC_SIZE - 1, out=idx)
+    return _ENC[idx]
+BASE_CONTRAST = 0.30  # the neutral "look" of process 1: a gentle S so default renders are not flat
+BASE_CHROMA = 1.12    # and a little more colour, closer to in-camera "Standard" rendering
+SHOULDER_KNEE = 0.8
+
+
+def wb_multipliers(temperature: float, tint: float) -> np.ndarray:
+    """Relative white balance. +temperature warms (more red, less blue); +tint adds magenta
+    (less green). Normalised so overall brightness is unchanged."""
+    t, m = temperature / 100.0, tint / 100.0
+    mul = np.array([np.exp(0.35 * t), np.exp(-0.30 * m), np.exp(-0.35 * t)], dtype=np.float32)
+    lum = 0.2126 * mul[0] + 0.7152 * mul[1] + 0.0722 * mul[2]
+    return mul / lum
+
+
+def _monotone_cubic(points: list[list[float]], xs: np.ndarray) -> np.ndarray:
+    """Fritsch-Carlson monotone cubic interpolation, so curves never overshoot or reverse."""
+    px = np.array([p[0] for p in points], dtype=np.float64)
+    py = np.array([p[1] for p in points], dtype=np.float64)
+    if len(px) == 2:
+        return np.interp(xs, px, py)
+    d = np.diff(py) / np.diff(px)
+    m = np.empty_like(py)
+    m[0], m[-1] = d[0], d[-1]
+    m[1:-1] = np.where(d[:-1] * d[1:] <= 0, 0.0, (d[:-1] + d[1:]) / 2)
+    for i in range(len(d)):
+        if d[i] == 0:
+            m[i] = m[i + 1] = 0.0
+        else:
+            a, b = m[i] / d[i], m[i + 1] / d[i]
+            s = a * a + b * b
+            if s > 9:
+                tau = 3 / np.sqrt(s)
+                m[i], m[i + 1] = tau * a * d[i], tau * b * d[i]
+    idx = np.clip(np.searchsorted(px, xs, side="right") - 1, 0, len(px) - 2)
+    h = px[idx + 1] - px[idx]
+    t = (xs - px[idx]) / h
+    t2, t3 = t * t, t * t * t
+    out = ((2 * t3 - 3 * t2 + 1) * py[idx] + (t3 - 2 * t2 + t) * h * m[idx]
+           + (-2 * t3 + 3 * t2) * py[idx + 1] + (t3 - t2) * h * m[idx + 1])
+    out = np.where(xs <= px[0], py[0], np.where(xs >= px[-1], py[-1], out))
+    return out
+
+
+def tone_lut(r: dict[str, Any]) -> np.ndarray:
+    """Encoded luminance in (index / (LUT_SIZE-1)) -> encoded luminance out. Monotonic."""
+    y = np.linspace(0.0, 1.0, LUT_SIZE)
+    b, s, h, w = (r["blacks"] / 100, r["shadows"] / 100, r["highlights"] / 100, r["whites"] / 100)
+    y = y + b * 0.15 * (1 - y) ** 4
+    y = y + s * 2.0 * y * (1 - y) ** 3
+    y = y + h * 2.0 * y ** 3 * (1 - y)
+    y = y + w * 0.15 * y ** 4
+    y = np.clip(y, 0.0, 1.0)
+    c = BASE_CONTRAST + r["contrast"] / 100
+    y = y - c * 0.6 * (2 * y ** 3 - 3 * y ** 2 + y)
+    y = np.clip(y, 0.0, 1.0)
+    y = _monotone_cubic(r["curve"], y)
+    y = np.maximum.accumulate(np.clip(y, 0.0, 1.0))  # safety net: tone never reverses
+    return y.astype(np.float32)
+
+
+def render(src: Source, recipe: dict[str, Any] | None) -> np.ndarray:
+    """Render to sRGB uint8 HxWx3."""
+    r = normalize(recipe)
+    rgb = src.rgb * wb_multipliers(r["temperature"], r["tint"])
+    gain = float(2.0 ** (src.baseline_ev + r["exposure"]))
+    rgb *= np.float32(gain)
+    np.maximum(rgb, 0, out=rgb)
+
+    lum = 0.2126 * rgb[..., 0] + 0.7152 * rgb[..., 1] + 0.0722 * rgb[..., 2]
+    # Highlight shoulder: identity below the knee; above it, [knee, white] maps smoothly onto
+    # [knee, 1], where white is where sensor saturation lands after exposure. Clipped sensor
+    # areas therefore stay pure white, and everything between rolls off instead of clipping.
+    white = max(1.0, gain)
+    lum2 = lum
+    if white > 1.0:
+        p = (white - SHOULDER_KNEE) / (1 - SHOULDER_KNEE)  # slope 1 at the knee
+        t = np.clip((lum - SHOULDER_KNEE) / (white - SHOULDER_KNEE), 0.0, 1.0)
+        lum2 = np.where(lum > SHOULDER_KNEE,
+                        SHOULDER_KNEE + (1 - SHOULDER_KNEE) * (1 - (1 - t) ** p), lum).astype(np.float32)
+
+    # Tone in encoded space via the LUT, applied as a ratio on linear RGB.
+    lut = tone_lut(r)
+    lut_lin = srgb_to_linear(lut)  # 4096 entries: tone result straight back to linear
+    li = (encode(lum2) * (LUT_SIZE - 1) + 0.5).astype(np.int32)
+    out_lin = lut_lin[li]
+    ratio = out_lin / np.maximum(lum, 1e-6)
+    rgb *= ratio[..., None]
+
+    # Keep hue when a channel overflows: pull the pixel towards its luminance until it fits.
+    peak = np.maximum(np.maximum(rgb[..., 0], rgb[..., 1]), rgb[..., 2])  # faster than max(axis=-1)
+    hot = peak > 1.0
+    if hot.any():
+        l = out_lin[hot][:, None]
+        k = np.clip((1.0 - l) / np.maximum(peak[hot][:, None] - l, 1e-6), 0.0, 1.0)
+        rgb[hot] = l + (rgb[hot] - l) * k
+
+    e = encode(rgb)
+    sat, vib = r["saturation"] / 100, r["vibrance"] / 100
+    # Base chroma always applies in process 1.
+    if True:
+        l = (0.2126 * e[..., 0] + 0.7152 * e[..., 1] + 0.0722 * e[..., 2])[..., None]
+        k = np.float32(BASE_CHROMA * (1 + sat))
+        if vib:
+            r_, g_, b_ = e[..., 0], e[..., 1], e[..., 2]
+            chroma = (np.maximum(np.maximum(r_, g_), b_) - np.minimum(np.minimum(r_, g_), b_))[..., None]
+            # Vibrance boosts muted colours most and leaves saturated ones nearly alone.
+            k = k * (1 + vib * (1 - np.clip(chroma, 0, 1)) ** 2) if vib > 0 else k * (1 + vib)
+        e = np.clip(l + (e - l) * k, 0.0, 1.0)
+    return (e * 255 + 0.5).astype(np.uint8)
+
+
+def histogram(img: np.ndarray, step: int = 2) -> dict[str, Any]:
+    """256-bin histograms (R, G, B, luminance) and clipping fractions of a rendered image."""
+    sample = img[::step, ::step].reshape(-1, 3)
+    hist = {c: np.bincount(sample[:, i], minlength=256).tolist() for i, c in enumerate("rgb")}
+    luma = (0.2126 * sample[:, 0] + 0.7152 * sample[:, 1] + 0.0722 * sample[:, 2]).astype(np.uint8)
+    hist["l"] = np.bincount(luma, minlength=256).tolist()
+    return {
+        "bins": hist,
+        "clipped_highlights": float((sample >= 255).any(axis=1).mean()),
+        "clipped_shadows": float((sample <= 0).all(axis=1).mean()),
+    }
