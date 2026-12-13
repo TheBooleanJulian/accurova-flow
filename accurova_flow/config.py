@@ -22,11 +22,16 @@ def _load_dotenv(path: Path) -> None:
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
+def _port(value: str) -> int | None:
+    value = value.strip().lower()
+    return None if value in ("", "auto", "0") else int(value)
+
+
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path
     host: str
-    port: int
+    port: int | None  # None = choose a free port automatically
     worker_threads: int
     thumb_size: int
     preview_size: int
@@ -48,7 +53,7 @@ def load(env_file: Path | None = Path(".env")) -> Settings:
         data_dir=data_dir,
         # Local only by default: the UI has no login, so it must not listen on the network.
         host=os.environ.get("FLOW_HOST", "127.0.0.1"),
-        port=int(os.environ.get("FLOW_PORT", "8765")),
+        port=_port(os.environ.get("FLOW_PORT", "auto")),
         worker_threads=max(1, int(os.environ.get("FLOW_WORKERS", str(max(1, (os.cpu_count() or 2) - 1))))),
         thumb_size=int(os.environ.get("FLOW_THUMB_SIZE", "400")),
         preview_size=int(os.environ.get("FLOW_PREVIEW_SIZE", "2048")),

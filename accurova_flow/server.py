@@ -186,7 +186,7 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         import rawpy
 
         return {
-            "ok": True, "version": __version__, "libraw": ".".join(map(str, rawpy.libraw_version)),
+            "ok": True, "app": "Accurova Flow", "version": __version__, "libraw": ".".join(map(str, rawpy.libraw_version)),
             "data_dir": str(settings.data_dir), "workers": settings.worker_threads,
             "queue": jobs.summary(conn),
         }
