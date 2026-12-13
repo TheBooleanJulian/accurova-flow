@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 (2026-12-14)
+
+- Fixed: the Flow window could still show another local project (stark-armoury). Early versions shared port 8765 with it, so the window's saved cache could hold that project's page for Flow's address and show it without asking Flow. The window now uses a new profile (the old ones are removed; this resets the theme choice once), opens a fresh address on every start, checks after loading that it shows Accurova Flow and reloads if not, and Flow's own files are always revalidated, so a `git pull` shows the new version.
+- The check that Flow is the one answering no longer goes through a system or environment proxy.
+- `data\flow.log` now records which address and which kind of window was opened, and why the native window was not used, if it wasn't.
+
 ## 0.8.0 (2026-12-14)
 
 - **Ingest** (new, first in the sidebar): copy a memory card into the dated vault, check every file, then bring the photos into Flow. This is VaultFlow Ingest's engine brought into Flow with its tests: same vault layout (`YYYY_MM\YYYY_MM_DD Name\RAW\CAM_RAW|JPG|VIDEO|AUDIO|MISC`, `PX01`, `LR01`), true-duplicate skipping, atomic copies, copyright written into the RAW/JPG copies with ExifTool, verification with a cache-bypassing re-read sample, and "Safe to format" only when everything checks out.

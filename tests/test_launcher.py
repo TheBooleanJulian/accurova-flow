@@ -127,3 +127,43 @@ def test_icon_is_drawn_from_tokens(tmp_path):
 
 def test_health_identifies_the_app(client):
     assert client.get("/api/health").json()["app"] == "Accurova Flow"
+
+
+def test_health_check_ignores_proxies(monkeypatch):
+    # A system or environment proxy must not decide whether Flow is the one answering.
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    srv, url = _serve({"ok": True, "app": "Accurova Flow"})
+    try:
+        assert launcher.is_flow(url)
+    finally:
+        srv.shutdown()
+
+
+def test_each_launch_opens_a_fresh_address():
+    a = launcher.launch_url("http://127.0.0.1:47615/")
+    assert a.startswith("http://127.0.0.1:47615/?launch=")
+    srv, url = _serve({"ok": True, "app": "Accurova Flow"})
+    try:
+        assert launcher.is_flow(url + "?launch=1")
+    finally:
+        srv.shutdown()
+
+
+def test_old_window_profiles_are_removed(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLOW_DATA_DIR", str(tmp_path))
+    settings = config.load(env_file=None)
+    for name in ("webview", "app-window"):
+        (tmp_path / name / "Cache").mkdir(parents=True)
+        (tmp_path / name / "Cache" / "index").write_text("old page")
+    (tmp_path / "flow.sqlite3").write_text("catalogue")
+    launcher.drop_old_profiles(settings)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["flow.sqlite3"]
+
+
+def test_ui_files_are_revalidated(client):
+    assert client.get("/static/app.js").headers["cache-control"] == "no-cache"
+    assert client.get("/").headers["cache-control"] == "no-cache"
+    assert client.get("/?launch=1").status_code == 200

@@ -713,6 +713,14 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
 
     # ------------------------------------------------------------------ UI
 
+    @app.middleware("http")
+    async def revalidate_ui(request, call_next):
+        # After a git pull the window must load the new app.js, not a heuristically cached one.
+        response = await call_next(request)
+        if request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
     @app.get("/")

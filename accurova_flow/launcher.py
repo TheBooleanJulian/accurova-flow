@@ -32,6 +32,14 @@ from .config import Settings
 log = logging.getLogger("flow.launcher")
 PREFERRED_PORT = 47615  # unusual on purpose: 8765/8000/5173-style ports are what dev servers use
 APP_NAME = "Accurova Flow"
+# Window profiles (cache, cookies, local storage). Renamed in 0.8.1: the first versions shared
+# port 8765 with other local projects, so the old profiles can hold another site's cached page
+# for Flow's address, and the window would show it without asking Flow.
+WEBVIEW_PROFILE = "window-profile"
+APP_WINDOW_PROFILE = "app-window-profile"
+OLD_PROFILES = ("webview", "app-window")
+# Localhost checks must never go through a system or environment proxy.
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def _something_answers(port: int) -> bool:
@@ -132,7 +140,7 @@ def _lock_path(settings: Settings) -> Path:
 def is_flow(url: str, timeout: float = 1.0) -> bool:
     """True if a running Accurova Flow answers at url (not some other program on that port)."""
     try:
-        with urllib.request.urlopen(url + "api/health", timeout=timeout) as r:
+        with _DIRECT.open(url.split("?")[0] + "api/health", timeout=timeout) as r:
             return r.status == 200 and json.loads(r.read()).get("app") == APP_NAME
     except Exception:  # noqa: BLE001
         return False
@@ -179,31 +187,66 @@ def _app_browser() -> str | None:
     return None
 
 
+def launch_url(url: str) -> str:
+    """The address the window opens: unique per start, so no cache can answer it with an old page."""
+    return f"{url}?launch={int(time.time() * 1000)}"
+
+
+def drop_old_profiles(settings: Settings) -> None:
+    """Remove window profiles from before 0.8.1 (cache only; nothing of the catalogue)."""
+    for name in OLD_PROFILES:
+        path = settings.data_dir / name
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+            log.info("removed old window profile %s", path)
+
+
+def _check_page(window, url: str) -> None:
+    """After the first load, make sure the window shows Flow; if not, reload from Flow itself."""
+    try:
+        title = window.evaluate_js("document.title")
+    except Exception as exc:  # noqa: BLE001
+        log.warning("could not read the window's title: %s", exc)
+        return
+    if title != APP_NAME:
+        log.warning("the window showed %r instead of %s; reloading %s", title, APP_NAME, url)
+        window.load_url(launch_url(url))
+
+
 def open_window(url: str, settings: Settings, mode: str = "auto") -> str:
     """Open the UI and block until the window closes (except in browser mode). Returns the mode used."""
+    target = launch_url(url)
     if mode in ("auto", "window"):
         try:
             import webview  # pywebview
 
-            webview.create_window(APP_NAME, url, width=1440, height=900, min_size=(1100, 700),
-                                  background_color="#05060d", text_select=True)
-            webview.start(private_mode=False, storage_path=str(settings.data_dir / "webview"))
+            window = webview.create_window(APP_NAME, target, width=1440, height=900, min_size=(1100, 700),
+                                           background_color="#05060d", text_select=True)
+            checked = []
+
+            def on_loaded() -> None:
+                if not checked:
+                    checked.append(True)
+                    _check_page(window, url)
+
+            window.events.loaded += on_loaded
+            log.info("opening %s in a native window", target)
+            webview.start(private_mode=False, storage_path=str(settings.data_dir / WEBVIEW_PROFILE))
             return "window"
         except Exception as exc:  # noqa: BLE001 - not installed, or no GUI backend
-            if mode == "window":
-                log.warning("native window unavailable (%s); falling back", exc)
-            else:
-                log.info("pywebview not available (%s); trying an app window", exc)
+            log.warning("native window unavailable (%s: %s); falling back", type(exc).__name__, exc)
     if mode in ("auto", "window", "app"):
         exe = _app_browser()
         if exe:
-            profile = settings.data_dir / "app-window"
+            log.info("opening %s in an app window (%s)", target, exe)
+            profile = settings.data_dir / APP_WINDOW_PROFILE
             # A separate profile keeps this window in its own process, so we know when it closes.
-            proc = subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profile}", "--no-first-run",
+            proc = subprocess.Popen([exe, f"--app={target}", f"--user-data-dir={profile}", "--no-first-run",
                                      "--no-default-browser-check", "--window-size=1440,900"])
             proc.wait()
             return "app"
-    webbrowser.open(url)
+    log.info("opening %s in the default browser", target)
+    webbrowser.open(target)
     return "browser"
 
 
@@ -213,6 +256,7 @@ def open_window(url: str, settings: Settings, mode: str = "auto") -> str:
 def run(settings: Settings, mode: str = "auto") -> None:
     from .server import create_app
 
+    drop_old_profiles(settings)
     existing = running_instance(settings)
     if existing:
         print(f"{APP_NAME} is already running at {existing}; opening a window onto it.")
