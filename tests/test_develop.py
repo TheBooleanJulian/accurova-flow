@@ -360,3 +360,109 @@ def test_api_reports_as_shot_kelvin_for_raw_at_any_width(sample_raw, client, ctx
     aid = catalogue.list_assets(conn, p["id"])[0]["id"]
     for width in (400, 4096):  # a downscaled copy must keep the as-shot illuminant
         assert client.post(f"/api/assets/{aid}/render", json={"width": width}).json()["as_shot_kelvin"]
+
+
+# --------------------------------------------------------------------------- auto exposure, straighten, rotation
+
+from PIL import ImageDraw  # noqa: E402
+
+from accurova_flow.develop import auto  # noqa: E402
+
+
+def _lines(tilt: float, horizontal: bool = False, size=(1024, 700)) -> np.ndarray:
+    im = Image.new("RGB", size, (90, 90, 90))
+    d = ImageDraw.Draw(im)
+    if horizontal:
+        for y in range(150, 560, 80):
+            d.rectangle([50, y, size[0] - 50, y + 20], fill=(230, 230, 230))
+    else:
+        for x in range(220, 820, 90):
+            d.rectangle([x, 80, x + 30, size[1] - 80], fill=(230, 230, 230))
+    return np.asarray(im.rotate(-tilt, resample=Image.Resampling.BICUBIC, fillcolor=(90, 90, 90)))
+
+
+@pytest.mark.parametrize("tilt", [3.0, -2.2, 0.0, 7.5, -12.0])
+def test_detects_tilt_from_vertical_lines(tilt):
+    found = auto.detect_tilt(_lines(tilt))
+    assert found is not None and found[2] == "vertical"
+    assert found[0] == pytest.approx(tilt, abs=0.15)
+
+
+@pytest.mark.parametrize("tilt", [1.5, -4.0])
+def test_falls_back_to_horizontal_lines(tilt):
+    found = auto.detect_tilt(_lines(tilt, horizontal=True))
+    assert found is not None and found[2] == "horizontal"
+    assert found[0] == pytest.approx(tilt, abs=0.15)
+
+
+def test_no_lines_means_no_suggestion():
+    flat = np.full((400, 600, 3), 120, dtype=np.uint8)
+    assert auto.detect_tilt(flat) is None
+
+
+def test_vertical_lines_near_the_centre_win_over_the_edges():
+    # Centre lines lean 2 deg; lines at the far left/right edges lean -6 deg (like lens distortion).
+    im = Image.new("RGB", (1200, 800), (90, 90, 90))
+    centre = Image.new("RGB", (1200, 800), (90, 90, 90))
+    d = ImageDraw.Draw(centre)
+    for x in range(500, 700, 60):
+        d.rectangle([x, 100, x + 20, 700], fill=(230, 230, 230))
+    edge = Image.new("RGB", (1200, 800), (90, 90, 90))
+    d = ImageDraw.Draw(edge)
+    for x in (30, 90, 1090, 1150):
+        d.rectangle([x, 100, x + 20, 700], fill=(230, 230, 230))
+    c = np.asarray(centre.rotate(-2, resample=Image.Resampling.BICUBIC, fillcolor=(90, 90, 90))).astype(int)
+    e = np.asarray(edge.rotate(6, resample=Image.Resampling.BICUBIC, fillcolor=(90, 90, 90))).astype(int)
+    img = np.clip(c + e - 90, 0, 255).astype(np.uint8)
+    assert auto.detect_tilt(img)[0] == pytest.approx(2.0, abs=0.3)
+
+
+def test_auto_straighten_suggests_the_correction_and_rendering_applies_it():
+    img = _lines(4.0)
+    src = source.Source(source.srgb_to_linear(img / 255.0), 0.0, (img.shape[1], img.shape[0]))
+    out = auto.auto_straighten(src, None)
+    assert out["found"] and out["rotate"] == pytest.approx(-4.0, abs=0.2)
+    fixed = render.render(src, {"rotate": out["rotate"]})
+    again = auto.detect_tilt(fixed)
+    assert abs(again[0]) < 0.3
+    s = render.inscribed_scale(img.shape[1], img.shape[0], 4.0)
+    assert fixed.shape[1] == pytest.approx(img.shape[1] * s * 1024 / img.shape[1], abs=3)
+
+
+def test_rotation_crop_has_no_empty_corners():
+    white = np.full((300, 450, 3), 255, dtype=np.uint8)
+    out = render.rotate_crop(white, 10.0)
+    assert out.min() > 200 and out.shape[1] / out.shape[0] == pytest.approx(1.5, abs=0.02)
+
+
+def test_auto_exposure_reaches_target_brightness():
+    dark = source.Source(np.full((64, 96, 3), 0.01, dtype=np.float32), 0.0, (96, 64))
+    ev = auto.auto_exposure(dark, None)["exposure"]
+    assert ev > 1.5
+    assert auto._mean_luma(render.render(dark, {"exposure": ev})) == pytest.approx(auto.TARGET_MEAN, abs=0.05)
+
+
+def test_auto_exposure_does_not_blow_highlights():
+    img = np.full((64, 96, 3), 0.02, dtype=np.float32)
+    img[:, :12] = 0.9  # 12.5% of the frame is a bright window
+    src = source.Source(img, 0.0, (96, 64))
+    clip0 = render.histogram(render.render(src, None))["clipped_highlights"]
+    ev = auto.auto_exposure(src, None)["exposure"]
+    clipped = render.histogram(render.render(src, {"exposure": ev}))["clipped_highlights"]
+    # The dark room alone would want about +3 EV, which would blow the whole window out.
+    assert clipped <= max(auto.MAX_CLIPPED, 1.5 * clip0) + 0.01
+    assert auto._mean_luma(render.render(src, {"exposure": ev})) < auto.TARGET_MEAN
+
+
+def test_rotate_is_validated_and_kept_fine():
+    assert R.normalize({"rotate": 1.234})["rotate"] == 1.23
+    assert R.normalize({"rotate": 90})["rotate"] == 45.0
+
+
+def test_auto_api(client, ctx, conn, tmp_path):
+    (aid,) = _asset(conn, ctx, tmp_path)
+    r = client.post(f"/api/assets/{aid}/auto", json={"tool": "exposure"}).json()
+    assert -5 <= r["exposure"] <= 5
+    s = client.post(f"/api/assets/{aid}/auto", json={"tool": "straighten"})
+    assert s.status_code in (200, 422)  # noise has no lines
+    assert client.post(f"/api/assets/{aid}/auto", json={"tool": "magic"}).status_code == 400
