@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 (2026-12-14)
+
+- Bursts in Cull (K): frames taken seconds apart that look the same collapse into one tile showing the sharpest frame, with a ×n badge to expand them.
+- Pick best: picks the sharpest frame of every burst that has no pick yet. It never rejects anything.
+- Fixed: a photo whose EXIF lacked ISO (and some other tags) failed to import on newer Pillow versions.
+
 ## 0.6.0 (2026-12-13)
 
 - Presets in Develop: six starters (Corporate Neutral, Warm Event, Concert Cinematic, Natural Portrait, Clean Product, Creative / Anime Convention), an Amount slider, hover to preview on the current photo, click to apply (to Ctrl+clicked photos too), save your own from a photo, favourites.

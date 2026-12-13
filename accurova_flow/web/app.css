@@ -161,3 +161,9 @@ body { overflow: hidden; }
 .dev-preset:hover { color: var(--cyan-ink); background: var(--surface-raised); }
 .dev-checks { display: flex; flex-wrap: wrap; gap: 4px var(--space-4); font-size: 13px; }
 dialog label { display: block; font-size: 13px; }
+
+/* Burst stacks in Cull */
+.thumb__stack { position: absolute; top: 4px; left: 18px; padding: 0 6px; border: 1px solid var(--cyan-ink); border-radius: var(--radius-sm);
+  background: var(--scrim); color: var(--cyan-ink); font: 600 10px/16px var(--font-mono); cursor: pointer; }
+.thumb__stack--member { border-color: var(--line-strong); color: var(--ink-muted); cursor: default; }
+.thumb.in-stack { border-style: dashed; }

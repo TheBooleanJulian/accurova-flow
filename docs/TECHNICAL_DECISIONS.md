@@ -179,6 +179,15 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
   - Straightening (and later crops, masks and retouching) never syncs unless chosen in Selective.
 - **Not yet:** 3D LUT (.cube) files as a separate concept from presets (P1-15b).
 
+<a id="d20"></a>
+## D20. Burst stacks and best-frame picks (accepted, 2026-12-14)
+
+- **Same burst** = taken within 2 s of the previous frame (EXIF capture time) **and** looking nearly the same: a 64-bit difference hash (dHash) of the unedited preview within 12 bits of the previous frame, and within 16 of the stack's first frame, so a slow pan does not chain into one long stack. Hashes are computed with the preview (migration 0006 adds `culling_results.phash`) and backfilled from thumbnails for photos imported earlier.
+- **Best frame** = the highest sharpness score, reduced by up to half for blown highlights. Rejected frames are never best. Faces, eyes and expressions join the score in Phase 3.
+- **Pick best** adds a Pick to the best frame of every stack that has no pick yet. It never rejects or unflags anything, so Julian's own choices always win.
+- Grouping is computed when asked (Cull → Bursts, key K), not stored, so changing the thresholds later never leaves stale stacks behind.
+- Capture times have 1 s resolution in EXIF `DateTimeOriginal`. Sub-second times (`SubSecTimeOriginal`) would separate fast bursts from the next pose more precisely: a follow-up.
+
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)
 

@@ -152,7 +152,10 @@ def read_metadata(path: Path) -> Metadata:
         exif, sub = {}, {}
 
     def tag(src, name):
-        return src.get(_TAG[name]) if src else None
+        # Tag names differ between Pillow versions (e.g. ISOSpeedRatings / PhotographicSensitivity),
+        # and many files lack some tags: a missing name or tag is simply "not recorded".
+        key = _TAG.get(name)
+        return src.get(key) if src and key is not None else None
 
     meta.camera_make = _text(tag(exif, "Make"))
     meta.camera_model = _text(tag(exif, "Model"))
