@@ -59,6 +59,7 @@ async function route() {
   $("#context").textContent = "";
   try {
     if (view === "projects") await viewProjects(arg === "new");
+    else if (view === "ingest") await viewIngest();
     else if (view === "cull") await viewCull(arg || lastProject);
     else if (view === "develop") await viewDevelop(arg || lastProject, location.hash.split("/")[3]);
     else if (view === "deliver") await viewDeliver(arg || lastProject, location.hash.split("/")[3]);
@@ -80,7 +81,7 @@ async function viewDashboard() {
   const stat = (label, value) => `<div class="panel"><div class="panel__title">${label}</div><div class="stat">${fmt.n(value)}</div></div>`;
   main.innerHTML = `
     <div class="page-head"><div><h1>Dashboard</h1><p>Active work across every project on this machine.</p></div>
-      <a class="btn btn--primary" href="#/projects/new">New project</a></div>
+      <div class="row"><a class="btn" href="#/ingest">Ingest card</a><a class="btn btn--primary" href="#/projects/new">New project</a></div></div>
     <div class="stats">
       ${stat("Active projects", d.active_projects)}${stat("Imported", p.imported)}${stat("Picked", p.selected)}
       ${stat("Rejected", p.rejected)}${stat("Exported", p.exported)}${stat("Delivered", p.delivered)}
@@ -145,7 +146,7 @@ function openNewProject() {
 
 // ------------------------------------------------------------------ folder picker
 
-function pickFolder(start) {
+function pickFolder(start, opts = {}) {
   return new Promise((resolve) => {
     const dlg = $("#dialog");
     let current = start || null;
@@ -154,13 +155,13 @@ function pickFolder(start) {
       try { data = await api(`/api/fs${current ? `?path=${encodeURIComponent(current)}` : ""}`); }
       catch (err) { toast(err.message, true); current = null; data = await api("/api/fs"); }
       dlg.innerHTML = `<div class="dialog__body">
-          <h2 class="panel__title" style="margin:0">Import folder</h2>
+          <h2 class="panel__title" style="margin:0">${esc(opts.title || "Import folder")}</h2>
           <input class="input input--mono" id="fs-path" value="${esc(data.path || "")}" placeholder="Type or browse to a folder (external drives work)">
-          <div class="muted mono" style="font-size:11.5px">${data.path ? `${fmt.n(data.images)} photos directly in this folder. Subfolders are included.` : "Choose a drive"}</div>
+          <div class="muted mono" style="font-size:11.5px">${!data.path ? "Choose a drive" : opts.hint ? esc(opts.hint) : `${fmt.n(data.images)} photos directly in this folder. Subfolders are included.`}</div>
           <div class="dirlist">${data.parent ? `<button data-path="${esc(data.parent)}">..</button>` : data.path ? `<button data-path="">Drives</button>` : ""}
             ${data.dirs.map((d) => `<button data-path="${esc(d.path)}">${esc(d.name)}</button>`).join("")}</div>
         </div>
-        <div class="dialog__foot"><button class="btn btn--ghost" id="fs-cancel">Cancel</button><button class="btn btn--primary" id="fs-ok" ${data.path ? "" : "disabled"}>Import this folder</button></div>`;
+        <div class="dialog__foot"><button class="btn btn--ghost" id="fs-cancel">Cancel</button><button class="btn btn--primary" id="fs-ok" ${data.path ? "" : "disabled"}>${esc(opts.ok || "Import this folder")}</button></div>`;
       dlg.querySelectorAll(".dirlist button").forEach((b) => (b.onclick = () => { current = b.dataset.path || null; render(); }));
       $("#fs-path", dlg).onkeydown = (e) => { if (e.key === "Enter") { current = e.target.value.trim() || null; render(); } };
       $("#fs-cancel", dlg).onclick = () => { dlg.close(); resolve(null); };
@@ -1251,6 +1252,287 @@ async function viewPresets() {
     try { const r = await api("/api/presets/import", { method: "POST", body: JSON.parse(await file.text()) }); toast(`${r.added} preset${r.added === 1 ? "" : "s"} imported.`); viewPresets(); }
     catch (err) { toast(err.message.includes("JSON") ? "That file is not a presets file." : err.message, true); }
   };
+}
+
+// ------------------------------------------------------------------ ingest (memory card -> vault -> Flow)
+
+const bytes = (n) => {
+  if (n == null) return "—";
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(i >= 3 ? 2 : i ? 1 : 0)} ${u[i]}`;
+};
+const eta = (s) => (!s ? "--:--" : s >= 3600 ? `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m` : `${Math.floor(s / 60)}m ${String(Math.floor(s % 60)).padStart(2, "0")}s`);
+const shootTime = (s) => {
+  const a = new Date(s.start), b = new Date(s.end);
+  const t = (d) => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return `${a.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} · ${t(a)}–${t(b)}`;
+};
+const KIND_LABEL = { raw: "RAW", jpg: "JPG", video: "video", audio: "audio", aux: "misc" };
+const RUN_LABEL = { dry_run: "Dry run", live: "Ingest", verify: "Verify" };
+
+let ingestCard = null;
+try { ingestCard = localStorage.getItem("flow_ingest_card"); } catch (e) {}
+
+async function viewIngest(focusId) {
+  const [settings, { ingests }, projects] = await Promise.all([
+    api("/api/card-ingest/settings"), api("/api/card-ingests?limit=12"), api("/api/projects"),
+  ]);
+  const active = ingests.find((i) => ["queued", "running"].includes(i.status));
+  const shown = (focusId && ingests.find((i) => i.id === focusId)) || active || ingests[0] || null;
+  // The latest finished dry run of this card is the plan a live ingest can start from.
+  const latestPlan = ingests.find((i) => i.kind === "dry_run" && i.status === "done");
+  const plan = shown && shown.kind === "dry_run" && shown.status === "done" && shown.id === latestPlan?.id ? shown : null;
+  if (!ingestCard && shown) ingestCard = shown.card_root;
+  const activeProjects = projects.filter((p) => p.status !== "archived");
+
+  main.innerHTML = `
+    <div class="page-head"><div><h1>Ingest</h1><p>Copy a memory card into your vault, check every file, then bring the photos into Flow. The card itself is never written to.</p></div>
+      <button class="btn" id="ing-settings">Vault settings</button></div>
+    ${!settings.configured ? `<div class="alert alert--info" style="margin-bottom:var(--space-5)"><span class="alert__icon">i</span><div><div class="alert__title">Set up your vault first</div>
+      <div class="alert__body">Choose where cards are copied to, your camera's file types and your copyright. You can also take over VaultFlow Ingest's settings.</div></div>
+      <button class="btn btn--primary btn--sm" id="ing-setup">Set up</button></div>` : ""}
+    <div class="ingest">
+      <div class="panel">
+        <div class="panel__title"><span>Card</span><button class="btn btn--sm btn--ghost" id="ing-rescan" title="Look for cards again">Refresh</button></div>
+        <div class="ingest-cards" id="ing-cards"><span class="muted">Looking for cards…</span></div>
+        <div class="row" style="margin-top:var(--space-3)">
+          <input class="input input--mono" id="ing-card" value="${esc(ingestCard || "")}" placeholder="Card drive, e.g. E:\\ (the folder that holds DCIM)">
+          <button class="btn" id="ing-browse">Browse…</button>
+        </div>
+        <div class="row" style="margin-top:var(--space-3)">
+          <button class="btn btn--primary" id="ing-dry" ${active || !settings.configured ? "disabled" : ""}>Dry run</button>
+          <button class="btn" id="ing-verify" ${active || !settings.configured ? "disabled" : ""} title="Full SHA-256 comparison of every card file with the vault">Verify card vs vault</button>
+          <span class="muted mono" style="font-size:11.5px">Vault: ${esc(settings.dest)}</span>
+        </div>
+      </div>
+      <div id="ing-run"></div>
+      <div id="ing-plan"></div>
+      ${ingests.length ? `<div class="panel"><div class="panel__title">Recent</div>
+        <table class="table"><thead><tr><th>Run</th><th>Card</th><th>Status</th><th>Card safe to format?</th><th>When</th></tr></thead><tbody>
+        ${ingests.map((i) => `<tr class="${shown && i.id === shown.id ? "is-selected" : ""}" data-run="${i.id}" style="cursor:pointer">
+          <td>${RUN_LABEL[i.kind]}</td><td class="mono">${esc(i.card_root)}</td><td>${esc(i.status)}</td>
+          <td>${i.safe_to_format == null ? "—" : i.safe_to_format ? `<span class="badge badge--success">Yes</span>` : `<span class="badge badge--danger">No</span>`}</td>
+          <td>${fmt.date(i.created_at)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    </div>`;
+
+  const cardInput = $("#ing-card");
+  const setCard = (v) => { ingestCard = v; cardInput.value = v; try { localStorage.setItem("flow_ingest_card", v); } catch (e) {} };
+  cardInput.onchange = () => setCard(cardInput.value.trim());
+  $("#ing-settings").onclick = () => openIngestSettings();
+  if ($("#ing-setup")) $("#ing-setup").onclick = () => openIngestSettings();
+  $("#ing-browse").onclick = async () => {
+    const p = await pickFolder(cardInput.value.trim() || null, { title: "Memory card", ok: "Use this card", hint: "Pick the card's drive: the folder that contains DCIM." });
+    if (p) setCard(p);
+  };
+  const loadCards = async () => {
+    $("#ing-cards").innerHTML = `<span class="muted">Looking for cards…</span>`;
+    const { cards } = await api("/api/cards").catch(() => ({ cards: [] }));
+    $("#ing-cards").innerHTML = cards.length
+      ? cards.map((c) => `<button class="btn btn--sm ${c.root === cardInput.value ? "btn--primary" : ""}" data-card="${esc(c.root)}">${esc(c.root)} · ${esc(c.label)}</button>`).join("")
+      : `<span class="muted">No card found. Insert one, or browse to its drive.</span>`;
+    $("#ing-cards").querySelectorAll("[data-card]").forEach((b) => (b.onclick = () => { setCard(b.dataset.card); loadCards(); }));
+    if (cards.length === 1 && !cardInput.value) setCard(cards[0].root);
+  };
+  $("#ing-rescan").onclick = loadCards;
+  loadCards();
+
+  const start = async (kind) => {
+    const card = cardInput.value.trim();
+    if (!card) return toast("Choose the card first.", true);
+    setCard(card);
+    try { const r = await api(`/api/card-ingests/${kind}`, { method: "POST", body: { card_root: card } }); viewIngest(r.id); }
+    catch (err) { toast(err.message, true); }
+  };
+  $("#ing-dry").onclick = () => start("dry-run");
+  $("#ing-verify").onclick = () => start("verify");
+  main.querySelectorAll("[data-run]").forEach((tr) => (tr.onclick = () => viewIngest(tr.dataset.run)));
+
+  if (shown) followRun(shown, plan, settings, activeProjects);
+}
+
+function followRun(run, plan, settings, projects) {
+  let after = -1;
+  let timer = null;
+  const logLines = [];
+  const render = (r) => {
+    const live = ["queued", "running"].includes(r.status);
+    const verdict = r.safe_to_format == null ? "" : r.safe_to_format
+      ? `<div class="alert alert--success"><span class="alert__icon">✓</span><div><div class="alert__title">Safe to format the card</div>
+          <div class="alert__body">${r.kind === "verify" ? `Every card file matches the vault (${fmt.n(r.result.hash_verified)} by SHA-256${r.result.tagged ? `, ${fmt.n(r.result.tagged)} with your copyright written` : ""}).` : `All ${fmt.n(r.result.verify.total)} files are in the vault and checked.`}
+          ${(plan?.result?.other?.count || 0) ? " Files of other types on the card were not copied: see the log." : ""}</div></div></div>`
+      : `<div class="alert alert--danger"><span class="alert__icon">!</span><div><div class="alert__title">Do NOT format the card</div>
+          <div class="alert__body">${esc(r.error || "Some files are missing or do not match. See the log, then run the ingest again: it skips files already safe in the vault.")}</div></div></div>`;
+    const res = r.result || {};
+    $("#ing-run").innerHTML = `<div class="panel">
+      <div class="panel__title"><span>${RUN_LABEL[r.kind]} · ${esc(r.status)}</span><span class="mono">${fmt.date(r.created_at)}</span></div>
+      ${live ? `<div class="progress"><div class="progress__meta"><span>${esc(r.status_text || "Waiting to start…")}</span>
+          <span>${fmt.n(r.files_done)} / ${fmt.n(r.files_total)} · ${r.speed ? bytes(r.speed) + "/s" : "—"} · ETA ${eta(r.eta)}</span></div>
+          <div class="progress__track"><div class="progress__fill" style="width:${r.percent}%"></div></div>
+          <div class="muted mono ingest-current">${esc(r.current_text || "")}</div></div>
+        <div class="row" style="margin-top:var(--space-3)"><button class="btn btn--danger btn--sm" id="ing-stop">Stop</button>
+          <span class="muted" style="font-size:12.5px">Stopping never leaves a half-copied file in the vault.</span></div>` : ""}
+      ${verdict}
+      ${r.kind === "dry_run" && r.status === "done" ? `<p class="muted" style="margin:0">Nothing was copied. ${plan && plan.id === r.id ? "Name the shoots below, then start the ingest." : "A newer dry run replaced this one."}</p>` : ""}
+      ${r.kind === "live" && r.status === "done" ? `<div class="row mono muted" style="margin-top:var(--space-3);font-size:12px">
+          <span>${fmt.n(res.copied)} copied</span><span>${fmt.n(res.duplicates)} already in vault</span><span>${res.failed?.length ? `<span style="color:var(--danger)">${res.failed.length} failed</span>` : "0 failed"}</span>
+          <span>${bytes(res.bytes_total)}</span><span>${Math.round(res.elapsed || 0)} s</span>${res.ejected ? "<span>card ejected</span>" : ""}</div>
+        ${(res.imports || []).length ? `<div class="ingest-imports">${res.imports.map((i) => `<a class="btn btn--sm" href="#/cull/${i.project_id}">Cull ${esc(i.project_name)} · ${fmt.n(i.photos)} photos →</a>`).join("")}</div>` : `<p class="muted">Nothing was imported into Flow.</p>`}
+        ${r.log_path ? `<div class="muted mono" style="font-size:11.5px">Log file: ${esc(r.log_path)}</div>` : ""}` : ""}
+      ${r.status === "failed" && r.safe_to_format == null ? `<div class="alert alert--danger"><span class="alert__icon">!</span><div><div class="alert__title">${RUN_LABEL[r.kind]} stopped</div><div class="alert__body">${esc(r.error || "See the log.")}</div></div></div>` : ""}
+      <details class="ingest-log" ${live || r.status === "failed" ? "open" : ""}><summary class="label">Log</summary><pre id="ing-log"></pre></details>
+    </div>`;
+    const pre = $("#ing-log");
+    pre.innerHTML = logLines.join("");
+    pre.scrollTop = pre.scrollHeight;
+    if ($("#ing-stop")) $("#ing-stop").onclick = async () => { await api(`/api/card-ingests/${r.id}/cancel`, { method: "POST" }); poll(); };
+  };
+  const poll = async () => {
+    let r;
+    try { r = await api(`/api/card-ingests/${run.id}?after=${after}`); } catch (e) { return; }
+    for (const l of r.log) { logLines.push(`<span class="lv-${esc(l.level)}">${esc(l.message)}</span>\n`); after = l.seq; }
+    render(r);
+    if (["queued", "running"].includes(r.status)) timer = setTimeout(poll, 700);
+    else if (["queued", "running"].includes(run.status)) viewIngest(r.id);   // just finished: redraw with the result
+  };
+  teardown = () => clearTimeout(timer);
+  poll();
+  if (plan) renderPlan(plan, settings, projects);
+}
+
+function renderPlan(planRun, settings, projects) {
+  const p = planRun.result;
+  const shoots = p.shoots || [];
+  const multi = shoots.length > 1;
+  const kinds = Object.entries(p.kinds).filter(([, v]) => v.count).map(([k, v]) => `${fmt.n(v.count)} ${KIND_LABEL[k]} (${bytes(v.bytes)})`);
+  if (p.jpgs.count) kinds.push(`${fmt.n(p.jpgs.count)} JPG`);
+  const projOptions = (sel) => `<option value="new" ${sel === "new" ? "selected" : ""}>New project</option>
+    ${projects.map((pr) => `<option value="${pr.id}">${esc(pr.name)}</option>`).join("")}
+    <option value="none" ${sel === "none" ? "selected" : ""}>Don't import</option>`;
+  const shootCard = (s, i) => `<div class="ingest-shoot" data-shoot="${i}">
+      <div class="ingest-thumbs">${s.samples.map((path) => `<img loading="lazy" alt="" src="/api/card-ingests/${planRun.id}/thumb?path=${encodeURIComponent(path)}">`).join("") || `<div class="muted">No photos</div>`}</div>
+      <div class="ingest-shoot__body">
+        <div class="panel__title" style="margin:0"><span>Shoot ${i + 1}</span><span class="mono">${esc(shootTime(s))}</span></div>
+        <div class="mono muted" style="font-size:11.5px">${fmt.n(s.files)} files · ${bytes(s.bytes)} · ${Object.entries(s.kinds).map(([k, n]) => `${n} ${KIND_LABEL[k]}`).join(", ")}${s.duplicates ? ` · ${fmt.n(s.duplicates)} already in vault` : ""}</div>
+        <label class="field"><span class="field__label label">Folder name</span>
+          <input class="input" data-name placeholder="Client or job, e.g. Acme Gala" maxlength="80"></label>
+        <div class="mono muted ingest-dest" data-dest></div>
+        <div class="row"><label class="field"><span class="field__label label">Import into</span><select class="input select" data-target>${projOptions("new")}</select></label>
+          <label class="field" data-newname><span class="field__label label">New project name</span><input class="input" data-project placeholder="Same as folder name"></label></div>
+      </div></div>`;
+
+  $("#ing-plan").innerHTML = `<div class="panel">
+    <div class="panel__title"><span>What will be copied</span><span class="mono">${fmt.n(p.files_total)} files · ${bytes(p.bytes_total)}</span></div>
+    <div class="row mono muted" style="font-size:12px;flex-wrap:wrap">${kinds.map((k) => `<span>${esc(k)}</span>`).join("")}
+      ${p.duplicates ? `<span>${fmt.n(p.duplicates)} already in vault (skipped)</span>` : ""}
+      ${p.jpgs.paired_skipped ? `<span>${fmt.n(p.jpgs.paired_skipped)} JPGs with a matching RAW not copied</span>` : ""}
+      ${p.other.count ? `<span>${fmt.n(p.other.count)} other files (${bytes(p.other.bytes)}) not copied</span>` : ""}
+      <span>${p.free_bytes == null ? "" : `vault drive: ${bytes(p.free_bytes)} free`}</span></div>
+    ${p.enough_space === false ? `<div class="alert alert--danger" style="margin-top:var(--space-3)"><span class="alert__icon">!</span><div><div class="alert__title">Not enough space on the vault drive</div>
+      <div class="alert__body">Needs ${bytes(p.needed_bytes)}, has ${bytes(p.free_bytes)}.</div>
+      <label class="toggle" style="margin-top:var(--space-2)"><input type="checkbox" id="ing-lowspace"> Continue anyway</label></div></div>` : ""}
+    ${multi ? `<div class="row" style="margin:var(--space-4) 0 var(--space-2)"><label class="toggle"><input type="checkbox" id="ing-split" checked> One folder per shoot</label>
+      <span class="muted" style="font-size:12.5px">${shoots.length} shoots found (gaps over 30 minutes).</span></div>` : ""}
+    <div id="ing-shoots" class="ingest-shoots"></div>
+    <div class="row" style="margin-top:var(--space-4);align-items:flex-end">
+      <label class="field" style="flex:1"><span class="field__label label">Copyright written into RAW and JPG copies</span>
+        <input class="input" id="ing-copyright" value="${esc(settings.copyright || p.detected_copyright || "")}" placeholder="© 2026 Accurova"></label>
+      <label class="toggle"><input type="checkbox" id="ing-paired" ${p.copy_paired_jpgs ? "checked" : ""} disabled> JPGs with a RAW</label>
+      <label class="toggle"><input type="checkbox" id="ing-eject" ${settings.eject ? "checked" : ""}> Eject when verified</label>
+    </div>
+    ${!p.exiftool_found ? `<p class="muted" style="font-size:12.5px">ExifTool was not found, so the copyright cannot be written. Set its path in Vault settings, or leave the copyright empty.</p>` : ""}
+    <div class="row" style="margin-top:var(--space-4)"><button class="btn btn--primary" id="ing-go">Start ingest</button>
+      <span class="muted" style="font-size:12.5px">Copies, verifies, then imports. The card is only called safe to format after every file checks out.</span></div>
+  </div>`;
+
+  const split = () => !multi || $("#ing-split").checked;
+  const drawShoots = () => {
+    const groups = split() ? shoots : [{ ...shoots[0], end: shoots[shoots.length - 1].end, files: p.files_total, bytes: p.bytes_total,
+      duplicates: p.duplicates, kinds: shoots.reduce((acc, s) => { for (const [k, n] of Object.entries(s.kinds)) acc[k] = (acc[k] || 0) + n; return acc; }, {}),
+      samples: shoots.flatMap((s) => s.samples).slice(0, 3), days: [...new Set(shoots.flatMap((s) => s.days))] }];
+    $("#ing-shoots").innerHTML = groups.map(shootCard).join("");
+    $("#ing-shoots").querySelectorAll(".ingest-shoot").forEach((el, i) => {
+      const g = groups[i];
+      const update = () => {
+        const name = el.querySelector("[data-name]").value.trim().replace(/[\\/:*?"<>|]/g, "-");
+        el.querySelector("[data-dest]").textContent = g.days.map((d) => `${d.slice(0, 7)}\\${d}${name ? " " + name : ""}\\RAW`).join("   ");
+        el.querySelector("[data-project]").placeholder = name || `${g.start.slice(0, 10)} shoot`;
+        el.querySelector("[data-newname]").hidden = el.querySelector("[data-target]").value !== "new";
+      };
+      el.querySelector("[data-name]").oninput = update;
+      el.querySelector("[data-target]").onchange = update;
+      update();
+    });
+  };
+  if (multi) $("#ing-split").onchange = drawShoots;
+  drawShoots();
+
+  $("#ing-go").onclick = async () => {
+    const els = [...$("#ing-shoots").querySelectorAll(".ingest-shoot")];
+    const names = els.map((el) => el.querySelector("[data-name]").value.trim());
+    const imports = els.map((el, i) => {
+      const target = el.querySelector("[data-target]").value;
+      return { shoots: split() ? [i] : shoots.map((_, j) => j), mode: target === "new" || target === "none" ? target : "existing",
+        project_id: target === "new" || target === "none" ? null : target,
+        name: el.querySelector("[data-project]").value.trim() || names[i] };
+    });
+    const options = { split: split(), names, imports, copyright: $("#ing-copyright").value.trim(),
+      eject: $("#ing-eject").checked, allow_low_space: !!$("#ing-lowspace")?.checked };
+    try { const r = await api("/api/card-ingests/live", { method: "POST", body: { plan_id: planRun.id, options } }); viewIngest(r.id); }
+    catch (err) { toast(err.message, true); }
+  };
+}
+
+async function openIngestSettings(draft = {}) {
+  const s = { ...(await api("/api/card-ingest/settings")), ...draft };
+  const dlg = $("#dialog");
+  dlg.innerHTML = `<form method="dialog" class="dialog__form" style="width:min(640px,92vw)">
+    <div class="dialog__body">
+      <h2 class="panel__title" style="margin:0">Vault settings</h2>
+      <label class="field"><span class="field__label label">Vault folder</span>
+        <div class="row"><input class="input input--mono" name="dest" value="${esc(s.dest)}" required><button type="button" class="btn" id="set-dest">Browse…</button></div>
+        <span class="muted" style="font-size:12px">Cards are copied to vault\\YYYY_MM\\YYYY_MM_DD Folder name\\RAW\\CAM_RAW, JPG, VIDEO, AUDIO, MISC.</span></label>
+      <label class="field"><span class="field__label label">Log folder</span><input class="input input--mono" name="log_dir" value="${esc(s.log_dir)}"></label>
+      <label class="field"><span class="field__label label">ExifTool</span><input class="input input--mono" name="exiftool" value="${esc(s.exiftool)}">
+        <span style="font-size:12px" class="${s.exiftool_found ? "muted" : ""}">${s.exiftool_found ? "Found." : `<span style="color:var(--warning)">Not found at this path.</span> Needed only to write your copyright into the copies (exiftool.org).`}</span></label>
+      <div class="row">
+        <label class="field"><span class="field__label label">RAW types</span><input class="input input--mono" name="raw_ext" value="${esc(s.raw_ext)}"></label>
+        <label class="field"><span class="field__label label">Video</span><input class="input input--mono" name="video_ext" value="${esc(s.video_ext)}"></label>
+      </div>
+      <div class="row">
+        <label class="field"><span class="field__label label">Audio</span><input class="input input--mono" name="audio_ext" value="${esc(s.audio_ext)}"></label>
+        <label class="field"><span class="field__label label">Misc (proxy, 360)</span><input class="input input--mono" name="aux_ext" value="${esc(s.aux_ext)}" placeholder="lrv, insv"></label>
+      </div>
+      <label class="field"><span class="field__label label">Copyright</span><input class="input" name="copyright" value="${esc(s.copyright)}" placeholder="© 2026 Accurova"></label>
+      <div class="row"><label class="toggle"><input type="checkbox" name="copy_paired_jpgs" ${s.copy_paired_jpgs ? "checked" : ""}> Also copy JPGs that have a matching RAW</label>
+        <label class="toggle"><input type="checkbox" name="eject" ${s.eject ? "checked" : ""}> Eject card when verified</label></div>
+      <div class="panel" style="background:var(--surface-overlay)"><div class="panel__title">Coming from VaultFlow Ingest?</div>
+        <div class="row"><input class="input input--mono" id="set-vf" placeholder="Folder of VaultFlow Ingest, or its vaultflow_config.json"><button type="button" class="btn" id="set-vf-go">Load</button></div></div>
+    </div>
+    <div class="dialog__foot"><button class="btn btn--ghost" value="cancel" formnovalidate>Cancel</button><button class="btn btn--primary" value="ok">Save</button></div>
+  </form>`;
+  const form = $("form", dlg);
+  const values = () => ({ ...Object.fromEntries(["dest", "log_dir", "exiftool", "raw_ext", "video_ext", "audio_ext", "aux_ext", "copyright"].map((k) => [k, form[k].value])),
+    copy_paired_jpgs: form.copy_paired_jpgs.checked, eject: form.eject.checked });
+  $("#set-dest", dlg).onclick = async () => {
+    const draft = values();
+    dlg.close();
+    const p = await pickFolder(draft.dest || null, { title: "Vault folder", ok: "Use this folder", hint: "Cards are copied into dated folders inside it." });
+    openIngestSettings(p ? { ...draft, dest: p } : draft);
+  };
+  $("#set-vf-go", dlg).onclick = async () => {
+    try { await api("/api/card-ingest/settings/vaultflow", { method: "POST", body: { path: $("#set-vf", dlg).value } }); toast("VaultFlow settings loaded."); dlg.close(); openIngestSettings(); }
+    catch (err) { toast(err.message, true); }
+  };
+  form.onsubmit = async (e) => {
+    if (e.submitter?.value !== "ok") return;
+    e.preventDefault();
+    const body = values();
+    try { await api("/api/card-ingest/settings", { method: "PUT", body }); dlg.close(); toast("Vault settings saved."); if (location.hash.startsWith("#/ingest")) viewIngest(); }
+    catch (err) { toast(err.message, true); }
+  };
+  if (!dlg.open) dlg.showModal();
 }
 
 // ------------------------------------------------------------------ jobs and settings

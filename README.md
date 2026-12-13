@@ -22,12 +22,13 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## Status
 
-**Phase 0 done, Phase 1 under way (v0.7.0).** What works today and what doesn't:
+**Phase 0 done, Phase 1 under way (v0.8.0).** What works today and what doesn't:
 
 | Works | Not yet |
 |---|---|
-| Projects and clients | Develop: HSL, colour grading, clarity, sharpening, noise, crop (P1-12b); 1:1 zoom (P1-13b) |
-| Import a folder (RAW, JPEG, TIFF) by reference, with subfolders and external drives | Card ingest (VaultFlow port): P1-10 |
+| **Ingest a memory card** (VaultFlow's engine): dry run, shoots split by time with thumbnails, dated vault folders, duplicates skipped, copyright written, verified, "safe to format" only when all files check out, then imported into new or existing projects | Develop: HSL, colour grading, clarity, sharpening, noise, crop (P1-12b); 1:1 zoom (P1-13b) |
+| Projects and clients | Relink moved originals: P1-10b |
+| Import a folder (RAW, JPEG, TIFF) by reference, with subfolders and external drives | Card ingest on a real D850 card and slow USB reader: not yet tried |
 | Resumable imports, duplicate detection, full-file hashes in the background | LUT (.cube) files: P1-15b |
 | EXIF: camera, lens, exposure, capture time (UTC when the offset is known) | Watermarks and galleries (Phase 2); batch rename of exports (P1-18) |
 | Thumbnails and 2048 px previews from the RAW's embedded JPEG (LibRaw fallback) | Similar-frame stacks, face-based culling: P1-11, Phase 3 |
@@ -62,7 +63,9 @@ python -m venv .venv
 .venv/Scripts/python -m accurova_flow.shortcut    # Windows: (re)create the shortcuts
 ```
 
-Without pywebview (macOS/Linux), Flow opens a chromeless Edge or Chrome app window, or a browser tab if neither is installed. Then create a project, click **Import folder**, and pick a folder of NEFs (for example a VaultFlow vault day folder). Thumbnails appear as they render.
+Without pywebview (macOS/Linux), Flow opens a chromeless Edge or Chrome app window, or a browser tab if neither is installed. Then either open **Ingest**, set your vault once (or load VaultFlow's settings), and ingest a card; or create a project, click **Import folder**, and pick a folder of NEFs (for example a vault day folder). Thumbnails appear as they render.
+
+Copyright tagging during ingest needs [ExifTool](https://exiftool.org/) (the same one VaultFlow uses); set its path in Vault settings. Without it, ingest still copies and verifies.
 
 ### Cull keys
 
