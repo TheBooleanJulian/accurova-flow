@@ -43,7 +43,7 @@ erDiagram
 
 ## Tables
 
-**Bold** = in migration `0001_initial.sql` (built). Others are designed here and arrive in the migration listed.
+**Bold** = built (migrations `0001_initial.sql`, `0002_edit_recipes.sql`). Others are designed here and arrive in the migration listed.
 
 | Table | Purpose | Key columns | Migration |
 |---|---|---|---|
@@ -57,8 +57,8 @@ erDiagram
 | **culling_results** | Machine scores, one row per analyser version | asset_id, analyser, sharpness, clipping, mean_luma, details_json | 0001 |
 | **jobs** | Durable queue | kind, payload_json, status, priority, attempts, lease_until, progress, error | 0001 |
 | **app_state** | Small key/value state (queue paused) | key, value | 0001 |
-| edit_recipes | Current develop state per asset (or per virtual copy) | asset_id, process_version, recipe_json, preset_id, updated_at | 0002 (P1-14) |
-| edit_operations | Append-only edit history; undo/redo | recipe_id, seq, op_json, inverse_json, created_at | 0002 |
+| **edit_recipes** | Current develop state per asset (unique index; virtual copies replace it later) | asset_id, process_version, settings_json | 0002 |
+| **edit_operations** | Edit history; undo/redo | recipe_id, seq, label, before_json, after_json, undone | 0002 |
 | presets | Named recipes | name, category, favourite, recipe_json, lut_id, intensity default | 0003 (P1-15) |
 | luts | 3D LUT files (.cube) by reference | name, path, size, sha256 | 0003 |
 | export_profiles | Format, colour space, size, quality, sharpening, watermark, naming template | name, settings_json | 0004 (P1-17) |

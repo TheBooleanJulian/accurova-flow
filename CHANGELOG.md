@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 (2026-12-13)
+
+Develop engine v1 (tickets P1-12, P1-13, P1-14).
+
+- Process version 1 renderer: relative white balance, exposure with a highlight shoulder, contrast, highlights, shadows, whites, blacks, vibrance, saturation and a monotone tone curve, from a scene-linear LibRaw decode.
+- Per-file baseline exposure so default renders match the camera preview's brightness.
+- Develop proxies cached on disk and in memory.
+- Recipes with history (migration 0002): undo/redo that survives restarts, reset per slider or group, copy/paste to many photos.
+- Develop view: filmstrip, live render at screen size, histogram with clipping, before/after, curve editor, history list; edited photos get new grid thumbnails.
+
 ## 0.1.0 (2026-12-12)
 
 First version: Phase 0 documents and the Phase 1 scaffold. (Developed as "Accurova Studio" and renamed Accurova Flow before the first push.)

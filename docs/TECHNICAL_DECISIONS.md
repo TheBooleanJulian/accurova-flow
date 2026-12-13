@@ -97,9 +97,11 @@ Accurova is a commercial studio, so every model's code **and weights** must allo
 | **Avoid** | InsightFace model zoo | Non-commercial | Common in tutorials; do not use |
 
 <a id="d12"></a>
-## D12. Edit recipes are versioned operation lists (proposed for P1-12)
+## D12. Edit recipes are versioned flat settings, history is before/after diffs (accepted, revised 2026-12-13)
 
-An edit recipe is JSON: `{"process": 1, "ops": [{"op": "exposure", "ev": 0.3}, ...]}` stored per asset version, with each change also appended to `edit_operations` for history and undo. `process` pins the rendering maths, so improving the engine never silently changes a delivered photo: old recipes keep rendering with their process version until the user upgrades them.
+Originally proposed as an operation list. Built instead as a flat settings object, `{"process": 1, "exposure": 0.3, "curve": [[0,0],[1,1]], ...}`, one per photo in `edit_recipes`, because sliders map one-to-one to keys: reset, copy/paste and the three batch-sync modes (P1-16) become key copies. Every saved change appends one `edit_operations` row with the changed keys before and after, so undo and redo replay exactly and survive restarts. A new edit after an undo discards the redo branch, as in every editor.
+
+`process` pins the rendering maths. A future process 2 must keep process-1 recipes rendering the process-1 way until the user upgrades them, so delivered photos never change silently.
 
 <a id="d13"></a>
 ## D13. Dependencies (accepted)
@@ -115,6 +117,17 @@ An edit recipe is JSON: `{"process": 1, "ops": [{"op": "exposure", "ev": 0.3}, .
 | **External tool, later:** ExifTool | Writing metadata on export (as VaultFlow and Exifinator already do) | Perl Artistic/GPL |
 
 Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 import needs no external tool. Nikon lens names often live in maker notes rather than the EXIF `LensModel` tag. If D850 files show an empty lens, reading with ExifTool is the fix (P1-05b).
+
+<a id="d15"></a>
+## D15. Process version 1 rendering (accepted, 2026-12-13)
+
+- **Working space:** scene-linear with sRGB/Rec.709 primaries (LibRaw `output_color=sRGB`, gamma 1). Simple and fast. Very saturated colours outside sRGB are clipped at decode; a wide-gamut working space (ProPhoto/Rec.2020) is a process-2 candidate.
+- **White balance** is relative to the camera's as-shot setting (±100, like Lightroom's JPEG mode). Absolute Kelvin needs per-camera matrices handled by us rather than LibRaw; deferred.
+- **Baseline exposure:** LibRaw's linear output is darker than the camera's JPEG. Each RAW gets a baseline EV, found by bisection so that the default render has the camera preview's mean brightness (rounded to 1/6 EV, limited to −1…+3). It is stored with the proxy, not in the recipe, and the same function is used for export.
+- **Base look:** a gentle S-curve (contrast 0.30) and +12% chroma, so a default render is not flat. Tuned on sample NEFs only; **retune on real D850 event photos** (P1-20).
+- **Highlights:** a shoulder above 0.8 maps [0.8, sensor white] onto [0.8, 1], so pushing exposure rolls off instead of clipping, while clipped sensor areas stay pure white.
+- **Tone** (blacks, shadows, highlights, whites, contrast, curve) is one 4096-entry monotonic lookup table on encoded luminance, applied as a luminance ratio to preserve hue. Shadows/highlights are global in process 1; spatially adaptive versions are P1-12b.
+- **Speed** (2-core sandbox, one thread): 2048 px proxy renders in 100–150 ms; the Develop view renders at screen size, 30–60 ms. Decoding a 16 MP NEF to a proxy takes about 0.7 s the first time; proxies are cached on disk (float16, capped by `FLOW_PROXY_CACHE_MB`, default 3000).
 
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)
