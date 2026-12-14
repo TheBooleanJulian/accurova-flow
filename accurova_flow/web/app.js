@@ -219,6 +219,7 @@ async function viewCull(projectId) {
       <button class="btn btn--sm" id="sort-sharp" title="Show the softest frames first">Softest first</button>
       <button class="btn btn--sm" id="bursts" title="Group frames taken seconds apart that look the same; the sharpest shows on top (K)">Bursts</button>
       <button class="btn btn--sm" id="pick-best" title="Pick the sharpest frame of every burst that has no pick yet. Never rejects anything.">Pick best</button>
+      <button class="btn btn--sm" id="lr-read" title="Read stars, rejects, colour labels and keywords that Lightroom saved to XMP">Lightroom…</button>
       <button class="btn btn--sm" id="new-batch">New batch</button>
       <button class="btn btn--sm" id="to-batch" title="Add selection to a batch (B)">Add to batch</button>
       <button class="btn btn--sm" id="to-export" title="Export the batch shown, or all photos">Export…</button>
@@ -327,6 +328,7 @@ async function viewCull(projectId) {
         <dt>Sharpness</dt><dd>${a.sharpness != null ? a.sharpness.toFixed(0) : "—"}</dd>
         <dt>Clipped</dt><dd>${a.clipped_highlights != null ? `${(a.clipped_highlights * 100).toFixed(1)}% hi · ${(a.clipped_shadows * 100).toFixed(1)}% lo` : "—"}</dd>
         ${a.missing ? `<dt>Original</dt><dd style="color:var(--danger)">Not found</dd>` : ""}
+        ${a.keywords ? `<dt>Keywords</dt><dd>${esc((JSON.parse(a.keywords) || []).join(", "))}</dd>` : ""}
       </dl>
       <div class="row" style="margin:var(--space-2) 0 var(--space-4)">${state.project.cover_id === a.id
         ? `<span class="badge badge--success">Project cover</span>${state.project.cover_asset_id ? `<button class="btn btn--sm btn--ghost" id="cover-auto" title="Let Flow choose the cover again">Choose automatically</button>` : `<span class="muted" style="font-size:12px">chosen automatically</span>`}`
@@ -352,6 +354,38 @@ async function viewCull(projectId) {
       <span class="kbd">Shift+click</span><span>Select range</span><span class="kbd">Ctrl+A</span><span>Select all</span>
       <span class="kbd">B</span><span>Add selection to batch</span><span class="kbd">D</span><span>Develop this photo</span><span class="kbd">K</span><span>Group bursts</span><span class="kbd">Esc</span><span>Clear selection</span></div>`;
   }
+
+  // ---- Lightroom XMP: preview what changed in Lightroom, then apply on confirmation
+  $("#lr-read").onclick = async () => {
+    const { changes } = await api(`/api/projects/${projectId}/xmp`);
+    const real = changes.filter((c) => Object.keys(c.changes).length);
+    const count = (k) => real.filter((c) => c.changes[k]).length;
+    const fmtVal = (k, v) => k === "rating" ? (v ? "★".repeat(v) : "no stars") : k === "keywords" ? (v.length ? v.join(", ") : "none") : (v || "none");
+    const dlg = $("#dialog");
+    dlg.innerHTML = `<form method="dialog" class="dialog__form" style="width:min(640px,92vw)"><div class="dialog__body">
+      <h2 class="panel__title" style="margin:0">Lightroom ratings and labels</h2>
+      ${!changes.length ? `<p>No new XMP found. Flow reads <span class="mono">.xmp</span> sidecars next to the RAW files, and the XMP inside JPEG, TIFF and DNG files, when Lightroom has saved metadata to them (Metadata → Save Metadata to File, or "Automatically write changes into XMP").</p>`
+      : !real.length ? `<p>${changes.length} XMP file${changes.length === 1 ? "" : "s"} changed in Lightroom, but nothing in them differs from Flow.</p>`
+      : `<p>${real.length} photo${real.length === 1 ? "" : "s"} differ from Lightroom: ${[["rating", "star rating"], ["flag", "reject"], ["color_label", "colour label"], ["keywords", "keyword set"]]
+          .filter(([k]) => count(k)).map(([k, n]) => `${count(k)} ${n}${count(k) === 1 ? "" : "s"}`).join(", ")}. Applying takes Lightroom's values for these photos.</p>
+        <p class="muted" style="font-size:12.5px;margin:0">Lightroom keeps Picks in its catalogue only, so Flow's picks stay as they are. Nothing is written to your files.</p>
+        <div class="xmp-list">${real.slice(0, 60).map((c) => `<div><span class="mono">${esc(c.filename)}</span> ${Object.entries(c.changes)
+          .map(([k, v]) => `<span class="muted">${esc(fmtVal(k, v.from))} → </span>${esc(fmtVal(k, v.to))}`).join(" · ")}</div>`).join("")}
+          ${real.length > 60 ? `<div class="muted">and ${real.length - 60} more</div>` : ""}</div>`}
+      </div><div class="dialog__foot"><button class="btn btn--ghost" value="cancel" formnovalidate>${changes.length ? "Cancel" : "Close"}</button>
+        ${changes.length ? `<button class="btn btn--primary" value="ok">${real.length ? `Apply to ${real.length} photo${real.length === 1 ? "" : "s"}` : "Mark as read"}</button>` : ""}</div></form>`;
+    $("form", dlg).onsubmit = async (e) => {
+      if (e.submitter?.value !== "ok") return;
+      e.preventDefault();
+      try {
+        const r = await api(`/api/projects/${projectId}/xmp/apply`, { method: "POST" });
+        dlg.close();
+        toast(r.changed ? `Took Lightroom's values for ${r.changed} photo${r.changed === 1 ? "" : "s"}.` : "Up to date with Lightroom.");
+        load();
+      } catch (err) { toast(err.message, true); }
+    };
+    dlg.showModal();
+  };
 
   // Selection: an explicit selection wins; otherwise act on the focused photo.
   const targets = () => (state.selected.size ? state.assets.filter((a) => state.selected.has(a.id)) : state.assets[state.focus] ? [state.assets[state.focus]] : []);

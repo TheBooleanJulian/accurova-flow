@@ -305,6 +305,17 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         p["queue"] = jobs.summary(conn, project_id)
         return p
 
+    @app.get("/api/projects/{project_id}/xmp")
+    def project_xmp(project_id: str, conn: sqlite3.Connection = Conn):
+        """Photos whose Lightroom XMP (sidecar or embedded) changed since Flow last read it. Read only."""
+        guard(catalogue.get_project, conn, project_id)
+        return {"changes": pipeline.xmp_changes(conn, project_id)}
+
+    @app.post("/api/projects/{project_id}/xmp/apply")
+    def project_xmp_apply(project_id: str, conn: sqlite3.Connection = Conn):
+        guard(catalogue.get_project, conn, project_id)
+        return pipeline.apply_xmp_changes(conn, project_id)
+
     @app.put("/api/projects/{project_id}/cover")
     def project_cover(project_id: str, body: CoverIn, conn: sqlite3.Connection = Conn):
         """Set the cover photo shown on the Projects page (null = choose automatically)."""

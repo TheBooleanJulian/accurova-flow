@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import db, imaging, jobs
+from . import catalogue, db, imaging, jobs, xmp
 from .config import Settings
 
 log = logging.getLogger("flow.pipeline")
@@ -113,6 +113,7 @@ def import_scan(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, runn
             duplicates += 1
             continue
         meta = imaging.read_metadata(path)
+        lr = xmp.read_for(path)          # Lightroom's stars, reject, label and keywords, if any
         asset_id = db.new_id()
         now = db.now_iso()
         conn.execute("BEGIN IMMEDIATE")
@@ -127,7 +128,7 @@ def import_scan(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, runn
                 "aperture": meta.aperture, "shutter_seconds": meta.shutter_seconds, "iso": meta.iso,
                 "width": meta.width, "height": meta.height, "orientation": meta.orientation,
                 "exif_json": db.dumps(meta.raw or {}), "status": "pending_culling",
-                "created_at": now, "updated_at": now,
+                "created_at": now, "updated_at": now, **xmp_values(lr),
             })
             db.insert(conn, "asset_versions", {
                 "id": db.new_id(), "asset_id": asset_id, "kind": "original", "path": str(path.resolve()),
@@ -150,6 +151,62 @@ def import_scan(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, runn
         "duplicates": duplicates, "skipped": skipped,
     })
     return {"found": len(files), "added": added, "duplicates": duplicates, "skipped": skipped}
+
+
+def xmp_values(lr: "xmp.XmpData | None") -> dict:
+    """Asset columns from Lightroom's XMP (on import, or when reading changes later)."""
+    if lr is None:
+        return {}
+    out: dict = {"xmp_mtime": lr.mtime}
+    if lr.rating is not None:
+        out["rating"] = lr.rating
+    if lr.rejected:
+        out["flag"], out["status"] = "reject", "rejected"
+    if lr.label:
+        out["color_label"] = lr.label
+    if lr.keywords:
+        out["keywords"] = db.dumps(lr.keywords)
+    return out
+
+
+def xmp_changes(conn: sqlite3.Connection, project_id: str) -> list[dict]:
+    """Photos whose Lightroom XMP changed since Flow last read it, with what would change."""
+    out = []
+    for a in conn.execute("SELECT id, original_path, original_filename, rating, flag, color_label, keywords, xmp_mtime "
+                          "FROM assets WHERE project_id = ? AND missing = 0 ORDER BY captured_at, original_filename",
+                          (project_id,)):
+        lr = xmp.read_for(Path(a["original_path"]))
+        if lr is None or (a["xmp_mtime"] is not None and lr.mtime <= a["xmp_mtime"]):
+            continue
+        new = {"rating": lr.rating if lr.rating is not None else a["rating"],
+               "flag": "reject" if lr.rejected else ("none" if a["flag"] == "reject" else a["flag"]),
+               "color_label": lr.label, "keywords": lr.keywords}
+        old = {"rating": a["rating"], "flag": a["flag"], "color_label": a["color_label"],
+               "keywords": db.loads(a["keywords"], []) or []}
+        changed = {k: {"from": old[k], "to": new[k]} for k in new if old[k] != new[k]}
+        out.append({"asset_id": a["id"], "filename": a["original_filename"], "changes": changed,
+                    "mtime": lr.mtime, "source": lr.source})
+    return out
+
+
+def apply_xmp_changes(conn: sqlite3.Connection, project_id: str) -> dict:
+    """Take Lightroom's ratings, rejects, labels and keywords for photos whose XMP changed."""
+    found = xmp_changes(conn, project_id)
+    changed = 0
+    for item in found:
+        c = item["changes"]
+        if c:
+            to = {k: v["to"] for k, v in c.items()}
+            if "flag" in to:
+                catalogue.set_culling(conn, [item["asset_id"]], flag=to.pop("flag"))
+            if to.get("rating") is not None or "color_label" in to:
+                catalogue.set_culling(conn, [item["asset_id"]], rating=to.pop("rating", None),
+                                      color_label=to.pop("color_label") if "color_label" in to else "__unchanged__")
+            if "keywords" in to:
+                db.update(conn, "assets", item["asset_id"], {"keywords": db.dumps(to["keywords"])})
+            changed += 1
+        db.update(conn, "assets", item["asset_id"], {"xmp_mtime": item["mtime"]})
+    return {"read": len(found), "changed": changed}
 
 
 @jobs.handler("asset_previews")

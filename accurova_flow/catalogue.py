@@ -135,7 +135,7 @@ def list_assets(conn: sqlite3.Connection, project_id: str, flag: str | None = No
     rows = conn.execute(f"""
         SELECT a.id, a.original_filename, a.file_format, a.captured_at, a.camera_model, a.lens,
                a.focal_length, a.aperture, a.shutter_seconds, a.iso, a.width, a.height,
-               a.status, a.rating, a.flag, a.color_label, a.preview_state, a.missing,
+               a.status, a.rating, a.flag, a.color_label, a.preview_state, a.missing, a.keywords,
                c.sharpness, c.clipped_highlights, c.clipped_shadows, c.mean_luma,
                (er.id IS NOT NULL) AS has_recipe
         FROM assets a
