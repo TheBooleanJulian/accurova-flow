@@ -17,8 +17,10 @@ from .config import Settings
 
 log = logging.getLogger("flow.pipeline")
 
-# Lower runs first: thumbnails before analysis before full hashes, so the grid fills quickly.
+# Lower runs first: user-triggered relink and imports before previews, analysis and full hashes,
+# so the grid fills quickly.
 PRIORITY_SCAN = 10
+PRIORITY_RELINK = 20
 PRIORITY_PREVIEW = 50
 PRIORITY_ANALYSE = 80
 PRIORITY_HASH = 200
@@ -207,6 +209,128 @@ def apply_xmp_changes(conn: sqlite3.Connection, project_id: str) -> dict:
             changed += 1
         db.update(conn, "assets", item["asset_id"], {"xmp_mtime": item["mtime"]})
     return {"read": len(found), "changed": changed}
+
+
+# --------------------------------------------------------------------------- relink
+
+
+def missing_assets(conn: sqlite3.Connection, project_id: str) -> list[dict]:
+    """Assets in a project whose original is not reachable, in capture order.
+
+    Also refreshes `assets.missing` from disk, so reconnecting a drive clears the flag
+    without a job. Only stat calls are made; originals are never opened here.
+    """
+    missing = []
+    for row in conn.execute(
+            "SELECT id, original_path, original_filename, fingerprint, missing FROM assets"
+            " WHERE project_id = ? ORDER BY COALESCE(captured_at, ''), original_filename",
+            (project_id,)).fetchall():
+        present = Path(row["original_path"]).is_file()
+        if present and row["missing"]:
+            db.update(conn, "assets", row["id"], {"missing": 0})
+        elif not present:
+            if not row["missing"]:
+                db.update(conn, "assets", row["id"], {"missing": 1})
+            missing.append({"id": row["id"], "original_path": row["original_path"],
+                            "original_filename": row["original_filename"], "fingerprint": row["fingerprint"]})
+    return missing
+
+
+def start_relink(conn: sqlite3.Connection, project_id: str, source: str) -> dict:
+    """Queue a relink of a project's missing originals from the folder they moved to.
+
+    Returns the job id, or `job_id: None` when every original is already reachable.
+    """
+    from . import paths as pasted
+
+    path = pasted.folder(source)
+    if path is None or not path.is_dir():
+        raise ValueError(f"Folder not found: {pasted.clean(source)}")
+    missing = missing_assets(conn, project_id)
+    if not missing:
+        return {"job_id": None, "missing": 0, "message": "All originals are present. Nothing to relink."}
+    folder = str(path.resolve())
+    job_id = jobs.enqueue(conn, "relink_originals", {"project_id": project_id, "folder": folder}, project_id,
+                          priority=PRIORITY_RELINK, max_attempts=2)
+    return {"job_id": job_id, "missing": len(missing), "folder": folder}
+
+
+@jobs.handler("relink_originals")
+def relink_originals(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, running: jobs.Running) -> dict:
+    """Match files in a folder to missing originals by fingerprint (D6) and repoint them.
+
+    Reads files only: no original is moved, renamed or written. Present originals are never
+    repointed, so a stray copy elsewhere cannot steal an asset. The cache and full hashes are
+    kept; previews or hashes are queued again only if they are missing.
+    """
+    project_id = payload["project_id"]
+    folder = Path(payload["folder"])
+    if not folder.is_dir():
+        raise jobs.PermanentError(f"Folder not found: {folder}")
+    missing = missing_assets(conn, project_id)
+    by_fp = {a["fingerprint"]: a for a in missing}
+    if not by_fp:
+        return {"relinked": [], "missing_before": 0, "missing_after": 0, "still_missing": [],
+                "scanned": 0, "unmatched": 0, "skipped": 0, "folder": str(folder)}
+
+    files = list(iter_files(folder, recursive=True))
+    matched: dict[str, Path] = {}
+    scanned = unmatched = skipped = 0
+    for i, path in enumerate(files):
+        running.progress(i / max(1, len(files)))
+        try:
+            fp = imaging.fingerprint(path)
+        except OSError as exc:
+            log.warning("relink skip %s: %s", path, exc)
+            skipped += 1
+            continue
+        scanned += 1
+        asset = by_fp.get(fp)
+        if asset is None:
+            unmatched += 1
+        else:
+            matched.setdefault(asset["id"], path)
+
+    relinked: list[dict] = []
+    if matched:
+        by_id = {a["id"]: a for a in missing}
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            for asset_id, path in matched.items():
+                try:
+                    stat = path.stat()
+                except OSError as exc:
+                    log.warning("relink skip %s: %s", path, exc)
+                    skipped += 1
+                    continue
+                resolved = str(path.resolve())
+                db.update(conn, "assets", asset_id, {
+                    "original_path": resolved, "original_filename": path.name,
+                    "file_size": stat.st_size, "file_mtime": stat.st_mtime, "missing": 0,
+                })
+                conn.execute("UPDATE asset_versions SET path = ? WHERE asset_id = ? AND kind = 'original'",
+                             (resolved, asset_id))
+                relinked.append({"asset_id": asset_id, "filename": path.name,
+                                 "from": by_id[asset_id]["original_path"], "to": resolved})
+                # Queue any missing derivatives in the same transaction, so a crash cannot
+                # leave a relinked asset with lost previews and no job to rebuild them.
+                row = conn.execute("SELECT sha256, preview_state FROM assets WHERE id = ?", (asset_id,)).fetchone()
+                cached = cache_paths(ctx.settings, asset_id)
+                if row["preview_state"] != "ready" or not cached["thumb"].is_file() or not cached["preview"].is_file():
+                    jobs.enqueue(conn, "asset_previews", {"asset_id": asset_id}, project_id, priority=PRIORITY_PREVIEW)
+                if not row["sha256"]:
+                    jobs.enqueue(conn, "asset_hash", {"asset_id": asset_id}, project_id, priority=PRIORITY_HASH)
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+
+    matched_ids = {item["asset_id"] for item in relinked}
+    still = [{"asset_id": a["id"], "filename": a["original_filename"]}
+             for a in missing if a["id"] not in matched_ids]
+    return {"relinked": relinked, "missing_before": len(missing), "missing_after": len(still),
+            "still_missing": still, "scanned": scanned, "unmatched": unmatched, "skipped": skipped,
+            "folder": str(folder)}
 
 
 @jobs.handler("asset_previews")

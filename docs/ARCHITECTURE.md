@@ -55,7 +55,7 @@ The brief's package list maps onto Python modules. Each module depends only on t
 | shared | `accurova_flow/db.py`, `config.py` | Connections, migrations, IDs, UTC time, settings | — | Built |
 | workflow | `accurova_flow/jobs.py` | Durable queue, retries, pause, cancel, recovery | db | Built |
 | image-engine | `accurova_flow/imaging.py` | File types, fingerprints, EXIF, decoding, previews, quality metrics | Pillow, rawpy, numpy | Built (browse); develop render in P1-12 |
-| storage | `accurova_flow/pipeline.py` | Import scan, preview and hash jobs, cache layout | imaging, jobs, db | Built |
+| storage | `accurova_flow/pipeline.py` | Import scan, relink, preview and hash jobs, cache layout | imaging, jobs, db | Built |
 | (catalogue) | `accurova_flow/catalogue.py` | Clients, projects, assets, culling, batches, dashboard | db | Built |
 | editing | `accurova_flow/develop/` | Recipes, operations, render pipeline, presets, LUTs, sync modes | imaging, db | P1-12 to P1-16 |
 | export | `accurova_flow/export.py` | Full-res render jobs, formats, naming templates, manifests, ExifTool writes | develop, jobs | P1-17 |

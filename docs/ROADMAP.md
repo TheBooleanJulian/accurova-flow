@@ -45,7 +45,7 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-08 ✅ | Cull grid and loupe: ratings, pick/reject, colour labels, multi-select, keyboard | Lightroom-style keys; flags never touch files | M |
 | P1-09 ✅ | Basic quality metrics: sharpness, clipping, brightness; "soft" marker; sort softest first | Sharp > soft in tests | S |
 | P1-10 ✅ | Card ingest (port VaultFlow): detect card, split shoots by time gap, atomic copy to vault, verify, copyright tag, then import | VaultFlow's tests pass against the port; "safe to format" only after verify | L |
-| P1-10b | Relink moved or missing originals (pick the new folder; match by fingerprint) | Missing assets recover without re-import | S |
+| P1-10b ✅ | Relink moved or missing originals (pick the new folder; match by fingerprint) | Missing assets recover without re-import | S |
 | P1-11 ✅ | Similar-frame grouping and best-frame suggestion (perceptual hash + capture-time gap + sharpness) | Bursts collapse into stacks; best frame marked; overrideable | M |
 | P1-11b | Culling profiles per genre: weights for sharpness, clipping and (later) faces | Changing genre re-ranks; weights editable | S |
 | P1-12 ✅ | Develop engine v1: LibRaw linear decode, proxy cache, WB, exposure, contrast, highlights/shadows/whites/blacks, vibrance/saturation, curves, histogram, clipping | Golden-image tests per operation; < 100 ms per slider on proxy | L |
