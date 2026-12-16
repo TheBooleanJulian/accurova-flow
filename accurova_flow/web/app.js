@@ -87,7 +87,7 @@ async function viewDashboard() {
       ${stat("Rejected", p.rejected)}${stat("Exported", p.exported)}${stat("Delivered", p.delivered)}
       ${stat("Jobs waiting", (d.queue.counts.queued || 0) + (d.queue.counts.running || 0))}
     </div>
-    ${p.missing ? `<div class="alert" style="margin-bottom:var(--space-5)">${fmt.n(p.missing)} originals are not where they were imported from. Reconnect the drive, then retry failed jobs.</div>` : ""}
+    ${p.missing ? `<div class="alert" style="margin-bottom:var(--space-5)">${fmt.n(p.missing)} originals are not where they were imported from. Reconnect the drive, or open the project and use Relink… to point Flow at the folder's new location.</div>` : ""}
     <div class="panel"><div class="panel__title">Recent imports</div>
       ${d.recent_imports.length ? `<table class="table"><thead><tr><th>Project</th><th>Folder</th><th>Status</th><th>Added</th><th>Duplicates</th><th>When</th></tr></thead><tbody>
         ${d.recent_imports.map((i) => `<tr><td><a href="#/cull/${i.project_id}" style="color:var(--cyan-ink)">${esc(i.project_name)}</a></td><td>${esc(i.source_path)}</td><td>${esc(i.status)}</td><td>${fmt.n(i.files_added)}</td><td>${fmt.n(i.duplicates)}</td><td>${fmt.date(i.created_at)}</td></tr>`).join("")}
@@ -207,10 +207,12 @@ async function viewCull(projectId) {
   main.classList.add("main--flush");
 
   const state = { editSeq: 0, assets: [], filter: { flag: "", min_rating: 0, batch_id: "", label: "" }, focus: 0, selected: new Set(), anchor: null, loupe: false, project };
+  let alive = true;
 
   main.innerHTML = `
     <div class="cull-toolbar">
       <button class="btn btn--primary btn--sm" id="import">Import folder</button>
+      <button class="btn btn--sm" id="relink" title="Point Flow at the folder where missing originals have moved. Files are matched by fingerprint; originals are only read.">Relink…</button>
       <span class="sep"></span>
       <select class="input select" id="f-flag" title="Flag filter"><option value="">All photos</option><option value="pick">Picks</option><option value="none">Unflagged</option><option value="reject">Rejects</option></select>
       <select class="input select" id="f-rating" title="Minimum rating"><option value="0">Any rating</option>${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${"★".repeat(n)}+</option>`).join("")}</select>
@@ -219,6 +221,7 @@ async function viewCull(projectId) {
       <button class="btn btn--sm" id="sort-sharp" title="Show the softest frames first">Softest first</button>
       <button class="btn btn--sm" id="bursts" title="Group frames taken seconds apart that look the same; the sharpest shows on top (K)">Bursts</button>
       <button class="btn btn--sm" id="pick-best" title="Pick the sharpest frame of every burst that has no pick yet. Never rejects anything.">Pick best</button>
+      <button class="btn btn--sm" id="lr-read" title="Read stars, rejects, colour labels and keywords that Lightroom saved to XMP">Lightroom…</button>
       <button class="btn btn--sm" id="new-batch">New batch</button>
       <button class="btn btn--sm" id="to-batch" title="Add selection to a batch (B)">Add to batch</button>
       <button class="btn btn--sm" id="to-export" title="Export the batch shown, or all photos">Export…</button>
@@ -233,6 +236,10 @@ async function viewCull(projectId) {
     </div>`;
 
   const grid = $("#thumbs");
+  const updateRelink = () => {
+    $("#relink").textContent = state.project.missing ? `Relink (${fmt.n(state.project.missing)})` : "Relink…";
+  };
+  updateRelink();
   const renderBatches = () => {
     $("#f-batch").innerHTML = `<option value="">All batches</option>${state.project.batches.map((b) => `<option value="${b.id}">${esc(b.name)} (${b.asset_count})</option>`).join("")}`;
     $("#f-batch").value = state.filter.batch_id;
@@ -327,6 +334,7 @@ async function viewCull(projectId) {
         <dt>Sharpness</dt><dd>${a.sharpness != null ? a.sharpness.toFixed(0) : "—"}</dd>
         <dt>Clipped</dt><dd>${a.clipped_highlights != null ? `${(a.clipped_highlights * 100).toFixed(1)}% hi · ${(a.clipped_shadows * 100).toFixed(1)}% lo` : "—"}</dd>
         ${a.missing ? `<dt>Original</dt><dd style="color:var(--danger)">Not found</dd>` : ""}
+        ${a.keywords ? `<dt>Keywords</dt><dd>${esc((JSON.parse(a.keywords) || []).join(", "))}</dd>` : ""}
       </dl>
       <div class="row" style="margin:var(--space-2) 0 var(--space-4)">${state.project.cover_id === a.id
         ? `<span class="badge badge--success">Project cover</span>${state.project.cover_asset_id ? `<button class="btn btn--sm btn--ghost" id="cover-auto" title="Let Flow choose the cover again">Choose automatically</button>` : `<span class="muted" style="font-size:12px">chosen automatically</span>`}`
@@ -352,6 +360,38 @@ async function viewCull(projectId) {
       <span class="kbd">Shift+click</span><span>Select range</span><span class="kbd">Ctrl+A</span><span>Select all</span>
       <span class="kbd">B</span><span>Add selection to batch</span><span class="kbd">D</span><span>Develop this photo</span><span class="kbd">K</span><span>Group bursts</span><span class="kbd">Esc</span><span>Clear selection</span></div>`;
   }
+
+  // ---- Lightroom XMP: preview what changed in Lightroom, then apply on confirmation
+  $("#lr-read").onclick = async () => {
+    const { changes } = await api(`/api/projects/${projectId}/xmp`);
+    const real = changes.filter((c) => Object.keys(c.changes).length);
+    const count = (k) => real.filter((c) => c.changes[k]).length;
+    const fmtVal = (k, v) => k === "rating" ? (v ? "★".repeat(v) : "no stars") : k === "keywords" ? (v.length ? v.join(", ") : "none") : (v || "none");
+    const dlg = $("#dialog");
+    dlg.innerHTML = `<form method="dialog" class="dialog__form" style="width:min(640px,92vw)"><div class="dialog__body">
+      <h2 class="panel__title" style="margin:0">Lightroom ratings and labels</h2>
+      ${!changes.length ? `<p>No new XMP found. Flow reads <span class="mono">.xmp</span> sidecars next to the RAW files, and the XMP inside JPEG, TIFF and DNG files, when Lightroom has saved metadata to them (Metadata → Save Metadata to File, or "Automatically write changes into XMP").</p>`
+      : !real.length ? `<p>${changes.length} XMP file${changes.length === 1 ? "" : "s"} changed in Lightroom, but nothing in them differs from Flow.</p>`
+      : `<p>${real.length} photo${real.length === 1 ? "" : "s"} differ from Lightroom: ${[["rating", "star rating"], ["flag", "reject"], ["color_label", "colour label"], ["keywords", "keyword set"]]
+          .filter(([k]) => count(k)).map(([k, n]) => `${count(k)} ${n}${count(k) === 1 ? "" : "s"}`).join(", ")}. Applying takes Lightroom's values for these photos.</p>
+        <p class="muted" style="font-size:12.5px;margin:0">Lightroom keeps Picks in its catalogue only, so Flow's picks stay as they are. Nothing is written to your files.</p>
+        <div class="xmp-list">${real.slice(0, 60).map((c) => `<div><span class="mono">${esc(c.filename)}</span> ${Object.entries(c.changes)
+          .map(([k, v]) => `<span class="muted">${esc(fmtVal(k, v.from))} → </span>${esc(fmtVal(k, v.to))}`).join(" · ")}</div>`).join("")}
+          ${real.length > 60 ? `<div class="muted">and ${real.length - 60} more</div>` : ""}</div>`}
+      </div><div class="dialog__foot"><button class="btn btn--ghost" value="cancel" formnovalidate>${changes.length ? "Cancel" : "Close"}</button>
+        ${changes.length ? `<button class="btn btn--primary" value="ok">${real.length ? `Apply to ${real.length} photo${real.length === 1 ? "" : "s"}` : "Mark as read"}</button>` : ""}</div></form>`;
+    $("form", dlg).onsubmit = async (e) => {
+      if (e.submitter?.value !== "ok") return;
+      e.preventDefault();
+      try {
+        const r = await api(`/api/projects/${projectId}/xmp/apply`, { method: "POST" });
+        dlg.close();
+        toast(r.changed ? `Took Lightroom's values for ${r.changed} photo${r.changed === 1 ? "" : "s"}.` : "Up to date with Lightroom.");
+        load();
+      } catch (err) { toast(err.message, true); }
+    };
+    dlg.showModal();
+  };
 
   // Selection: an explicit selection wins; otherwise act on the focused photo.
   const targets = () => (state.selected.size ? state.assets.filter((a) => state.selected.has(a.id)) : state.assets[state.focus] ? [state.assets[state.focus]] : []);
@@ -491,6 +531,55 @@ async function viewCull(projectId) {
       toast("Import started. Thumbnails appear as they are rendered.");
     } catch (err) { toast(err.message, true); }
   };
+  const showRelinkResult = (r) => {
+    const relinked = r.relinked || [], still = r.still_missing || [];
+    const names = (list, n = 12) => list.slice(0, n).map((x) => `<span class="mono">${esc(x.filename)}</span>`).join(", ")
+      + (list.length > n ? ` and ${list.length - n} more` : "");
+    const dlg = $("#dialog");
+    dlg.innerHTML = `<div class="dialog__body">
+      <h2 class="panel__title" style="margin:0">Relink originals</h2>
+      ${relinked.length ? `<p>Relinked ${relinked.length} photo${relinked.length === 1 ? "" : "s"} to files in <span class="mono">${esc(r.folder)}</span>.</p>`
+        : `<p>${r.missing_before ? `No files in <span class="mono">${esc(r.folder)}</span> matched the missing originals.` : "Every original is already reachable."}</p>`}
+      ${r.unmatched ? `<p class="muted" style="font-size:12.5px;margin:0">${fmt.n(r.unmatched)} other file${r.unmatched === 1 ? "" : "s"} in the folder matched nothing and were ignored.</p>` : ""}
+      ${relinked.length ? `<p class="muted" style="font-size:12.5px;margin:0">Relinked: ${names(relinked)}. Nothing was moved, renamed or written.</p>` : ""}
+      ${still.length ? `<p style="color:var(--warning);margin:0">Still missing ${still.length} photo${still.length === 1 ? "" : "s"}: ${names(still)}. Check that the folder contains them.</p>` : ""}
+      </div><div class="dialog__foot"><button class="btn btn--primary" id="rl-done">Done</button></div>`;
+    dlg.showModal();
+    $("#rl-done", dlg).onclick = () => dlg.close();
+  };
+  $("#relink").onclick = async () => {
+    const folder = await pickFolder(null, {
+      title: "Relink moved originals",
+      ok: "Relink from this folder",
+      hint: "Flow matches files in this folder and its subfolders to missing originals by fingerprint. Nothing is moved, renamed or written.",
+    });
+    if (!folder) return;
+    try {
+      const started = await api(`/api/projects/${projectId}/relink`, { method: "POST", body: { source_path: folder } });
+      state.project = await api(`/api/projects/${projectId}`);
+      updateRelink();
+      if (!started.job_id) {
+        toast(started.message || "All originals are present.");
+        await load(state.assets[state.focus]?.id);
+        return;
+      }
+      toast(`Matching files in ${folder}…`);
+      let job = null;
+      for (let i = 0; i < 900 && alive; i++) {
+        job = await api(`/api/jobs/${started.job_id}`);
+        if (job.status === "succeeded") break;
+        if (job.status === "failed" || job.status === "cancelled") throw new Error(job.error || `Relink ${job.status}.`);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+      if (!alive) return;
+      if (!job || job.status !== "succeeded") throw new Error("Relink is still running. Check Jobs for its progress.");
+      const result = job.result || {};
+      state.project = await api(`/api/projects/${projectId}`);
+      updateRelink();
+      await load(state.assets[state.focus]?.id);
+      showRelinkResult(result);
+    } catch (err) { toast(err.message, true); }
+  };
   $("#f-flag").onchange = (e) => { state.filter.flag = e.target.value; state.selected.clear(); load(); };
   $("#f-rating").onchange = (e) => { state.filter.min_rating = +e.target.value; state.selected.clear(); load(); };
   $("#f-batch").onchange = (e) => { state.filter.batch_id = e.target.value; state.selected.clear(); load(); };
@@ -529,15 +618,17 @@ async function viewCull(projectId) {
   const poll = setInterval(async () => {
     if (!state.assets.some((a) => a.preview_state === "pending") && !(state.project.queue.counts.running || state.project.queue.counts.queued)) {
       state.project = await api(`/api/projects/${projectId}`).catch(() => state.project);
+      updateRelink();
       if (!(state.project.queue.counts.running || state.project.queue.counts.queued)) return;
     }
     const focusId = state.assets[state.focus]?.id;
     const before = state.assets.map((a) => a.preview_state + a.id).join();
     const fresh = await api(`/api/projects/${projectId}/assets?${new URLSearchParams(Object.entries(state.filter).filter(([, v]) => v))}`).catch(() => null);
     state.project = await api(`/api/projects/${projectId}`).catch(() => state.project);
+    updateRelink();
     if (fresh && fresh.map((a) => a.preview_state + a.id).join() !== before) { await load(focusId); }
   }, 2500);
-  teardown = () => { clearInterval(poll); document.removeEventListener("keydown", onKey); };
+  teardown = () => { alive = false; clearInterval(poll); document.removeEventListener("keydown", onKey); };
 }
 
 // ------------------------------------------------------------------ develop

@@ -295,3 +295,6 @@ h3[data-group]:has(+ .dev-group.is-collapsed) .dev-fold::before { transform: rot
 .dev-stage.is-zoomed { padding: 0; }
 .dev-zoomsel { height: 28px; width: auto; }
 .dev-stage.is-zoomed .dev-status { background: rgba(5,6,13,.72); color: #fff; padding: 2px 8px; border-radius: var(--radius-sm); }
+
+.xmp-list { max-height: 280px; overflow: auto; font-size: 12.5px; display: grid; gap: 4px; padding: var(--space-2);
+  background: var(--surface-overlay); border-radius: var(--radius-md); }

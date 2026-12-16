@@ -1,6 +1,6 @@
 # Handover: accurova-flow
 
-_Last updated: 2026-12-14_
+_Last updated: 2026-12-17_
 
 ## Your next steps
 
@@ -18,13 +18,13 @@ _Last updated: 2026-12-14_
 
 ## Current state
 
-- v0.2.0: Phase 0 documents, the Phase 1 scaffold (P1-01 to P1-09) and develop engine v1 (P1-12, P1-13, P1-14). 58 tests pass, plus two RAW tests that run when `FLOW_SAMPLE_RAW` is set (they pass on a Nikon D3S NEF).
-- Verified in a headless browser: create project → import 24 NEFs → thumbnails → pick, reject, rate and label by keyboard → loupe → dashboard counts, in dark and light themes; Develop: sliders, curve point, undo, copy, paste to the next photo, before/after, edited thumbnail back in the grid.
-- Not verified: Windows (CI runs a Windows job), real D850 files, imports of 1,000+ files, external HDD unplug during an import (simulated in tests only).
+- v0.14.0: Phase 1 is nearly complete. Built: import, cull, burst stacks, develop (v1, v2 colour/detail/crop, 1:1 zoom, auto exposure/straighten, Kelvin WB/warper), recipes/history, presets, batch sync, export, card ingest, Lightroom XMP read, and relink moved originals (P1-10b). 239 tests pass, 5 skipped (optional samples/platform).
+- Relink (v0.14.0): Cull → Relink… picks the folder originals moved to, matches by fingerprint (renamed files too), repoints missing assets and keeps cache/edits/hashes. Adds `relink_originals` jobs and `GET /api/jobs/{id}`.
+- Not verified: real D850 files, a real card on a slow reader, imports of 1,000+ files, external HDD unplug (simulated in tests only).
 
 ## Next tickets
 
-P1-10 card ingest is done (v0.8.0). P1-20 benchmark and base-look tuning on real D850 files (including export time per D850 file); then P1-15 presets and P1-16 batch sync; P1-10 card ingest in parallel; Phase 2 galleries after that. The order and acceptance criteria are in `docs/ROADMAP.md`.
+P1-10b is done (v0.14.0). Remaining Phase 1, easiest first: P1-19 dashboard, P1-18 batch rename, P1-03b edit/rename projects and clients + seed, P1-14b virtual copies, P1-11b culling profiles, P1-15b LUTs, P1-12d perspective upright, P1-21 packaged installer. P1-20 benchmark and P1-12 base-look tuning need real D850 files. Lens correction (D23) and XMP writing (D25) wait on Julian. The order and acceptance criteria are in `docs/ROADMAP.md`.
 
 ## Open questions / not done
 

@@ -52,7 +52,7 @@ A full SHA-256 of 1,000 × 50 MB NEFs on an external HDD takes many minutes and 
 
 Assets record the absolute path of the original. Flow opens originals read-only and never writes beside them. Thumbnails (400 px) and previews (2048 px) are written atomically to `DATA_DIR/cache/<id[:2]>/`. No image bytes are stored in the database (brief rule 14). If a drive is not connected, the asset is flagged `missing` and jobs fail with "Reconnect the drive and retry". Nothing is deleted.
 
-Open: relinking a moved folder (ticket P1-10b).
+Relinking a moved folder updates the path and version row in place (D26).
 
 <a id="d8"></a>
 ## D8. Local server safety (accepted)
@@ -218,6 +218,18 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - A zoomed view is one request: the view's centre (fractions of the finished frame), a scale (output pixels per full-resolution pixel) and the stage size in device pixels. The server maps every output pixel to the source through one affine transform (crop offset, the rotation's inscribed rectangle, the rotation), renders only the source rectangle under the view (plus the HALO margin) with the proxy's guide maps and its position in the frame, resamples it once (a plain cut at 100 % without rotation), then applies vignette and grain at the view's place in the frame. Tests compare a 100 % view with the same pixels of a whole full-size render (within 2 levels), a rotated view's alignment, and a fit-size view with the preview.
 - The full-size decode (linear uint16, ~270 MB for 45 MP) is kept in memory for the current photo (`FLOW_FULL_CACHE`, default 1). Pre-rendered tile pyramids were not chosen: every slider move would invalidate them, and a view render is fast enough.
 - Detail radii: anything rendered with a position in the full frame (export strip, zoom tile) is full resolution; only whole images are scaled from their width (bug found by the zoom tests: tiles narrower than the photo were treated as downscaled).
+
+## D25. Lightroom XMP: read now, write needs a decision (accepted for reading, 2026-12-14; writing open)
+
+- **Reading** (built): the sidecar next to the original (`name.xmp`, also `name.NEF.xmp`, any case), else the XMP packet inside JPEG/TIFF/DNG. Taken: `xmp:Rating` (0..5; -1 = rejected), `xmp:Label` (the five colour names), `dc:subject` keywords, as attributes or elements. Lightroom keeps Pick flags in its catalogue only, so Flow never changes a Pick from XMP; a Lightroom un-reject clears Flow's reject. Values are taken on import; later changes are shown first (Cull → Lightroom…) and applied on confirmation. `assets.xmp_mtime` records what was read (migration 0009).
+- **Writing is not built.** Lightroom only reads a sidecar next to the RAW, but AGENTS.md rule 1 says sidecars go elsewhere, and a sidecar Lightroom already wrote would have to be merged, not replaced. Options for Julian: (a) write new `.xmp` sidecars next to originals only where none exists, and merge only Rating/Label into existing ones, behind a confirmation; (b) never write next to originals, and export an XMP set into a separate folder for Lightroom to import (Lightroom cannot import sidecars from elsewhere, so this mainly suits other tools); (c) read only, and do ratings in Flow from now on.
+
+<a id="d26"></a>
+## D26. Relinking moved originals by fingerprint (accepted, 2026-12-17)
+
+- **Checking missing flags.** Starting a relink stats every original's recorded path and refreshes `assets.missing`; browsing a project does not touch the disk. Reconnecting a drive at the old path clears the flags and needs no relink job.
+- **Matching.** The chosen folder is scanned recursively for supported files. Each file's fingerprint (D6) is matched against missing assets only, so a present original is never repointed at a stray copy. Renamed files match too. Applying the matches updates `original_path`, `original_filename`, `file_size`, `file_mtime`, `missing` and the `asset_versions` row for the original in one transaction. The thumbnail and preview cache and the full SHA-256 are kept; `asset_previews` is queued again only when the cache files are missing or the preview is not ready, and `asset_hash` only when no hash was stored.
+- **Job.** Relinking runs as the idempotent job `relink_originals` (priority 20, cancellable between files) and reports relinked files, files still missing and unmatched files. Originals are only read; nothing is moved, renamed or written. The UI is Cull → Relink…, using the same folder picker with paste support as import.
 
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)

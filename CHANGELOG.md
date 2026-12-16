@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.0 (2026-12-17)
+
+- **Relink moved originals** (P1-10b): if a shoot folder has moved or a drive letter changed, open the project in Cull and click **Relink…**, then choose the folder's new location. Flow matches files by fingerprint, including renamed files, and points each photo at its original again without re-importing. Thumbnails, edits, ratings and full hashes are kept; previews are rebuilt only if the cache was missing. Existing originals are never repointed, and nothing is moved, renamed or written.
+- The project data shows how many originals are missing, and the Dashboard alert now points to Relink.
+
+## 0.13.0 (2026-12-14)
+
+- **Lightroom ratings come into Flow** (P1-22, read side). On import, Flow reads the XMP that Lightroom saved: the `.xmp` sidecar next to a RAW, or the XMP inside JPEG, TIFF and DNG files. It takes the stars, rejects, colour labels and keywords.
+- **Cull → Lightroom…** shows which photos changed in Lightroom since, and what would change, before you apply. Flow's Picks are kept: Lightroom stores Picks in its catalogue, not in XMP.
+- Keywords show in Cull's side panel.
+- Nothing is written to your files. Writing Flow's ratings back for Lightroom is waiting on a decision (D25).
+
 ## 0.12.0 (2026-12-14)
 
 - **1:1 zoom in Develop** (P1-13b): click the photo to see that spot at 100 %, drag to move around, click again or press Z / Esc to fit. The zoom menu in the toolbar also has 50 % and 200 %. Zoomed views are rendered from the full-size file, through exactly the same steps as an export, so sharpening, noise reduction and grain can be judged properly.
