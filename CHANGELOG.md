@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.0 (2026-12-17)
+
+- **Relink moved originals** (P1-10b): if a shoot folder has moved or a drive letter changed, open the project in Cull and click **Relink…**, then choose the folder's new location. Flow matches files by fingerprint, including renamed files, and points each photo at its original again without re-importing. Thumbnails, edits, ratings and full hashes are kept; previews are rebuilt only if the cache was missing. Existing originals are never repointed, and nothing is moved, renamed or written.
+- The project data shows how many originals are missing, and the Dashboard alert now points to Relink.
+
 ## 0.13.0 (2026-12-14)
 
 - **Lightroom ratings come into Flow** (P1-22, read side). On import, Flow reads the XMP that Lightroom saved: the `.xmp` sidecar next to a RAW, or the XMP inside JPEG, TIFF and DNG files. It takes the stars, rejects, colour labels and keywords.

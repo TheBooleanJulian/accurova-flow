@@ -61,6 +61,10 @@ class ImportIn(BaseModel):
     recursive: bool = True
 
 
+class RelinkIn(BaseModel):
+    source_path: str
+
+
 class CullIn(BaseModel):
     asset_ids: list[str] = Field(min_length=1, max_length=5000)
     rating: int | None = None
@@ -303,6 +307,8 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         p["imports"] = [dict(r) for r in conn.execute(
             "SELECT * FROM imports WHERE project_id = ? ORDER BY created_at DESC", (project_id,))]
         p["queue"] = jobs.summary(conn, project_id)
+        p["missing"] = conn.execute(
+            "SELECT COUNT(*) FROM assets WHERE project_id = ? AND missing = 1", (project_id,)).fetchone()[0]
         return p
 
     @app.get("/api/projects/{project_id}/xmp")
@@ -338,6 +344,12 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         guard(catalogue.get_project, conn, project_id)
         import_id = guard(pipeline.start_import, conn, project_id, body.source_path, body.recursive)
         return {"import_id": import_id}
+
+    @app.post("/api/projects/{project_id}/relink", status_code=202)
+    def relink(project_id: str, body: RelinkIn, conn: sqlite3.Connection = Conn):
+        """Repoint missing originals at the folder they moved to, matched by fingerprint."""
+        guard(catalogue.get_project, conn, project_id)
+        return guard(pipeline.start_relink, conn, project_id, body.source_path)
 
     @app.get("/api/fs")
     def browse(path: str | None = None):
@@ -792,6 +804,17 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
             f" FROM jobs {where} ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'failed' THEN 1 ELSE 2 END,"
             f" updated_at DESC LIMIT ?", (*args, min(500, max(1, limit)))).fetchall()
         return {"summary": jobs.summary(conn), "jobs": [dict(r) for r in rows]}
+
+    @app.get("/api/jobs/{job_id}")
+    def job_get(job_id: str, conn: sqlite3.Connection = Conn):
+        row = conn.execute(
+            "SELECT id, project_id, kind, status, attempts, max_attempts, progress, error, result_json,"
+            " created_at, updated_at FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Job not found.")
+        out = dict(row)
+        out["result"] = db.loads(out.pop("result_json"), None)
+        return out
 
     @app.post("/api/jobs/pause")
     def pause(body: PauseIn, conn: sqlite3.Connection = Conn):
