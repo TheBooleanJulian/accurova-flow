@@ -59,7 +59,7 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-15 ✅ (presets; LUTs are P1-15b) | Presets and LUTs: create, categories, favourites, previews, intensity, stacking, import/export, .cube support; starter presets | Preset ≠ LUT in the data model; LUT maths tested | M |
 | P1-16 ✅ | Batch sync: Full, Selective, Adaptive (keep per-photo exposure and WB) | Crops, masks and retouches never sync unless selected | M |
 | P1-17 ✅ | Export engine: full-res render in jobs, JPEG/TIFF/PNG, sRGB/Display P3/Adobe RGB, resize, quality, output sharpening, watermark, metadata and copyright (ExifTool), naming templates (default `Accurova_850_8885.jpg` from `850_8885.NEF`; sequential also possible), collision prevention, manifest | Export of a batch survives a restart; manifest lists every file with hash | L |
-| P1-18 | Batch rename (Exifinator port), including the event preset | Preview before apply; never renames originals, only exports | S |
+| P1-18 ✅ | Batch rename (Exifinator port), including the event preset | Preview before apply; never renames originals, only exports | S |
 | P1-19 ✅ | Dashboard: per-batch progress, recent exports, active jobs | Matches catalogue counts | S |
 | P1-20 | Benchmark on real D850 NEFs; 1,000-photo acceptance run | Numbers recorded in `docs/benchmarks.md` | S |
 | P1-21 | Windows: standalone window, automatic free port, single instance, Desktop/Start shortcuts ✅; packaged installer `.exe` (PyInstaller): to do | Double-click starts Flow in its own window | S |

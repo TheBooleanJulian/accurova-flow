@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.0 (2026-12-18)
+
+- **Batch rename for exports** (P1-18): in Deliver, every finished export has **Rename…**. It brings over Exifinator's renamer: find and replace, remove text (literal or regular expression), prepend/append, case, the event preset (`<date>_<event>_Photo By <photographer>_<name>`), sequential numbering and extension override.
+- Rename shows a live **Now → After** preview before anything happens. Only files written by that export are renamed; originals are never touched and existing files are never overwritten (conflicts are auto-numbered or skipped). The export's manifest (JSON and CSV) is rewritten with the new names.
+- **Undo rename** puts back the last renamed batch for that export, even after restarting Flow.
+
 ## 0.15.0 (2026-12-18)
 
 - **Dashboard** (P1-19): now shows per-batch progress (picks, edited and exported counts, with links to Cull and Deliver), recent exports with progress and destination, active jobs with progress, and recent imports. The counts come straight from the catalogue and export tables.
