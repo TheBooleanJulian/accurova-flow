@@ -1730,11 +1730,98 @@ async function viewDeliver(projectId, batchId) {
         <div class="mono deliver-meta" title="Export folder">${esc(j.dest_dir)}</div>
         ${j.manifest_path ? `<div class="mono muted deliver-meta">Manifest: ${esc(j.manifest_path.split(/[\\/]/).pop())}</div>` : ""}
         ${j.errors.length ? `<div class="mono deliver-meta" style="color:var(--danger)">${esc(j.errors[0].filename)}: ${esc(j.errors[0].error)}</div>` : ""}
-        <div class="row">${live ? `<button class="btn btn--sm" data-cancel="${j.id}">Cancel</button>` : ""}${failed || j.counts.cancelled ? `<button class="btn btn--sm" data-retry="${j.id}">Retry the rest</button>` : ""}</div>
+        <div class="row">${live ? `<button class="btn btn--sm" data-cancel="${j.id}">Cancel</button>` : ""}${failed || j.counts.cancelled ? `<button class="btn btn--sm" data-retry="${j.id}">Retry the rest</button>` : ""}
+          ${!live && done ? `<button class="btn btn--sm" data-rename="${j.id}">Rename…</button>` : ""}
+          ${j.rename_undo ? `<button class="btn btn--sm" data-undo="${j.id}">Undo rename (${j.rename_undo.count})</button>` : ""}</div>
       </div>`;
     }).join("") : `<p class="muted">No exports for this project yet.</p>`;
     $("#ex-jobs").querySelectorAll("[data-cancel]").forEach((b) => (b.onclick = async () => { await api(`/api/exports/${b.dataset.cancel}/cancel`, { method: "POST" }); loadJobs(); }));
     $("#ex-jobs").querySelectorAll("[data-retry]").forEach((b) => (b.onclick = async () => { await api(`/api/exports/${b.dataset.retry}/retry`, { method: "POST" }); loadJobs(); }));
+    $("#ex-jobs").querySelectorAll("[data-rename]").forEach((b) => (b.onclick = () => openRenameDialog(list.find((j) => j.id === b.dataset.rename))));
+    $("#ex-jobs").querySelectorAll("[data-undo]").forEach((b) => (b.onclick = async () => {
+      if (!confirm("Rename these files back to the names before the last rename?")) return;
+      try {
+        const r = await api(`/api/exports/${b.dataset.undo}/rename/undo`, { method: "POST" });
+        toast(r.reverted ? `Renamed back ${r.reverted} file${r.reverted === 1 ? "" : "s"}.` : "Nothing could be renamed back.");
+        loadJobs();
+      } catch (err) { toast(err.message, true); }
+    }));
+  }
+
+  function openRenameDialog(job) {
+    const dlg = $("#dialog");
+    dlg.classList.add("dialog--wide");
+    dlg.onclose = () => dlg.classList.remove("dialog--wide");
+    dlg.innerHTML = `<div class="dialog__body">
+      <h2 class="panel__title" style="margin:0">Rename export files · ${esc(job.name)}</h2>
+      <p class="muted" style="font-size:12.5px;margin:0">Only the files written by this export in <span class="mono">${esc(job.dest_dir)}</span> are renamed. Originals are never touched, and existing files are never overwritten.</p>
+      <label class="field"><span class="field__label label"><input type="checkbox" name="preset_enabled"> Event preset: date_event_Photo By photographer_original</span></label>
+      <div class="rename-grid">
+        <label class="field"><span class="field__label label">Date</span><input class="input input--mono" name="preset_date" value="${esc(project.event_date || "")}" placeholder="2026-12-12"></label>
+        <label class="field"><span class="field__label label">Event</span><input class="input" name="preset_event" value="${esc(project.name)}"></label>
+        <label class="field"><span class="field__label label">Photographer</span><input class="input" name="preset_photographer" placeholder="Name as it should appear"></label>
+      </div>
+      <div class="rename-grid">
+        <label class="field"><span class="field__label label">Find</span><input class="input input--mono" name="find_text"></label>
+        <label class="field"><span class="field__label label">Replace with</span><input class="input input--mono" name="replace_text"></label>
+        <label class="field"><span class="field__label label">Remove text</span><input class="input input--mono" name="remove_text"><span class="muted mono" style="font-size:11px"><input type="checkbox" name="remove_is_regex"> regular expression</span></label>
+        <label class="field"><span class="field__label label">Prepend</span><input class="input input--mono" name="prepend_text"></label>
+        <label class="field"><span class="field__label label">Append</span><input class="input input--mono" name="append_text"></label>
+        <label class="field"><span class="field__label label">Case</span><select class="input select" name="case_mode"><option value="none">Unchanged</option><option value="upper">UPPERCASE</option><option value="lower">lowercase</option><option value="title">Title Case</option></select></label>
+        <label class="field"><span class="field__label label">New extension</span><input class="input input--mono" name="new_extension" placeholder="keep (.jpg)"></label>
+        <label class="field"><span class="field__label label">Name conflicts</span><select class="input select" name="conflict_mode"><option value="auto_number">Auto-number</option><option value="skip">Skip</option></select></label>
+      </div>
+      <label class="field"><span class="field__label label"><input type="checkbox" name="numbering_enabled"> Sequential numbering</span></label>
+      <div class="rename-grid">
+        <label class="field"><span class="field__label label">Position</span><select class="input select" name="numbering_position"><option value="suffix">Suffix</option><option value="prefix">Prefix</option></select></label>
+        <label class="field"><span class="field__label label">Start at</span><input class="input input--mono" type="number" name="numbering_start" value="1" min="0"></label>
+        <label class="field"><span class="field__label label">Digits</span><input class="input input--mono" type="number" name="numbering_digits" value="3" min="1" max="8"></label>
+        <label class="field"><span class="field__label label">Separator</span><input class="input input--mono" name="numbering_separator" value="_"></label>
+      </div>
+      <div><div class="row" style="justify-content:space-between"><span class="panel__title" style="margin:0">Preview</span><span class="mono muted" id="rn-count" style="font-size:11.5px">Checking…</span></div>
+        <div class="rename-list"><table class="table"><thead><tr><th>Now</th><th></th><th>After</th></tr></thead><tbody id="rn-preview"></tbody></table></div></div>
+      </div><div class="dialog__foot"><button class="btn btn--ghost" id="rn-cancel">Cancel</button><button class="btn btn--primary" id="rn-apply" disabled>Rename</button></div>`;
+    const readOpts = () => {
+      const o = {};
+      dlg.querySelectorAll("[name]").forEach((el) => {
+        o[el.name] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value || 0) : el.value;
+      });
+      return o;
+    };
+    let seq = 0, timer = null;
+    async function check() {
+      const my = ++seq;
+      try {
+        const r = await api(`/api/exports/${job.id}/rename/preview`, { method: "POST", body: readOpts() });
+        if (my !== seq || !$("#rn-preview", dlg)) return;
+        $("#rn-preview", dlg).innerHTML = r.files.map((f) => `<tr class="${f.changed ? "" : "muted"}">
+          <td>${esc(f.old)}</td><td>${f.skipped ? `<span style="color:var(--warning)">skipped</span>` : f.changed ? "→" : ""}</td>
+          <td>${f.skipped ? `<span style="color:var(--warning)">${esc(f.reason || "skipped")}</span>` : esc(f.new)}</td></tr>`).join("");
+        $("#rn-count", dlg).textContent = `${r.changed} of ${r.total} file${r.total === 1 ? "" : "s"} will be renamed.`;
+        $("#rn-apply", dlg).disabled = r.changed === 0;
+      } catch (err) {
+        if (my !== seq) return;
+        $("#rn-preview", dlg).innerHTML = `<tr><td colspan="3" style="color:var(--danger)">${esc(err.message)}</td></tr>`;
+        $("#rn-count", dlg).textContent = "";
+        $("#rn-apply", dlg).disabled = true;
+      }
+    }
+    const schedule = () => { clearTimeout(timer); timer = setTimeout(check, 200); };
+    dlg.querySelectorAll("input, select").forEach((el) => el.addEventListener("input", schedule));
+    $("#rn-cancel", dlg).onclick = () => { clearTimeout(timer); dlg.close(); };
+    $("#rn-apply", dlg).onclick = async () => {
+      $("#rn-apply", dlg).disabled = true;
+      try {
+        const r = await api(`/api/exports/${job.id}/rename`, { method: "POST", body: readOpts() });
+        clearTimeout(timer);
+        dlg.close();
+        if (r.errors.length) toast(`Renamed ${r.renamed} file${r.renamed === 1 ? "" : "s"}; ${r.errors.length} failed: ${r.errors[0]}`, true);
+        else toast(r.renamed ? `Renamed ${r.renamed} file${r.renamed === 1 ? "" : "s"}.` : "Nothing was renamed.");
+        loadJobs();
+      } catch (err) { toast(err.message, true); $("#rn-apply", dlg).disabled = false; }
+    };
+    dlg.showModal();
+    check();
   }
   await Promise.all([preview(), loadJobs()]);
   const poll = setInterval(loadJobs, 2000);

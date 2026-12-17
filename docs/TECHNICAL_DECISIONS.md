@@ -231,6 +231,14 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - **Matching.** The chosen folder is scanned recursively for supported files. Each file's fingerprint (D6) is matched against missing assets only, so a present original is never repointed at a stray copy. Renamed files match too. Applying the matches updates `original_path`, `original_filename`, `file_size`, `file_mtime`, `missing` and the `asset_versions` row for the original in one transaction. The thumbnail and preview cache and the full SHA-256 are kept; `asset_previews` is queued again only when the cache files are missing or the preview is not ready, and `asset_hash` only when no hash was stored.
 - **Job.** Relinking runs as the idempotent job `relink_originals` (priority 20, cancellable between files) and reports relinked files, files still missing and unmatched files. Originals are only read; nothing is moved, renamed or written. The UI is Cull → Relink…, using the same folder picker with paste support as import.
 
+<a id="d27"></a>
+## D27. Batch rename applies to exports only (accepted, 2026-12-18)
+
+- **Port.** Exifinator's `RenameEngine` and `plan_renames` are ported to `accurova_flow/rename.py` with the same operation order (find/replace, remove literal or regex, prepend/append, case, event preset `<date>_<event>_Photo By <photographer>_<name>` with leading underscores dropped, numbering, extension override). Invalid regexes are ignored while typing, as in Exifinator. Names are sanitised for Windows and never left empty.
+- **Scope.** Only files of a finished export (`export_items` with `status = 'done'` in that export's `dest_dir`) can be renamed. Originals are never touched. Unrelated files in the folder are left alone and block target names.
+- **Safety.** Preview (`POST /api/exports/{id}/rename/preview`) changes nothing. Apply (`POST /api/exports/{id}/rename`) plans again on the live folder, never overwrites (conflicts are auto-numbered or skipped; Exifinator's overwrite mode is not ported), updates `export_items.filename` and `asset_versions.path`, and rewrites the JSON and CSV manifest. The last applied batch is stored in `app_state` (`rename_undo`) so `POST /api/exports/{id}/rename/undo` survives restarts.
+- **UI.** Deliver → Rename… opens the options and a live Now → After preview; Undo rename appears on the export job while that batch is the last one.
+
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)
 

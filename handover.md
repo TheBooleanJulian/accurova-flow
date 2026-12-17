@@ -18,14 +18,15 @@ _Last updated: 2026-12-17_
 
 ## Current state
 
-- v0.15.0: Phase 1 is nearly complete. Built: import, cull, burst stacks, develop (v1, v2 colour/detail/crop, 1:1 zoom, auto exposure/straighten, Kelvin WB/warper), recipes/history, presets, batch sync, export, card ingest, Lightroom XMP read, relink moved originals (P1-10b) and the dashboard (P1-19: per-batch progress, recent exports, active jobs).
+- v0.16.0: Phase 1 is nearly complete. Built: import, cull, burst stacks, develop (v1, v2 colour/detail/crop, 1:1 zoom, auto exposure/straighten, Kelvin WB/warper), recipes/history, presets, batch sync, export, card ingest, Lightroom XMP read, relink moved originals (P1-10b), dashboard (P1-19) and export batch rename (P1-18).
 - Relink (v0.14.0): Cull → Relink… picks the folder originals moved to, matches by fingerprint (renamed files too), repoints missing assets and keeps cache/edits/hashes. Adds `relink_originals` jobs and `GET /api/jobs/{id}`.
 - Dashboard (v0.15.0): `GET /api/dashboard` adds `batches`, `recent_exports` and `active_jobs`; the home view shows batch progress bars, exports, active jobs and imports.
+- Batch rename (v0.16.0): Deliver → Rename… ports Exifinator's rules and event preset with live preview, manifest rewrite and undo. Only exported files are renamed; originals untouched; conflicts auto-numbered or skipped.
 - Not verified: real D850 files, a real card on a slow reader, imports of 1,000+ files, external HDD unplug (simulated in tests only).
 
 ## Next tickets
 
-P1-10b (v0.14.0) and P1-19 dashboard (v0.15.0) are done. Remaining Phase 1, easiest first: P1-18 batch rename, P1-03b edit/rename projects and clients + seed, P1-14b virtual copies, P1-11b culling profiles, P1-15b LUTs, P1-12d perspective upright, P1-21 packaged installer. P1-20 benchmark and P1-12 base-look tuning need real D850 files. Lens correction (D23) and XMP writing (D25) wait on Julian. The order and acceptance criteria are in `docs/ROADMAP.md`.
+P1-10b (v0.14.0), P1-19 dashboard (v0.15.0) and P1-18 batch rename (v0.16.0) are done. Remaining Phase 1, easiest first: P1-03b edit/rename projects and clients + seed, P1-14b virtual copies, P1-11b culling profiles, P1-15b LUTs, P1-12d perspective upright, P1-21 packaged installer. P1-20 benchmark and P1-12 base-look tuning need real D850 files. Lens correction (D23) and XMP writing (D25) wait on Julian. The order and acceptance criteria are in `docs/ROADMAP.md`.
 
 ## Open questions / not done
 
