@@ -36,7 +36,7 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-01 ✅ | Repository, CI, local server, UI shell (Unified UI, dark/light) | `python -m accurova_flow` opens the app; CI runs pytest | S |
 | P1-02 ✅ | Catalogue schema and migration runner | Migrations apply once, additively; UTC timestamps | S |
 | P1-03 ✅ | Projects and clients: create, list, archive | Dashboard and project cards show counts | S |
-| P1-03b | Edit and rename projects and clients; seed command | Edits persist; seed is idempotent | S |
+| P1-03b ✅ | Edit and rename projects and clients; seed command | Edits persist; seed is idempotent | S |
 | P1-04 ✅ | Import a folder by reference: recursive, resumable, dedupe by fingerprint | Re-import adds nothing; interrupted scan resumes; originals untouched (tests) | M |
 | P1-05 ✅ | EXIF extraction (camera, lens, exposure, capture time with offset) | Values match the file; orientation handled | S |
 | P1-05b | Lens names from Nikon maker notes via ExifTool when EXIF `LensModel` is empty | D850 files show the lens | S |
