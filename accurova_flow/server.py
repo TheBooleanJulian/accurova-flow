@@ -39,6 +39,23 @@ class ProjectIn(BaseModel):
     notes: str | None = None
 
 
+class ProjectPatch(BaseModel):
+    name: str | None = None
+    event_date: str | None = None
+    genre: str | None = None
+    client_id: str | None = None
+    client_name: str | None = None
+    notes: str | None = None
+
+
+class ClientPatch(BaseModel):
+    name: str | None = None
+    company: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    notes: str | None = None
+
+
 class CoverIn(BaseModel):
     asset_id: str | None = None
 
@@ -122,6 +139,27 @@ class ExportIn(BaseModel):
     only_picks: bool = False
     profile: dict[str, Any] | None = None
     dest_dir: str | None = None
+
+
+class RenameIn(BaseModel):
+    find_text: str = ""
+    replace_text: str = ""
+    remove_text: str = ""
+    remove_is_regex: bool = False
+    prepend_text: str = ""
+    append_text: str = ""
+    case_mode: str = "none"
+    numbering_enabled: bool = False
+    numbering_position: str = "suffix"
+    numbering_start: int = 1
+    numbering_digits: int = 3
+    numbering_separator: str = "_"
+    preset_enabled: bool = False
+    preset_date: str = ""
+    preset_event: str = ""
+    preset_photographer: str = ""
+    new_extension: str = ""
+    conflict_mode: str = "auto_number"
 
 
 class PresetIn(BaseModel):
@@ -287,6 +325,10 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
     def clients(conn: sqlite3.Connection = Conn):
         return catalogue.list_clients(conn)
 
+    @app.patch("/api/clients/{client_id}")
+    def patch_client(client_id: str, body: ClientPatch, conn: sqlite3.Connection = Conn):
+        return guard(catalogue.update_client, conn, client_id, **body.model_dump(exclude_unset=True))
+
     @app.get("/api/projects")
     def projects(archived: bool = False, conn: sqlite3.Connection = Conn):
         return catalogue.list_projects(conn, include_archived=archived)
@@ -299,6 +341,18 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
                                     (body.client_name.strip(),)).fetchone()
             client_id = existing["id"] if existing else guard(catalogue.create_client, conn, body.client_name)["id"]
         return guard(catalogue.create_project, conn, body.name, body.event_date, body.genre, client_id, body.notes)
+
+    @app.patch("/api/projects/{project_id}")
+    def patch_project(project_id: str, body: ProjectPatch, conn: sqlite3.Connection = Conn):
+        data = body.model_dump(exclude_unset=True)
+        if "client_name" in data:
+            client_name = (data.pop("client_name") or "").strip()
+            if client_name:
+                existing = conn.execute("SELECT id FROM clients WHERE name = ? COLLATE NOCASE", (client_name,)).fetchone()
+                data["client_id"] = existing["id"] if existing else guard(catalogue.create_client, conn, client_name)["id"]
+            else:
+                data["client_id"] = None
+        return guard(catalogue.update_project, conn, project_id, **data)
 
     @app.get("/api/projects/{project_id}")
     def project(project_id: str, conn: sqlite3.Connection = Conn):
@@ -721,6 +775,16 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
     # ------------------------------------------------------------------ export
 
     from . import export as export_mod
+    from . import rename as rename_mod
+
+    def rename_guard(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except export_mod.InvalidExport as exc:
+            status = 404 if "not found" in str(exc).lower() else 400
+            raise HTTPException(status, str(exc)) from exc
+        except rename_mod.InvalidRename as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     def export_guard(fn, *args, **kwargs):
         try:
@@ -776,6 +840,20 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
     @app.post("/api/exports/{job_id}/retry")
     def export_retry(job_id: str, conn: sqlite3.Connection = Conn):
         return export_guard(export_mod.retry_failed, conn, job_id)
+
+    @app.post("/api/exports/{job_id}/rename/preview")
+    def export_rename_preview(job_id: str, body: RenameIn, conn: sqlite3.Connection = Conn):
+        """Show what a batch rename of this export's written files would do; changes nothing."""
+        return rename_guard(rename_mod.preview, conn, job_id, body.model_dump())
+
+    @app.post("/api/exports/{job_id}/rename")
+    def export_rename_apply(job_id: str, body: RenameIn, conn: sqlite3.Connection = Conn):
+        """Rename this export's written files (never originals) and refresh its manifest."""
+        return rename_guard(rename_mod.apply, conn, job_id, body.model_dump())
+
+    @app.post("/api/exports/{job_id}/rename/undo")
+    def export_rename_undo(job_id: str, conn: sqlite3.Connection = Conn):
+        return rename_guard(rename_mod.undo, conn, job_id)
 
     # ------------------------------------------------------------------ batches
 

@@ -36,7 +36,7 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-01 ✅ | Repository, CI, local server, UI shell (Unified UI, dark/light) | `python -m accurova_flow` opens the app; CI runs pytest | S |
 | P1-02 ✅ | Catalogue schema and migration runner | Migrations apply once, additively; UTC timestamps | S |
 | P1-03 ✅ | Projects and clients: create, list, archive | Dashboard and project cards show counts | S |
-| P1-03b | Edit and rename projects and clients; seed command | Edits persist; seed is idempotent | S |
+| P1-03b ✅ | Edit and rename projects and clients; seed command | Edits persist; seed is idempotent | S |
 | P1-04 ✅ | Import a folder by reference: recursive, resumable, dedupe by fingerprint | Re-import adds nothing; interrupted scan resumes; originals untouched (tests) | M |
 | P1-05 ✅ | EXIF extraction (camera, lens, exposure, capture time with offset) | Values match the file; orientation handled | S |
 | P1-05b | Lens names from Nikon maker notes via ExifTool when EXIF `LensModel` is empty | D850 files show the lens | S |
@@ -59,8 +59,8 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-15 ✅ (presets; LUTs are P1-15b) | Presets and LUTs: create, categories, favourites, previews, intensity, stacking, import/export, .cube support; starter presets | Preset ≠ LUT in the data model; LUT maths tested | M |
 | P1-16 ✅ | Batch sync: Full, Selective, Adaptive (keep per-photo exposure and WB) | Crops, masks and retouches never sync unless selected | M |
 | P1-17 ✅ | Export engine: full-res render in jobs, JPEG/TIFF/PNG, sRGB/Display P3/Adobe RGB, resize, quality, output sharpening, watermark, metadata and copyright (ExifTool), naming templates (default `Accurova_850_8885.jpg` from `850_8885.NEF`; sequential also possible), collision prevention, manifest | Export of a batch survives a restart; manifest lists every file with hash | L |
-| P1-18 | Batch rename (Exifinator port), including the event preset | Preview before apply; never renames originals, only exports | S |
-| P1-19 | Dashboard: per-batch progress, recent exports, active jobs | Matches catalogue counts | S |
+| P1-18 ✅ | Batch rename (Exifinator port), including the event preset | Preview before apply; never renames originals, only exports | S |
+| P1-19 ✅ | Dashboard: per-batch progress, recent exports, active jobs | Matches catalogue counts | S |
 | P1-20 | Benchmark on real D850 NEFs; 1,000-photo acceptance run | Numbers recorded in `docs/benchmarks.md` | S |
 | P1-21 | Windows: standalone window, automatic free port, single instance, Desktop/Start shortcuts ✅; packaged installer `.exe` (PyInstaller): to do | Double-click starts Flow in its own window | S |
 | P1-22 | XMP sidecar read/write for rating, label, flag and keywords (Lightroom-compatible). Read ✅ (v0.13.0); write waits on D25 | Lightroom reads Flow ratings and the reverse | M |

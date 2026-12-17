@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.17.0 (2026-12-18)
+
+- **Projects and clients can be edited** (P1-03b): each project card has **Edit** for name, event date, genre, client and notes. The Projects page lists clients with **Edit** for their name, company, email, phone and notes. Changing a project's client to a new name creates that client; clearing it removes the association.
+- **Seed command** (P1-03b): `python -m accurova_flow.seed` applies pending migrations and ensures the six starter presets and three starter export profiles exist. Safe to run repeatedly; no client or project data is ever seeded.
+
+## 0.16.0 (2026-12-18)
+
+- **Batch rename for exports** (P1-18): in Deliver, every finished export has **Rename…**. It brings over Exifinator's renamer: find and replace, remove text (literal or regular expression), prepend/append, case, the event preset (`<date>_<event>_Photo By <photographer>_<name>`), sequential numbering and extension override.
+- Rename shows a live **Now → After** preview before anything happens. Only files written by that export are renamed; originals are never touched and existing files are never overwritten (conflicts are auto-numbered or skipped). The export's manifest (JSON and CSV) is rewritten with the new names.
+- **Undo rename** puts back the last renamed batch for that export, even after restarting Flow.
+
+## 0.15.0 (2026-12-18)
+
+- **Dashboard** (P1-19): now shows per-batch progress (picks, edited and exported counts, with links to Cull and Deliver), recent exports with progress and destination, active jobs with progress, and recent imports. The counts come straight from the catalogue and export tables.
+
 ## 0.14.0 (2026-12-17)
 
 - **Relink moved originals** (P1-10b): if a shoot folder has moved or a drive letter changed, open the project in Cull and click **Relink…**, then choose the folder's new location. Flow matches files by fingerprint, including renamed files, and points each photo at its original again without re-importing. Thumbnails, edits, ratings and full hashes are kept; previews are rebuilt only if the cache was missing. Existing originals are never repointed, and nothing is moved, renamed or written.

@@ -38,6 +38,31 @@ def list_clients(conn: sqlite3.Connection) -> list[dict]:
     return [dict(r) for r in conn.execute("SELECT * FROM clients ORDER BY name COLLATE NOCASE")]
 
 
+def get_client(conn: sqlite3.Connection, client_id: str) -> dict:
+    row = conn.execute("SELECT * FROM clients WHERE id = ?", (client_id,)).fetchone()
+    if row is None:
+        raise NotFound("Client not found.")
+    return dict(row)
+
+
+def update_client(conn: sqlite3.Connection, client_id: str, **fields: Any) -> dict:
+    """Edit a client; only the fields given are changed."""
+    get_client(conn, client_id)
+    values: dict[str, Any] = {}
+    if "name" in fields:
+        name = (fields["name"] or "").strip()
+        if not name:
+            raise Invalid("Client name is required.")
+        values["name"] = name
+    for key in ("company", "email", "phone", "notes"):
+        if key in fields:
+            value = fields[key]
+            values[key] = (str(value).strip() or None) if value is not None else None
+    if values:
+        db.update(conn, "clients", client_id, values)
+    return get_client(conn, client_id)
+
+
 def create_project(conn: sqlite3.Connection, name: str, event_date: str | None = None,
                    genre: str = "general_event", client_id: str | None = None, notes: str | None = None) -> dict:
     name = (name or "").strip()
@@ -86,6 +111,36 @@ def set_project_cover(conn: sqlite3.Connection, project_id: str, asset_id: str |
             raise Invalid("A rejected photo can't be the cover.")
     db.update(conn, "projects", project_id, {"cover_asset_id": asset_id})
     return {"cover_asset_id": asset_id}
+
+
+def update_project(conn: sqlite3.Connection, project_id: str, **fields: Any) -> dict:
+    """Edit or rename a project; only the fields given are changed."""
+    get_project(conn, project_id)
+    values: dict[str, Any] = {}
+    if "name" in fields:
+        name = (fields["name"] or "").strip()
+        if not name:
+            raise Invalid("Project name is required.")
+        values["name"] = name
+    if "genre" in fields:
+        genre = fields["genre"] or ""
+        if genre not in GENRES:
+            raise Invalid(f"Unknown genre {genre}.")
+        values["genre"] = genre
+    if "event_date" in fields:
+        date = (fields["event_date"] or "").strip() or None
+        values["event_date"] = date
+    if "client_id" in fields:
+        client_id = fields["client_id"] or None
+        if client_id and not conn.execute("SELECT 1 FROM clients WHERE id = ?", (client_id,)).fetchone():
+            raise Invalid("Client not found.")
+        values["client_id"] = client_id
+    if "notes" in fields:
+        notes = fields["notes"]
+        values["notes"] = (str(notes).strip() or None) if notes is not None else None
+    if values:
+        db.update(conn, "projects", project_id, values)
+    return get_project(conn, project_id)
 
 
 def list_projects(conn: sqlite3.Connection, include_archived: bool = False) -> list[dict]:
@@ -258,9 +313,57 @@ def dashboard(conn: sqlite3.Connection) -> dict:
                SUM(a.status = 'delivered') AS delivered, SUM(a.missing = 1) AS missing
         FROM assets a JOIN projects p ON p.id = a.project_id WHERE p.status = 'active'
     """).fetchone()
+    batches = []
+    for b in conn.execute("""
+        SELECT b.id, b.name, b.project_id, b.status, b.created_at, b.updated_at,
+               p.name AS project_name, p.event_date,
+               COUNT(ba.asset_id) AS asset_count,
+               COALESCE(SUM(a.flag = 'pick'), 0) AS picks,
+               COALESCE(SUM(a.flag = 'reject'), 0) AS rejects,
+               COALESCE(SUM(er.id IS NOT NULL), 0) AS edited,
+               COALESCE(SUM(a.status IN ('exported','published','delivered')), 0) AS exported
+        FROM batches b
+        JOIN projects p ON p.id = b.project_id AND p.status = 'active'
+        LEFT JOIN batch_assets ba ON ba.batch_id = b.id
+        LEFT JOIN assets a ON a.id = ba.asset_id
+        LEFT JOIN edit_recipes er ON er.asset_id = a.id
+        GROUP BY b.id
+        ORDER BY p.event_date IS NULL, p.event_date DESC, b.updated_at DESC, b.position
+        LIMIT 24
+    """):
+        item = dict(b)
+        item["progress"] = round(item["exported"] / item["asset_count"], 3) if item["asset_count"] else 0.0
+        batches.append(item)
+    exports = []
+    for e in conn.execute("""
+        SELECT e.id, e.project_id, e.batch_id, e.name, e.dest_dir, e.status, e.total,
+               e.manifest_path, e.profile_json, e.created_at, e.updated_at,
+               p.name AS project_name, b.name AS batch_name
+        FROM export_jobs e JOIN projects p ON p.id = e.project_id
+        LEFT JOIN batches b ON b.id = e.batch_id
+        ORDER BY e.created_at DESC LIMIT 10
+    """):
+        item = dict(e)
+        profile = db.loads(item.pop("profile_json"), {}) or {}
+        item["format"] = profile.get("format")
+        item["long_edge"] = profile.get("long_edge")
+        item["counts"] = {r["status"]: r["n"] for r in conn.execute(
+            "SELECT status, COUNT(*) AS n FROM export_items WHERE export_job_id = ? GROUP BY status", (e["id"],))}
+        exports.append(item)
+    active_jobs = [dict(r) for r in conn.execute("""
+        SELECT j.id, j.project_id, p.name AS project_name, j.kind, j.status, j.priority,
+               j.attempts, j.max_attempts, j.progress, j.error, j.created_at, j.updated_at
+        FROM jobs j LEFT JOIN projects p ON p.id = j.project_id
+        WHERE j.status IN ('queued','running')
+        ORDER BY CASE j.status WHEN 'running' THEN 0 ELSE 1 END, j.priority, j.created_at
+        LIMIT 20
+    """)]
     return {
         "active_projects": conn.execute("SELECT COUNT(*) FROM projects WHERE status = 'active'").fetchone()[0],
         "photos": {k: (a[k] or 0) for k in a.keys()},
+        "batches": batches,
+        "recent_exports": exports,
+        "active_jobs": active_jobs,
         "recent_imports": [dict(r) for r in conn.execute("""
             SELECT i.*, p.name AS project_name FROM imports i JOIN projects p ON p.id = i.project_id
             ORDER BY i.created_at DESC LIMIT 8""")],

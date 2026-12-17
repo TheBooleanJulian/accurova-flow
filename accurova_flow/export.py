@@ -228,6 +228,15 @@ def get(conn: sqlite3.Connection, job_id: str) -> dict:
     out["counts"] = counts
     out["errors"] = [dict(r) for r in conn.execute(
         "SELECT filename, error FROM export_items WHERE export_job_id = ? AND status = 'failed' LIMIT 20", (job_id,))]
+    out["rename_undo"] = None
+    raw = db.get_state(conn, "rename_undo")
+    if raw:
+        try:
+            data = json.loads(raw)
+            if isinstance(data, dict) and data.get("export_job_id") == job_id and data.get("entries"):
+                out["rename_undo"] = {"count": len(data["entries"]), "created_at": data.get("created_at")}
+        except (TypeError, ValueError):
+            pass
     return out
 
 
@@ -456,6 +465,13 @@ def _finish_if_complete(conn: sqlite3.Connection, job_id: str) -> None:
         manifest_path = write_manifest(job, items)
     conn.execute("UPDATE export_jobs SET status = ?, manifest_path = ?, updated_at = ? WHERE id = ?",
                  (status, manifest_path, db.now_iso(), job_id))
+
+
+def refresh_manifest(conn: sqlite3.Connection, job_id: str) -> str | None:
+    """Rewrite a finished export's manifest (and refresh its status) after its files changed names."""
+    _finish_if_complete(conn, job_id)
+    row = conn.execute("SELECT manifest_path FROM export_jobs WHERE id = ?", (job_id,)).fetchone()
+    return row["manifest_path"] if row else None
 
 
 def write_manifest(job: sqlite3.Row, items: list[dict]) -> str:

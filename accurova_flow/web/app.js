@@ -79,6 +79,8 @@ async function viewDashboard() {
   const d = await api("/api/dashboard");
   const p = d.photos;
   const stat = (label, value) => `<div class="panel"><div class="panel__title">${label}</div><div class="stat">${fmt.n(value)}</div></div>`;
+  const pct = (n, total) => `${total ? Math.round((n / total) * 100) : 0}%`;
+  const batches = d.batches || [], exports = d.recent_exports || [], activeJobs = d.active_jobs || [];
   main.innerHTML = `
     <div class="page-head"><div><h1>Dashboard</h1><p>Active work across every project on this machine.</p></div>
       <div class="row"><a class="btn" href="#/ingest">Ingest card</a><a class="btn btn--primary" href="#/projects/new">New project</a></div></div>
@@ -88,6 +90,37 @@ async function viewDashboard() {
       ${stat("Jobs waiting", (d.queue.counts.queued || 0) + (d.queue.counts.running || 0))}
     </div>
     ${p.missing ? `<div class="alert" style="margin-bottom:var(--space-5)">${fmt.n(p.missing)} originals are not where they were imported from. Reconnect the drive, or open the project and use Relink… to point Flow at the folder's new location.</div>` : ""}
+    <div class="dash-grid">
+      <div class="panel"><div class="panel__title">Batches in progress</div>
+        ${batches.length ? batches.map((b) => `<div class="dash-row">
+          <div class="row" style="justify-content:space-between"><span><strong>${esc(b.name)}</strong> <span class="muted">· ${esc(b.project_name)}</span></span>
+            <span class="badge">${esc(b.status)}</span></div>
+          <div class="progress__track" title="${b.exported}/${b.asset_count} exported"><div class="progress__fill" style="width:${pct(b.exported, b.asset_count)}"></div></div>
+          <div class="mono muted dash-meta">${fmt.n(b.picks)} picks · ${fmt.n(b.edited)} edited · ${fmt.n(b.exported)}/${fmt.n(b.asset_count)} exported</div>
+          <div class="row"><a class="btn btn--sm" href="#/cull/${b.project_id}">Cull</a><a class="btn btn--sm" href="#/deliver/${b.project_id}/${b.id}">Deliver</a></div>
+        </div>`).join("") : `<p class="muted">No batches yet. Add photos to a batch in Cull.</p>`}
+      </div>
+      <div class="panel"><div class="panel__title">Recent exports</div>
+        ${exports.length ? exports.map((e) => {
+          const done = e.counts.done || 0, failed = e.counts.failed || 0;
+          return `<div class="dash-row">
+            <div class="row" style="justify-content:space-between"><strong>${esc(e.name)}</strong>
+              <span class="mono muted">${esc(e.status.replaceAll("_", " "))}</span></div>
+            <div class="progress__track"><div class="progress__fill" style="width:${pct(done + failed, e.total)}"></div></div>
+            <div class="mono muted dash-meta">${done}/${e.total} written${failed ? ` · <span style="color:var(--danger)">${failed} failed</span>` : ""}
+              · ${esc((e.format || "").toUpperCase())}${e.long_edge ? ` ${e.long_edge}px` : " full size"} · ${fmt.date(e.created_at)}</div>
+            <div class="mono muted dash-meta" title="Export folder">${esc(e.dest_dir)}</div>
+            <div class="row"><a class="btn btn--sm" href="#/deliver/${e.project_id}${e.batch_id ? "/" + e.batch_id : ""}">Open Deliver</a></div>
+          </div>`;
+        }).join("") : `<p class="muted">No exports yet. Use Deliver to export a batch.</p>`}
+      </div>
+    </div>
+    <div class="panel" style="margin-bottom:var(--space-5)"><div class="panel__title"><span>Active jobs</span><a href="#/jobs" style="color:var(--cyan-ink);text-transform:none;letter-spacing:0">All jobs</a></div>
+      ${activeJobs.length ? `<table class="table"><thead><tr><th>Kind</th><th>Project</th><th>Status</th><th>Progress</th><th>Updated</th></tr></thead><tbody>
+        ${activeJobs.map((j) => `<tr><td>${esc(j.kind)}</td><td>${esc(j.project_name || "—")}</td><td>${esc(j.status)}</td>
+          <td>${j.progress != null ? Math.round(j.progress * 100) + "%" : ""}</td><td>${fmt.date(j.updated_at)}</td></tr>`).join("")}
+      </tbody></table>` : `<p class="muted">Nothing running or queued.${d.queue.counts.failed ? ` ${fmt.n(d.queue.counts.failed)} failed job${d.queue.counts.failed === 1 ? "" : "s"} can be retried from the queue bar.` : ""}</p>`}
+    </div>
     <div class="panel"><div class="panel__title">Recent imports</div>
       ${d.recent_imports.length ? `<table class="table"><thead><tr><th>Project</th><th>Folder</th><th>Status</th><th>Added</th><th>Duplicates</th><th>When</th></tr></thead><tbody>
         ${d.recent_imports.map((i) => `<tr><td><a href="#/cull/${i.project_id}" style="color:var(--cyan-ink)">${esc(i.project_name)}</a></td><td>${esc(i.source_path)}</td><td>${esc(i.status)}</td><td>${fmt.n(i.files_added)}</td><td>${fmt.n(i.duplicates)}</td><td>${fmt.date(i.created_at)}</td></tr>`).join("")}
@@ -98,24 +131,96 @@ async function viewDashboard() {
 // ------------------------------------------------------------------ projects
 
 async function viewProjects(showNew) {
-  const projects = await api("/api/projects");
+  const [projects, clients] = await Promise.all([api("/api/projects"), api("/api/clients")]);
   main.innerHTML = `
     <div class="page-head"><div><h1>Projects</h1><p>One project per shoot or event.</p></div>
       <button class="btn btn--primary" id="new-project">New project</button></div>
     ${projects.length ? `<div class="cards">${projects.map((p) => `
-      <a class="card-link" href="#/cull/${p.id}"><div class="panel project-card">
-        <div class="project-card__cover">${p.cover_id ? `<img loading="lazy" decoding="async" src="/api/assets/${p.cover_id}/thumb.jpg" alt="">`
-          : `<span class="muted">${p.asset_count ? "Previews on the way…" : "No photos yet"}</span>`}</div>
-        <div class="panel__title"><span>${esc(GENRES[p.genre] || p.genre)}</span><span class="mono">${fmt.day(p.event_date)}</span></div>
-        <div style="font:600 18px/24px var(--font-display);letter-spacing:.04em">${esc(p.name)}</div>
-        <div class="muted">${esc(p.client_name || "No client")}</div>
-        <div class="row mono muted" style="margin-top:var(--space-3);font-size:11.5px">
-          <span>${fmt.n(p.asset_count)} photos</span><span>${fmt.n(p.picks)} picks</span><span>${fmt.n(p.rejects)} rejects</span>
-          ${p.asset_count && p.previews_ready < p.asset_count ? `<span>${fmt.n(p.previews_ready)}/${fmt.n(p.asset_count)} previews</span>` : ""}
-        </div></div></a>`).join("")}</div>`
-      : `<div class="panel empty">No projects yet.</div>`}`;
+      <div class="panel project-card">
+        <a class="card-link" href="#/cull/${p.id}">
+          <div class="project-card__cover">${p.cover_id ? `<img loading="lazy" decoding="async" src="/api/assets/${p.cover_id}/thumb.jpg" alt="">`
+            : `<span class="muted">${p.asset_count ? "Previews on the way…" : "No photos yet"}</span>`}</div>
+          <div class="panel__title"><span>${esc(GENRES[p.genre] || p.genre)}</span><span class="mono">${fmt.day(p.event_date)}</span></div>
+          <div style="font:600 18px/24px var(--font-display);letter-spacing:.04em">${esc(p.name)}</div>
+          <div class="muted">${esc(p.client_name || "No client")}</div>
+          <div class="row mono muted" style="margin-top:var(--space-3);font-size:11.5px">
+            <span>${fmt.n(p.asset_count)} photos</span><span>${fmt.n(p.picks)} picks</span><span>${fmt.n(p.rejects)} rejects</span>
+            ${p.asset_count && p.previews_ready < p.asset_count ? `<span>${fmt.n(p.previews_ready)}/${fmt.n(p.asset_count)} previews</span>` : ""}
+          </div>
+        </a>
+        <div class="row" style="margin-top:var(--space-3)"><button class="btn btn--sm" data-edit-project="${p.id}">Edit</button></div>
+      </div>`).join("")}</div>`
+      : `<div class="panel empty">No projects yet.</div>`}
+    <div class="panel" style="margin-top:var(--space-5)"><div class="panel__title">Clients</div>
+      ${clients.length ? `<table class="table"><thead><tr><th>Name</th><th>Company</th><th>Email</th><th>Phone</th><th></th></tr></thead><tbody>
+        ${clients.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.company || "—")}</td><td>${esc(c.email || "—")}</td><td>${esc(c.phone || "—")}</td>
+          <td><button class="btn btn--sm" data-edit-client="${c.id}">Edit</button></td></tr>`).join("")}
+      </tbody></table>` : `<p class="muted">No clients yet. Type a client name when creating a project.</p>`}
+    </div>`;
   $("#new-project").onclick = openNewProject;
+  main.querySelectorAll("[data-edit-project]").forEach((b) => (b.onclick = () => openProjectEdit(projects.find((p) => p.id === b.dataset.editProject))));
+  main.querySelectorAll("[data-edit-client]").forEach((b) => (b.onclick = () => openClientEdit(clients.find((c) => c.id === b.dataset.editClient))));
   if (showNew || !projects.length) openNewProject();
+}
+
+function openProjectEdit(p) {
+  const dlg = $("#dialog");
+  dlg.innerHTML = `<form method="dialog" class="dialog__form">
+    <div class="dialog__body">
+      <h2 class="panel__title" style="margin:0">Edit project</h2>
+      <label class="field"><span class="field__label label">Project name</span><input class="input" name="name" required value="${esc(p.name)}"></label>
+      <div class="row">
+        <label class="field"><span class="field__label label">Event date</span><input class="input" type="date" name="event_date" value="${esc(p.event_date || "")}"></label>
+        <label class="field"><span class="field__label label">Genre</span><select class="input select" name="genre">${Object.entries(GENRES).map(([k, v]) => `<option value="${k}" ${k === p.genre ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      </div>
+      <label class="field"><span class="field__label label">Client</span><input class="input" name="client_name" value="${esc(p.client_name || "")}" placeholder="Client or company (optional)"></label>
+      <label class="field"><span class="field__label label">Notes</span><textarea class="input" name="notes" rows="3">${esc(p.notes || "")}</textarea></label>
+    </div>
+    <div class="dialog__foot"><button class="btn btn--ghost" value="cancel" formnovalidate>Cancel</button><button class="btn btn--primary" value="ok">Save</button></div>
+  </form>`;
+  dlg.showModal();
+  dlg.querySelector("[name=name]").focus();
+  dlg.querySelector("form").onsubmit = async (e) => {
+    if (e.submitter?.value !== "ok") return;
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    try {
+      await api(`/api/projects/${p.id}`, { method: "PATCH", body: f });
+      dlg.close();
+      toast("Project updated.");
+      viewProjects();
+    } catch (err) { toast(err.message, true); }
+  };
+}
+
+function openClientEdit(c) {
+  const dlg = $("#dialog");
+  dlg.innerHTML = `<form method="dialog" class="dialog__form">
+    <div class="dialog__body">
+      <h2 class="panel__title" style="margin:0">Edit client</h2>
+      <label class="field"><span class="field__label label">Name</span><input class="input" name="name" required value="${esc(c.name)}"></label>
+      <label class="field"><span class="field__label label">Company</span><input class="input" name="company" value="${esc(c.company || "")}"></label>
+      <div class="row">
+        <label class="field"><span class="field__label label">Email</span><input class="input" name="email" value="${esc(c.email || "")}"></label>
+        <label class="field"><span class="field__label label">Phone</span><input class="input" name="phone" value="${esc(c.phone || "")}"></label>
+      </div>
+      <label class="field"><span class="field__label label">Notes</span><textarea class="input" name="notes" rows="3">${esc(c.notes || "")}</textarea></label>
+    </div>
+    <div class="dialog__foot"><button class="btn btn--ghost" value="cancel" formnovalidate>Cancel</button><button class="btn btn--primary" value="ok">Save</button></div>
+  </form>`;
+  dlg.showModal();
+  dlg.querySelector("[name=name]").focus();
+  dlg.querySelector("form").onsubmit = async (e) => {
+    if (e.submitter?.value !== "ok") return;
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    try {
+      await api(`/api/clients/${c.id}`, { method: "PATCH", body: f });
+      dlg.close();
+      toast("Client updated.");
+      viewProjects();
+    } catch (err) { toast(err.message, true); }
+  };
 }
 
 function openNewProject() {
@@ -1697,11 +1802,98 @@ async function viewDeliver(projectId, batchId) {
         <div class="mono deliver-meta" title="Export folder">${esc(j.dest_dir)}</div>
         ${j.manifest_path ? `<div class="mono muted deliver-meta">Manifest: ${esc(j.manifest_path.split(/[\\/]/).pop())}</div>` : ""}
         ${j.errors.length ? `<div class="mono deliver-meta" style="color:var(--danger)">${esc(j.errors[0].filename)}: ${esc(j.errors[0].error)}</div>` : ""}
-        <div class="row">${live ? `<button class="btn btn--sm" data-cancel="${j.id}">Cancel</button>` : ""}${failed || j.counts.cancelled ? `<button class="btn btn--sm" data-retry="${j.id}">Retry the rest</button>` : ""}</div>
+        <div class="row">${live ? `<button class="btn btn--sm" data-cancel="${j.id}">Cancel</button>` : ""}${failed || j.counts.cancelled ? `<button class="btn btn--sm" data-retry="${j.id}">Retry the rest</button>` : ""}
+          ${!live && done ? `<button class="btn btn--sm" data-rename="${j.id}">Rename…</button>` : ""}
+          ${j.rename_undo ? `<button class="btn btn--sm" data-undo="${j.id}">Undo rename (${j.rename_undo.count})</button>` : ""}</div>
       </div>`;
     }).join("") : `<p class="muted">No exports for this project yet.</p>`;
     $("#ex-jobs").querySelectorAll("[data-cancel]").forEach((b) => (b.onclick = async () => { await api(`/api/exports/${b.dataset.cancel}/cancel`, { method: "POST" }); loadJobs(); }));
     $("#ex-jobs").querySelectorAll("[data-retry]").forEach((b) => (b.onclick = async () => { await api(`/api/exports/${b.dataset.retry}/retry`, { method: "POST" }); loadJobs(); }));
+    $("#ex-jobs").querySelectorAll("[data-rename]").forEach((b) => (b.onclick = () => openRenameDialog(list.find((j) => j.id === b.dataset.rename))));
+    $("#ex-jobs").querySelectorAll("[data-undo]").forEach((b) => (b.onclick = async () => {
+      if (!confirm("Rename these files back to the names before the last rename?")) return;
+      try {
+        const r = await api(`/api/exports/${b.dataset.undo}/rename/undo`, { method: "POST" });
+        toast(r.reverted ? `Renamed back ${r.reverted} file${r.reverted === 1 ? "" : "s"}.` : "Nothing could be renamed back.");
+        loadJobs();
+      } catch (err) { toast(err.message, true); }
+    }));
+  }
+
+  function openRenameDialog(job) {
+    const dlg = $("#dialog");
+    dlg.classList.add("dialog--wide");
+    dlg.onclose = () => dlg.classList.remove("dialog--wide");
+    dlg.innerHTML = `<div class="dialog__body">
+      <h2 class="panel__title" style="margin:0">Rename export files · ${esc(job.name)}</h2>
+      <p class="muted" style="font-size:12.5px;margin:0">Only the files written by this export in <span class="mono">${esc(job.dest_dir)}</span> are renamed. Originals are never touched, and existing files are never overwritten.</p>
+      <label class="field"><span class="field__label label"><input type="checkbox" name="preset_enabled"> Event preset: date_event_Photo By photographer_original</span></label>
+      <div class="rename-grid">
+        <label class="field"><span class="field__label label">Date</span><input class="input input--mono" name="preset_date" value="${esc(project.event_date || "")}" placeholder="2026-12-12"></label>
+        <label class="field"><span class="field__label label">Event</span><input class="input" name="preset_event" value="${esc(project.name)}"></label>
+        <label class="field"><span class="field__label label">Photographer</span><input class="input" name="preset_photographer" placeholder="Name as it should appear"></label>
+      </div>
+      <div class="rename-grid">
+        <label class="field"><span class="field__label label">Find</span><input class="input input--mono" name="find_text"></label>
+        <label class="field"><span class="field__label label">Replace with</span><input class="input input--mono" name="replace_text"></label>
+        <label class="field"><span class="field__label label">Remove text</span><input class="input input--mono" name="remove_text"><span class="muted mono" style="font-size:11px"><input type="checkbox" name="remove_is_regex"> regular expression</span></label>
+        <label class="field"><span class="field__label label">Prepend</span><input class="input input--mono" name="prepend_text"></label>
+        <label class="field"><span class="field__label label">Append</span><input class="input input--mono" name="append_text"></label>
+        <label class="field"><span class="field__label label">Case</span><select class="input select" name="case_mode"><option value="none">Unchanged</option><option value="upper">UPPERCASE</option><option value="lower">lowercase</option><option value="title">Title Case</option></select></label>
+        <label class="field"><span class="field__label label">New extension</span><input class="input input--mono" name="new_extension" placeholder="keep (.jpg)"></label>
+        <label class="field"><span class="field__label label">Name conflicts</span><select class="input select" name="conflict_mode"><option value="auto_number">Auto-number</option><option value="skip">Skip</option></select></label>
+      </div>
+      <label class="field"><span class="field__label label"><input type="checkbox" name="numbering_enabled"> Sequential numbering</span></label>
+      <div class="rename-grid">
+        <label class="field"><span class="field__label label">Position</span><select class="input select" name="numbering_position"><option value="suffix">Suffix</option><option value="prefix">Prefix</option></select></label>
+        <label class="field"><span class="field__label label">Start at</span><input class="input input--mono" type="number" name="numbering_start" value="1" min="0"></label>
+        <label class="field"><span class="field__label label">Digits</span><input class="input input--mono" type="number" name="numbering_digits" value="3" min="1" max="8"></label>
+        <label class="field"><span class="field__label label">Separator</span><input class="input input--mono" name="numbering_separator" value="_"></label>
+      </div>
+      <div><div class="row" style="justify-content:space-between"><span class="panel__title" style="margin:0">Preview</span><span class="mono muted" id="rn-count" style="font-size:11.5px">Checking…</span></div>
+        <div class="rename-list"><table class="table"><thead><tr><th>Now</th><th></th><th>After</th></tr></thead><tbody id="rn-preview"></tbody></table></div></div>
+      </div><div class="dialog__foot"><button class="btn btn--ghost" id="rn-cancel">Cancel</button><button class="btn btn--primary" id="rn-apply" disabled>Rename</button></div>`;
+    const readOpts = () => {
+      const o = {};
+      dlg.querySelectorAll("[name]").forEach((el) => {
+        o[el.name] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value || 0) : el.value;
+      });
+      return o;
+    };
+    let seq = 0, timer = null;
+    async function check() {
+      const my = ++seq;
+      try {
+        const r = await api(`/api/exports/${job.id}/rename/preview`, { method: "POST", body: readOpts() });
+        if (my !== seq || !$("#rn-preview", dlg)) return;
+        $("#rn-preview", dlg).innerHTML = r.files.map((f) => `<tr class="${f.changed ? "" : "muted"}">
+          <td>${esc(f.old)}</td><td>${f.skipped ? `<span style="color:var(--warning)">skipped</span>` : f.changed ? "→" : ""}</td>
+          <td>${f.skipped ? `<span style="color:var(--warning)">${esc(f.reason || "skipped")}</span>` : esc(f.new)}</td></tr>`).join("");
+        $("#rn-count", dlg).textContent = `${r.changed} of ${r.total} file${r.total === 1 ? "" : "s"} will be renamed.`;
+        $("#rn-apply", dlg).disabled = r.changed === 0;
+      } catch (err) {
+        if (my !== seq) return;
+        $("#rn-preview", dlg).innerHTML = `<tr><td colspan="3" style="color:var(--danger)">${esc(err.message)}</td></tr>`;
+        $("#rn-count", dlg).textContent = "";
+        $("#rn-apply", dlg).disabled = true;
+      }
+    }
+    const schedule = () => { clearTimeout(timer); timer = setTimeout(check, 200); };
+    dlg.querySelectorAll("input, select").forEach((el) => el.addEventListener("input", schedule));
+    $("#rn-cancel", dlg).onclick = () => { clearTimeout(timer); dlg.close(); };
+    $("#rn-apply", dlg).onclick = async () => {
+      $("#rn-apply", dlg).disabled = true;
+      try {
+        const r = await api(`/api/exports/${job.id}/rename`, { method: "POST", body: readOpts() });
+        clearTimeout(timer);
+        dlg.close();
+        if (r.errors.length) toast(`Renamed ${r.renamed} file${r.renamed === 1 ? "" : "s"}; ${r.errors.length} failed: ${r.errors[0]}`, true);
+        else toast(r.renamed ? `Renamed ${r.renamed} file${r.renamed === 1 ? "" : "s"}.` : "Nothing was renamed.");
+        loadJobs();
+      } catch (err) { toast(err.message, true); $("#rn-apply", dlg).disabled = false; }
+    };
+    dlg.showModal();
+    check();
   }
   await Promise.all([preview(), loadJobs()]);
   const poll = setInterval(loadJobs, 2000);

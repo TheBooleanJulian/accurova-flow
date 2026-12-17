@@ -87,4 +87,4 @@ The brief requires that replacing previews with final exports keeps gallery iden
 
 ## Seed data
 
-`python -m accurova_flow.seed` (ticket P1-03b) will create the six starter preset categories (Corporate Neutral, Warm Event, Concert Cinematic, Natural Portrait, Clean Product, Creative / Anime Convention) once presets exist. No client data is ever seeded into the repository.
+`python -m accurova_flow.seed` applies pending migrations and ensures the six starter presets (Corporate Neutral, Warm Event, Concert Cinematic, Natural Portrait, Clean Product, Creative / Anime Convention) and the three starter export profiles exist. It is idempotent and never overwrites existing rows. No client or project data is ever seeded.
