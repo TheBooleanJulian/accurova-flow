@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.0 (2026-12-18)
+
+- **Dashboard** (P1-19): now shows per-batch progress (picks, edited and exported counts, with links to Cull and Deliver), recent exports with progress and destination, active jobs with progress, and recent imports. The counts come straight from the catalogue and export tables.
+
 ## 0.14.0 (2026-12-17)
 
 - **Relink moved originals** (P1-10b): if a shoot folder has moved or a drive letter changed, open the project in Cull and click **Relink…**, then choose the folder's new location. Flow matches files by fingerprint, including renamed files, and points each photo at its original again without re-importing. Thumbnails, edits, ratings and full hashes are kept; previews are rebuilt only if the cache was missing. Existing originals are never repointed, and nothing is moved, renamed or written.

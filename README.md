@@ -4,7 +4,7 @@
 
 **Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
 
-![Version](https://img.shields.io/badge/version-0.14.0-00E5FF)
+![Version](https://img.shields.io/badge/version-0.15.0-00E5FF)
 ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/-FastAPI-009688?logo=fastapi&logoColor=white)
 ![LibRaw](https://img.shields.io/badge/RAW-LibRaw%200.22-00E5FF)
@@ -22,7 +22,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## Status
 
-**Phase 0 done, Phase 1 under way (v0.14.0).** What works today and what doesn't:
+**Phase 0 done, Phase 1 under way (v0.15.0).** What works today and what doesn't:
 
 | Works | Not yet |
 |---|---|
@@ -30,6 +30,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 | **Lightroom XMP read:** stars, rejects, colour labels and keywords from sidecars and embedded XMP, on import and on demand (Cull → Lightroom…) | Writing XMP for Lightroom: waiting on a decision (D25) |
 | **Relink moved originals:** pick the folder they moved to in Cull → Relink…; files are matched by fingerprint (renamed files recover too), and nothing is moved or written | |
 | Projects and clients, with a cover photo per project (chosen automatically or set in Cull) | |
+| **Dashboard:** per-batch progress (picks, edited, exported), recent exports, active jobs and recent imports | |
 | Import a folder (RAW, JPEG, TIFF) by reference, with subfolders and external drives | Card ingest on a real D850 card and slow USB reader: not yet tried |
 | Resumable imports, duplicate detection, full-file hashes in the background | LUT (.cube) files: P1-15b |
 | EXIF: camera, lens, exposure, capture time (UTC when the offset is known) | Watermarks and galleries (Phase 2); batch rename of exports (P1-18) |

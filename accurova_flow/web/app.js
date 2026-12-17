@@ -79,6 +79,8 @@ async function viewDashboard() {
   const d = await api("/api/dashboard");
   const p = d.photos;
   const stat = (label, value) => `<div class="panel"><div class="panel__title">${label}</div><div class="stat">${fmt.n(value)}</div></div>`;
+  const pct = (n, total) => `${total ? Math.round((n / total) * 100) : 0}%`;
+  const batches = d.batches || [], exports = d.recent_exports || [], activeJobs = d.active_jobs || [];
   main.innerHTML = `
     <div class="page-head"><div><h1>Dashboard</h1><p>Active work across every project on this machine.</p></div>
       <div class="row"><a class="btn" href="#/ingest">Ingest card</a><a class="btn btn--primary" href="#/projects/new">New project</a></div></div>
@@ -88,6 +90,37 @@ async function viewDashboard() {
       ${stat("Jobs waiting", (d.queue.counts.queued || 0) + (d.queue.counts.running || 0))}
     </div>
     ${p.missing ? `<div class="alert" style="margin-bottom:var(--space-5)">${fmt.n(p.missing)} originals are not where they were imported from. Reconnect the drive, or open the project and use Relink… to point Flow at the folder's new location.</div>` : ""}
+    <div class="dash-grid">
+      <div class="panel"><div class="panel__title">Batches in progress</div>
+        ${batches.length ? batches.map((b) => `<div class="dash-row">
+          <div class="row" style="justify-content:space-between"><span><strong>${esc(b.name)}</strong> <span class="muted">· ${esc(b.project_name)}</span></span>
+            <span class="badge">${esc(b.status)}</span></div>
+          <div class="progress__track" title="${b.exported}/${b.asset_count} exported"><div class="progress__fill" style="width:${pct(b.exported, b.asset_count)}"></div></div>
+          <div class="mono muted dash-meta">${fmt.n(b.picks)} picks · ${fmt.n(b.edited)} edited · ${fmt.n(b.exported)}/${fmt.n(b.asset_count)} exported</div>
+          <div class="row"><a class="btn btn--sm" href="#/cull/${b.project_id}">Cull</a><a class="btn btn--sm" href="#/deliver/${b.project_id}/${b.id}">Deliver</a></div>
+        </div>`).join("") : `<p class="muted">No batches yet. Add photos to a batch in Cull.</p>`}
+      </div>
+      <div class="panel"><div class="panel__title">Recent exports</div>
+        ${exports.length ? exports.map((e) => {
+          const done = e.counts.done || 0, failed = e.counts.failed || 0;
+          return `<div class="dash-row">
+            <div class="row" style="justify-content:space-between"><strong>${esc(e.name)}</strong>
+              <span class="mono muted">${esc(e.status.replaceAll("_", " "))}</span></div>
+            <div class="progress__track"><div class="progress__fill" style="width:${pct(done + failed, e.total)}"></div></div>
+            <div class="mono muted dash-meta">${done}/${e.total} written${failed ? ` · <span style="color:var(--danger)">${failed} failed</span>` : ""}
+              · ${esc((e.format || "").toUpperCase())}${e.long_edge ? ` ${e.long_edge}px` : " full size"} · ${fmt.date(e.created_at)}</div>
+            <div class="mono muted dash-meta" title="Export folder">${esc(e.dest_dir)}</div>
+            <div class="row"><a class="btn btn--sm" href="#/deliver/${e.project_id}${e.batch_id ? "/" + e.batch_id : ""}">Open Deliver</a></div>
+          </div>`;
+        }).join("") : `<p class="muted">No exports yet. Use Deliver to export a batch.</p>`}
+      </div>
+    </div>
+    <div class="panel" style="margin-bottom:var(--space-5)"><div class="panel__title"><span>Active jobs</span><a href="#/jobs" style="color:var(--cyan-ink);text-transform:none;letter-spacing:0">All jobs</a></div>
+      ${activeJobs.length ? `<table class="table"><thead><tr><th>Kind</th><th>Project</th><th>Status</th><th>Progress</th><th>Updated</th></tr></thead><tbody>
+        ${activeJobs.map((j) => `<tr><td>${esc(j.kind)}</td><td>${esc(j.project_name || "—")}</td><td>${esc(j.status)}</td>
+          <td>${j.progress != null ? Math.round(j.progress * 100) + "%" : ""}</td><td>${fmt.date(j.updated_at)}</td></tr>`).join("")}
+      </tbody></table>` : `<p class="muted">Nothing running or queued.${d.queue.counts.failed ? ` ${fmt.n(d.queue.counts.failed)} failed job${d.queue.counts.failed === 1 ? "" : "s"} can be retried from the queue bar.` : ""}</p>`}
+    </div>
     <div class="panel"><div class="panel__title">Recent imports</div>
       ${d.recent_imports.length ? `<table class="table"><thead><tr><th>Project</th><th>Folder</th><th>Status</th><th>Added</th><th>Duplicates</th><th>When</th></tr></thead><tbody>
         ${d.recent_imports.map((i) => `<tr><td><a href="#/cull/${i.project_id}" style="color:var(--cyan-ink)">${esc(i.project_name)}</a></td><td>${esc(i.source_path)}</td><td>${esc(i.status)}</td><td>${fmt.n(i.files_added)}</td><td>${fmt.n(i.duplicates)}</td><td>${fmt.date(i.created_at)}</td></tr>`).join("")}
