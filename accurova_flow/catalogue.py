@@ -38,6 +38,31 @@ def list_clients(conn: sqlite3.Connection) -> list[dict]:
     return [dict(r) for r in conn.execute("SELECT * FROM clients ORDER BY name COLLATE NOCASE")]
 
 
+def get_client(conn: sqlite3.Connection, client_id: str) -> dict:
+    row = conn.execute("SELECT * FROM clients WHERE id = ?", (client_id,)).fetchone()
+    if row is None:
+        raise NotFound("Client not found.")
+    return dict(row)
+
+
+def update_client(conn: sqlite3.Connection, client_id: str, **fields: Any) -> dict:
+    """Edit a client; only the fields given are changed."""
+    get_client(conn, client_id)
+    values: dict[str, Any] = {}
+    if "name" in fields:
+        name = (fields["name"] or "").strip()
+        if not name:
+            raise Invalid("Client name is required.")
+        values["name"] = name
+    for key in ("company", "email", "phone", "notes"):
+        if key in fields:
+            value = fields[key]
+            values[key] = (str(value).strip() or None) if value is not None else None
+    if values:
+        db.update(conn, "clients", client_id, values)
+    return get_client(conn, client_id)
+
+
 def create_project(conn: sqlite3.Connection, name: str, event_date: str | None = None,
                    genre: str = "general_event", client_id: str | None = None, notes: str | None = None) -> dict:
     name = (name or "").strip()
@@ -86,6 +111,36 @@ def set_project_cover(conn: sqlite3.Connection, project_id: str, asset_id: str |
             raise Invalid("A rejected photo can't be the cover.")
     db.update(conn, "projects", project_id, {"cover_asset_id": asset_id})
     return {"cover_asset_id": asset_id}
+
+
+def update_project(conn: sqlite3.Connection, project_id: str, **fields: Any) -> dict:
+    """Edit or rename a project; only the fields given are changed."""
+    get_project(conn, project_id)
+    values: dict[str, Any] = {}
+    if "name" in fields:
+        name = (fields["name"] or "").strip()
+        if not name:
+            raise Invalid("Project name is required.")
+        values["name"] = name
+    if "genre" in fields:
+        genre = fields["genre"] or ""
+        if genre not in GENRES:
+            raise Invalid(f"Unknown genre {genre}.")
+        values["genre"] = genre
+    if "event_date" in fields:
+        date = (fields["event_date"] or "").strip() or None
+        values["event_date"] = date
+    if "client_id" in fields:
+        client_id = fields["client_id"] or None
+        if client_id and not conn.execute("SELECT 1 FROM clients WHERE id = ?", (client_id,)).fetchone():
+            raise Invalid("Client not found.")
+        values["client_id"] = client_id
+    if "notes" in fields:
+        notes = fields["notes"]
+        values["notes"] = (str(notes).strip() or None) if notes is not None else None
+    if values:
+        db.update(conn, "projects", project_id, values)
+    return get_project(conn, project_id)
 
 
 def list_projects(conn: sqlite3.Connection, include_archived: bool = False) -> list[dict]:

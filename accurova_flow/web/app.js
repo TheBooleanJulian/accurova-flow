@@ -131,24 +131,96 @@ async function viewDashboard() {
 // ------------------------------------------------------------------ projects
 
 async function viewProjects(showNew) {
-  const projects = await api("/api/projects");
+  const [projects, clients] = await Promise.all([api("/api/projects"), api("/api/clients")]);
   main.innerHTML = `
     <div class="page-head"><div><h1>Projects</h1><p>One project per shoot or event.</p></div>
       <button class="btn btn--primary" id="new-project">New project</button></div>
     ${projects.length ? `<div class="cards">${projects.map((p) => `
-      <a class="card-link" href="#/cull/${p.id}"><div class="panel project-card">
-        <div class="project-card__cover">${p.cover_id ? `<img loading="lazy" decoding="async" src="/api/assets/${p.cover_id}/thumb.jpg" alt="">`
-          : `<span class="muted">${p.asset_count ? "Previews on the way…" : "No photos yet"}</span>`}</div>
-        <div class="panel__title"><span>${esc(GENRES[p.genre] || p.genre)}</span><span class="mono">${fmt.day(p.event_date)}</span></div>
-        <div style="font:600 18px/24px var(--font-display);letter-spacing:.04em">${esc(p.name)}</div>
-        <div class="muted">${esc(p.client_name || "No client")}</div>
-        <div class="row mono muted" style="margin-top:var(--space-3);font-size:11.5px">
-          <span>${fmt.n(p.asset_count)} photos</span><span>${fmt.n(p.picks)} picks</span><span>${fmt.n(p.rejects)} rejects</span>
-          ${p.asset_count && p.previews_ready < p.asset_count ? `<span>${fmt.n(p.previews_ready)}/${fmt.n(p.asset_count)} previews</span>` : ""}
-        </div></div></a>`).join("")}</div>`
-      : `<div class="panel empty">No projects yet.</div>`}`;
+      <div class="panel project-card">
+        <a class="card-link" href="#/cull/${p.id}">
+          <div class="project-card__cover">${p.cover_id ? `<img loading="lazy" decoding="async" src="/api/assets/${p.cover_id}/thumb.jpg" alt="">`
+            : `<span class="muted">${p.asset_count ? "Previews on the way…" : "No photos yet"}</span>`}</div>
+          <div class="panel__title"><span>${esc(GENRES[p.genre] || p.genre)}</span><span class="mono">${fmt.day(p.event_date)}</span></div>
+          <div style="font:600 18px/24px var(--font-display);letter-spacing:.04em">${esc(p.name)}</div>
+          <div class="muted">${esc(p.client_name || "No client")}</div>
+          <div class="row mono muted" style="margin-top:var(--space-3);font-size:11.5px">
+            <span>${fmt.n(p.asset_count)} photos</span><span>${fmt.n(p.picks)} picks</span><span>${fmt.n(p.rejects)} rejects</span>
+            ${p.asset_count && p.previews_ready < p.asset_count ? `<span>${fmt.n(p.previews_ready)}/${fmt.n(p.asset_count)} previews</span>` : ""}
+          </div>
+        </a>
+        <div class="row" style="margin-top:var(--space-3)"><button class="btn btn--sm" data-edit-project="${p.id}">Edit</button></div>
+      </div>`).join("")}</div>`
+      : `<div class="panel empty">No projects yet.</div>`}
+    <div class="panel" style="margin-top:var(--space-5)"><div class="panel__title">Clients</div>
+      ${clients.length ? `<table class="table"><thead><tr><th>Name</th><th>Company</th><th>Email</th><th>Phone</th><th></th></tr></thead><tbody>
+        ${clients.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.company || "—")}</td><td>${esc(c.email || "—")}</td><td>${esc(c.phone || "—")}</td>
+          <td><button class="btn btn--sm" data-edit-client="${c.id}">Edit</button></td></tr>`).join("")}
+      </tbody></table>` : `<p class="muted">No clients yet. Type a client name when creating a project.</p>`}
+    </div>`;
   $("#new-project").onclick = openNewProject;
+  main.querySelectorAll("[data-edit-project]").forEach((b) => (b.onclick = () => openProjectEdit(projects.find((p) => p.id === b.dataset.editProject))));
+  main.querySelectorAll("[data-edit-client]").forEach((b) => (b.onclick = () => openClientEdit(clients.find((c) => c.id === b.dataset.editClient))));
   if (showNew || !projects.length) openNewProject();
+}
+
+function openProjectEdit(p) {
+  const dlg = $("#dialog");
+  dlg.innerHTML = `<form method="dialog" class="dialog__form">
+    <div class="dialog__body">
+      <h2 class="panel__title" style="margin:0">Edit project</h2>
+      <label class="field"><span class="field__label label">Project name</span><input class="input" name="name" required value="${esc(p.name)}"></label>
+      <div class="row">
+        <label class="field"><span class="field__label label">Event date</span><input class="input" type="date" name="event_date" value="${esc(p.event_date || "")}"></label>
+        <label class="field"><span class="field__label label">Genre</span><select class="input select" name="genre">${Object.entries(GENRES).map(([k, v]) => `<option value="${k}" ${k === p.genre ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      </div>
+      <label class="field"><span class="field__label label">Client</span><input class="input" name="client_name" value="${esc(p.client_name || "")}" placeholder="Client or company (optional)"></label>
+      <label class="field"><span class="field__label label">Notes</span><textarea class="input" name="notes" rows="3">${esc(p.notes || "")}</textarea></label>
+    </div>
+    <div class="dialog__foot"><button class="btn btn--ghost" value="cancel" formnovalidate>Cancel</button><button class="btn btn--primary" value="ok">Save</button></div>
+  </form>`;
+  dlg.showModal();
+  dlg.querySelector("[name=name]").focus();
+  dlg.querySelector("form").onsubmit = async (e) => {
+    if (e.submitter?.value !== "ok") return;
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    try {
+      await api(`/api/projects/${p.id}`, { method: "PATCH", body: f });
+      dlg.close();
+      toast("Project updated.");
+      viewProjects();
+    } catch (err) { toast(err.message, true); }
+  };
+}
+
+function openClientEdit(c) {
+  const dlg = $("#dialog");
+  dlg.innerHTML = `<form method="dialog" class="dialog__form">
+    <div class="dialog__body">
+      <h2 class="panel__title" style="margin:0">Edit client</h2>
+      <label class="field"><span class="field__label label">Name</span><input class="input" name="name" required value="${esc(c.name)}"></label>
+      <label class="field"><span class="field__label label">Company</span><input class="input" name="company" value="${esc(c.company || "")}"></label>
+      <div class="row">
+        <label class="field"><span class="field__label label">Email</span><input class="input" name="email" value="${esc(c.email || "")}"></label>
+        <label class="field"><span class="field__label label">Phone</span><input class="input" name="phone" value="${esc(c.phone || "")}"></label>
+      </div>
+      <label class="field"><span class="field__label label">Notes</span><textarea class="input" name="notes" rows="3">${esc(c.notes || "")}</textarea></label>
+    </div>
+    <div class="dialog__foot"><button class="btn btn--ghost" value="cancel" formnovalidate>Cancel</button><button class="btn btn--primary" value="ok">Save</button></div>
+  </form>`;
+  dlg.showModal();
+  dlg.querySelector("[name=name]").focus();
+  dlg.querySelector("form").onsubmit = async (e) => {
+    if (e.submitter?.value !== "ok") return;
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    try {
+      await api(`/api/clients/${c.id}`, { method: "PATCH", body: f });
+      dlg.close();
+      toast("Client updated.");
+      viewProjects();
+    } catch (err) { toast(err.message, true); }
+  };
 }
 
 function openNewProject() {

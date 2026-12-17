@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.17.0 (2026-12-18)
+
+- **Projects and clients can be edited** (P1-03b): each project card has **Edit** for name, event date, genre, client and notes. The Projects page lists clients with **Edit** for their name, company, email, phone and notes. Changing a project's client to a new name creates that client; clearing it removes the association.
+- **Seed command** (P1-03b): `python -m accurova_flow.seed` applies pending migrations and ensures the six starter presets and three starter export profiles exist. Safe to run repeatedly; no client or project data is ever seeded.
+
 ## 0.16.0 (2026-12-18)
 
 - **Batch rename for exports** (P1-18): in Deliver, every finished export has **Rename…**. It brings over Exifinator's renamer: find and replace, remove text (literal or regular expression), prepend/append, case, the event preset (`<date>_<event>_Photo By <photographer>_<name>`), sequential numbering and extension override.

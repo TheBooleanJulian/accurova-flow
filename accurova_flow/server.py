@@ -39,6 +39,23 @@ class ProjectIn(BaseModel):
     notes: str | None = None
 
 
+class ProjectPatch(BaseModel):
+    name: str | None = None
+    event_date: str | None = None
+    genre: str | None = None
+    client_id: str | None = None
+    client_name: str | None = None
+    notes: str | None = None
+
+
+class ClientPatch(BaseModel):
+    name: str | None = None
+    company: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    notes: str | None = None
+
+
 class CoverIn(BaseModel):
     asset_id: str | None = None
 
@@ -308,6 +325,10 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
     def clients(conn: sqlite3.Connection = Conn):
         return catalogue.list_clients(conn)
 
+    @app.patch("/api/clients/{client_id}")
+    def patch_client(client_id: str, body: ClientPatch, conn: sqlite3.Connection = Conn):
+        return guard(catalogue.update_client, conn, client_id, **body.model_dump(exclude_unset=True))
+
     @app.get("/api/projects")
     def projects(archived: bool = False, conn: sqlite3.Connection = Conn):
         return catalogue.list_projects(conn, include_archived=archived)
@@ -320,6 +341,18 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
                                     (body.client_name.strip(),)).fetchone()
             client_id = existing["id"] if existing else guard(catalogue.create_client, conn, body.client_name)["id"]
         return guard(catalogue.create_project, conn, body.name, body.event_date, body.genre, client_id, body.notes)
+
+    @app.patch("/api/projects/{project_id}")
+    def patch_project(project_id: str, body: ProjectPatch, conn: sqlite3.Connection = Conn):
+        data = body.model_dump(exclude_unset=True)
+        if "client_name" in data:
+            client_name = (data.pop("client_name") or "").strip()
+            if client_name:
+                existing = conn.execute("SELECT id FROM clients WHERE name = ? COLLATE NOCASE", (client_name,)).fetchone()
+                data["client_id"] = existing["id"] if existing else guard(catalogue.create_client, conn, client_name)["id"]
+            else:
+                data["client_id"] = None
+        return guard(catalogue.update_project, conn, project_id, **data)
 
     @app.get("/api/projects/{project_id}")
     def project(project_id: str, conn: sqlite3.Connection = Conn):
