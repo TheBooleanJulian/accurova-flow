@@ -14,6 +14,8 @@ writes anything: Flow never writes next to originals without Julian's go-ahead (
 
 from __future__ import annotations
 
+import io
+import os
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -123,3 +125,129 @@ def read_for(original: Path) -> XmpData | None:
     except OSError:
         return None
     return None
+
+
+# --------------------------------------------------------------------------- writing (D25, approved 2026-12-19)
+
+_LABEL_NAMES = {"red": "Red", "yellow": "Yellow", "green": "Green", "blue": "Blue", "purple": "Purple"}
+_DEFAULT_NS = {
+    "x": NS["x"], "rdf": NS["rdf"], "xmp": NS["xmp"], "dc": NS["dc"],
+    "crs": "http://ns.adobe.com/camera-raw-settings/1.0/",
+}
+NEW_PACKET = """<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Accurova Flow">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>"""
+
+
+def target_sidecar(original: Path) -> Path:
+    """The sidecar Flow writes: the existing one if present, else `name.xmp` beside the RAW."""
+    return sidecar_for(original) or original.with_suffix(".xmp")
+
+
+def _register_namespaces(raw: bytes) -> None:
+    try:
+        for _, (prefix, uri) in ET.iterparse(io.BytesIO(raw), events=("start-ns",)):
+            if prefix and not re.fullmatch(r"ns\d+", prefix):
+                try:
+                    ET.register_namespace(prefix, uri)
+                except ValueError:
+                    pass
+    except ET.ParseError:
+        pass
+
+
+def _update_description(desc: ET.Element, data: XmpData) -> None:
+    xmp = f"{{{NS['xmp']}}}"
+    # Flow owns rating (with -1 = rejected), label and keywords; all other
+    # Lightroom/Adobe fields (develop settings, copyright, dates...) are kept.
+    for tag in ("Rating", "Label"):
+        attr = f"{xmp}{tag}"
+        if attr in desc.attrib:
+            del desc.attrib[attr]
+        for child in list(desc.findall(f"xmp:{tag}", NS)):
+            desc.remove(child)
+    desc.set(f"{xmp}Rating", "-1" if data.rejected else str(max(0, min(5, int(data.rating or 0)))))
+    if data.label:
+        desc.set(f"{xmp}Label", _LABEL_NAMES.get(data.label.lower(), data.label))
+    for subject in list(desc.findall("dc:subject", NS)):
+        desc.remove(subject)
+    if data.keywords:
+        subject = ET.SubElement(desc, f"{{{NS['dc']}}}subject")
+        bag = ET.SubElement(subject, f"{{{NS['rdf']}}}Bag")
+        for word in data.keywords:
+            li = ET.SubElement(bag, f"{{{NS['rdf']}}}li")
+            li.text = word
+
+
+def render_packet(data: XmpData, existing: bytes | None = None) -> tuple[bytes, bool]:
+    """Updated packet bytes and whether an existing sidecar was parsed and preserved."""
+    preserved = False
+    root = None
+    if existing:
+        try:
+            _register_namespaces(existing)
+            root = ET.fromstring(existing)
+            preserved = True
+        except ET.ParseError:
+            root = None
+    if root is None:
+        for prefix, uri in _DEFAULT_NS.items():
+            ET.register_namespace(prefix, uri)
+        # Re-parse the inner xmpmeta cleanly (strip processing instructions)
+        root = ET.fromstring(NEW_PACKET.split("?>", 1)[1].rsplit("<?", 1)[0])
+    rdf = root.find("rdf:RDF", NS)
+    if rdf is None:
+        rdf = ET.SubElement(root, f"{{{NS['rdf']}}}RDF")
+    descs = list(root.iter(f"{{{NS['rdf']}}}Description"))
+    if descs:
+        desc = descs[0]
+    else:
+        desc = ET.SubElement(rdf, f"{{{NS['rdf']}}}Description")
+        desc.set(f"{{{NS['rdf']}}}about", "")
+    _update_description(desc, data)
+    body = ET.tostring(root, encoding="utf-8", xml_declaration=False).decode("utf-8")
+    packet = f'<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>\n{body}\n<?xpacket end="w"?>'
+    return packet.encode("utf-8"), preserved
+
+
+def write_for(original: Path, *, rating: int = 0, rejected: bool = False, label: str | None = None,
+              keywords: list[str] | None = None) -> tuple[str, Path | None]:
+    """Write/merge Flow's rating, reject, label and keywords into the RAW's XMP sidecar.
+
+    Returns (status, sidecar): status is "unchanged", "created", "updated", "skipped" or
+    "failed". The RAW itself is never opened for writing. Non-RAW originals are skipped
+    because Lightroom stores their metadata embedded in the file (read-only in Flow).
+    """
+    if original.suffix.lower() in (".jpg", ".jpeg", ".tif", ".tiff", ".dng"):
+        return "skipped", None
+    desired = XmpData(rating=0 if rejected else max(0, min(5, int(rating or 0))), rejected=bool(rejected),
+                      label=label.lower() if label else None,
+                      keywords=[str(k).strip() for k in (keywords or []) if str(k).strip()])
+    side = target_sidecar(original)
+    try:
+        existed = side.is_file()
+        if existed:
+            st = side.stat()
+            if st.st_size > MAX_BYTES:
+                return "failed", side
+            old = parse(side.read_bytes())
+            if (old.rating or 0) == (desired.rating or 0) and old.rejected == desired.rejected \
+                    and old.label == desired.label and old.keywords == desired.keywords:
+                return "unchanged", side
+            existing = side.read_bytes()
+        else:
+            existing = None
+        packet, preserved = render_packet(desired, existing)
+        tmp = side.with_name(side.name + ".part")
+        tmp.write_bytes(packet)
+        os.replace(tmp, side)
+        if not existed:
+            return "created", side
+        return "updated", side
+    except OSError:
+        return "failed", side
