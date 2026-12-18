@@ -39,7 +39,7 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-03b ✅ | Edit and rename projects and clients; seed command | Edits persist; seed is idempotent | S |
 | P1-04 ✅ | Import a folder by reference: recursive, resumable, dedupe by fingerprint | Re-import adds nothing; interrupted scan resumes; originals untouched (tests) | M |
 | P1-05 ✅ | EXIF extraction (camera, lens, exposure, capture time with offset) | Values match the file; orientation handled | S |
-| P1-05b | Lens names from Nikon maker notes via ExifTool when EXIF `LensModel` is empty | D850 files show the lens | S |
+| P1-05b ✅ | Lens names from Nikon maker notes via ExifTool when EXIF `LensModel` is empty | D850 files show the lens | S |
 | P1-06 ✅ | Thumbnails and 2048 px previews from embedded JPEGs, LibRaw fallback | Atomic writes; failed decode flagged, not fatal | S |
 | P1-07 ✅ | Persistent job queue: priority, progress, pause, resume, retry, cancel, recovery | Tests for retry, permanent failure, lease recovery, cancel | M |
 | P1-08 ✅ | Cull grid and loupe: ratings, pick/reject, colour labels, multi-select, keyboard | Lightroom-style keys; flags never touch files | M |

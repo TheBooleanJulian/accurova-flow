@@ -4,7 +4,7 @@
 
 **Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
 
-![Version](https://img.shields.io/badge/version-0.20.0-00E5FF)
+![Version](https://img.shields.io/badge/version-0.21.0-00E5FF)
 ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/-FastAPI-009688?logo=fastapi&logoColor=white)
 ![LibRaw](https://img.shields.io/badge/RAW-LibRaw%200.22-00E5FF)
@@ -22,7 +22,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## Status
 
-**Phase 0 done, Phase 1 under way (v0.20.0).** What works today and what doesn't:
+**Phase 0 done, Phase 1 under way (v0.21.0).** What works today and what doesn't:
 
 | Works | Not yet |
 |---|---|
@@ -33,7 +33,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 | **Dashboard:** per-batch progress (picks, edited, exported), recent exports, active jobs and recent imports | |
 | Import a folder (RAW, JPEG, TIFF) by reference, with subfolders and external drives | Card ingest on a real D850 card and slow USB reader: not yet tried |
 | Resumable imports, duplicate detection, full-file hashes in the background | LUT (.cube) files: P1-15b |
-| EXIF: camera, lens, exposure, capture time (UTC when the offset is known) | Watermarks and galleries (Phase 2) |
+| EXIF: camera, lens (falling back to ExifTool maker notes when `LensModel` is empty), exposure, capture time (UTC when the offset is known) | Watermarks and galleries (Phase 2) |
 | Thumbnails and 2048 px previews from the RAW's embedded JPEG (LibRaw fallback) | Face-based culling: Phase 3 |
 | Cull grid and loupe: stars, pick/reject, colour labels, multi-select, Lightroom-style keys | Galleries, proofing, delivery: Phase 2 |
 | Sharpness and clipping scores, "soft" marker, softest-first sort; burst stacks (K) with the sharpest frame on top and "Pick best"; **culling profiles per genre** with editable sharpness / clipping / brightness weights, **Best first** profile ranking (Cull → Profile…) | AI retouching: Phase 3 |
