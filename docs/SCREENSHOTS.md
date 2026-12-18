@@ -1,6 +1,6 @@
 # Screenshots
 
-Captured on 2026-12-18 from **Accurova Flow v0.18.0** in the dark theme, with a demo project
+Captured on 2026-12-18 from **Accurova Flow v0.18.0–v0.19.0** in the dark theme, with a demo project
 (`Demo Gala 2026`, 4 photos, 1 batch, 1 finished export, 3 people groups). The demo
 photographs are public-domain US government portraits and a NASA Earth photograph, used only
 as test data — **no client photos or client data appear here**.
@@ -17,8 +17,9 @@ jobs, recent imports and the photo totals across active projects.
 ![Cull grid with flags, ratings, colour labels, inspector and toolbar](screenshots/cull.jpg)
 
 The keyboard-first cull grid: pick / reject flags, star ratings, colour labels, the inspector
-with EXIF and quality scores, project cover control, batch controls, Lightroom XMP import,
-Relink… and burst tools. "Softest first" sorts by sharpness.
+with EXIF, quality scores and profile rank, project cover control, batch controls, Lightroom XMP
+import, Relink…, burst tools, sort modes (Capture order / Best first / Softest first) and
+**Profile…** for editing the genre's culling weights (sharpness, clipping, brightness).
 
 ## Develop
 

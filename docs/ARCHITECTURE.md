@@ -56,7 +56,7 @@ The brief's package list maps onto Python modules. Each module depends only on t
 | workflow | `accurova_flow/jobs.py` | Durable queue, retries, pause, cancel, recovery | db | Built |
 | image-engine | `accurova_flow/imaging.py` | File types, fingerprints, EXIF, decoding, previews, quality metrics | Pillow, rawpy, numpy | Built (browse); develop render in P1-12 |
 | storage | `accurova_flow/pipeline.py` | Import scan, relink, preview and hash jobs, cache layout | imaging, jobs, db | Built |
-| (catalogue) | `accurova_flow/catalogue.py` | Clients, projects, assets, culling, batches, dashboard | db | Built |
+| (catalogue) | `accurova_flow/catalogue.py`, `culling.py` | Clients, projects, assets, culling, batches, dashboard; per-genre culling profiles and ranking | db | Built |
 | editing | `accurova_flow/develop/` | Recipes, operations, render pipeline, presets, LUTs, sync modes | imaging, db | P1-12 to P1-16 |
 | export | `accurova_flow/export.py` | Full-res render jobs, formats, naming templates, manifests, ExifTool writes | develop, jobs | P1-17 |
 | ai-engine | `accurova_flow/ai/` | Local face detection/embeddings and people groups (`faces.py`, built v0.18.0); later ONNX sessions, segmentation and inpainting | opencv | Faces built; rest Phase 3 |

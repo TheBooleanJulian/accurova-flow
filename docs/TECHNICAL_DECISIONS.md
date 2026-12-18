@@ -249,6 +249,17 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - **Grouping.** `faces` has an incremental cosine-similarity grouping threshold of 0.363 (SFace's own same-identity threshold). Existing assignments are preserved, so names and merges survive later scans; new photos are scanned only and can join an existing person or start a new unnamed one. `face_scans` remembers zero-face photos too. Manual controls: rename, merge a group into another, hide, remove a photo from a group (its faces are marked ignored). People are project-scoped.
 - **LuxSync delivery (v1, no LuxSync change).** **Export for LuxSync…** creates one normal Flow export job per named person into `<root>/<Person Name>/` (default `Export/People/` beside the shoot; rejects and unnamed groups skipped; same-name folders get " (2)"). The root folder is uploaded to Google Drive and opened in LuxSync; LuxSync-v3's existing recursive gallery and Folder View already show each subfolder as a person folder, where clients select photos or Download All. Photos with several people are duplicated across those person folders; avoiding that would need a people manifest/filter in LuxSync later. Originals are never touched.
 
+<a id="d29"></a>
+## D29. Culling profiles per genre (accepted, 2026-12-18)
+
+- **Profiles are per genre**, stored in `culling_profiles` (migration 0011), with weights 0–100 for `sharpness`, `clipping` and `brightness`; defaults ship for corporate event, concert, portrait, product, general event and convention. Editing a profile applies to every project of that genre; changing a project's genre re-ranks it.
+- **Score 0..1** = weighted mean of:
+  - sharpness: `log1p(sharpness) / log1p(max sharpness in the project)` (0 when unknown);
+  - clipping: `max(0, 1 − 4 × (clipped_highlights + clipped_shadows))` (percentages of the frame);
+  - brightness: `max(0, 1 − |mean_luma − 0.48| / 0.48)`.
+  Rank is 1 = best; ties keep capture order. Scores are attached to every `list_assets` row (`rank_score`, `rank`) and recomputed on the fly, so weights and genre changes take effect immediately; no stored ranks to go stale.
+- **UI/API:** `GET /api/culling-profiles`, `PUT /api/culling-profiles/{genre}` (validated: weights 0–100, at least one above zero, no unknown keys); Cull → Profile… edits the genre/weights, sort select has Capture order / Best first (profile) / Softest first, inspector shows rank and score. Face signals are planned for Phase 3 (`faces` weight later).
+
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)
 
