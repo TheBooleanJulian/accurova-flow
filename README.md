@@ -4,7 +4,7 @@
 
 **Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
 
-![Version](https://img.shields.io/badge/version-0.21.0-00E5FF)
+![Version](https://img.shields.io/badge/version-0.22.0-00E5FF)
 ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/-FastAPI-009688?logo=fastapi&logoColor=white)
 ![LibRaw](https://img.shields.io/badge/RAW-LibRaw%200.22-00E5FF)
@@ -22,7 +22,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## Status
 
-**Phase 0 done, Phase 1 under way (v0.21.0).** What works today and what doesn't:
+**Phase 0 done, Phase 1 under way (v0.22.0).** What works today and what doesn't:
 
 | Works | Not yet |
 |---|---|
@@ -68,6 +68,13 @@ Needs Python 3.11 or newer.
 **Windows:** double-click `Run Accurova Flow.bat`. The first run creates `.venv`, installs the requirements and adds **Accurova Flow** shortcuts to the Desktop and Start menu; after that, start it like any program. Flow opens in its own window (Edge WebView2), with no console. Closing the window stops it. Starting it again while it is open just opens another window onto the running copy. Problems are written to `data/flow.log`.
 
 Flow picks its own port (47615 when free, otherwise any free one), holds it exclusively and checks that the window shows Flow itself, so it never opens another local project. `FLOW_PORT` asks for a specific port. Every start also checks `requirements.txt` and installs anything new after a `git pull`.
+
+**Packaged Windows build (no Python setup):** from the repo with the dev requirements installed:
+```powershell
+.\.venv\Scripts\python -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python scripts\build_exe.py
+```
+This produces `dist\Accurova Flow\Accurova Flow.exe` (one-folder PyInstaller build with the UI, migrations, rawpy, OpenCV and WebView2 shell bundled; requires WebView2/Edge on Windows 10/11). Run or distribute the whole `Accurova Flow` folder.
 
 **Any platform:**
 
