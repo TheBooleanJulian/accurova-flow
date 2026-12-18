@@ -4,7 +4,7 @@
 
 **Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
 
-![Version](https://img.shields.io/badge/version-0.19.0-00E5FF)
+![Version](https://img.shields.io/badge/version-0.20.0-00E5FF)
 ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/-FastAPI-009688?logo=fastapi&logoColor=white)
 ![LibRaw](https://img.shields.io/badge/RAW-LibRaw%200.22-00E5FF)
@@ -22,7 +22,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## Status
 
-**Phase 0 done, Phase 1 under way (v0.19.0).** What works today and what doesn't:
+**Phase 0 done, Phase 1 under way (v0.20.0).** What works today and what doesn't:
 
 | Works | Not yet |
 |---|---|
@@ -42,7 +42,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 | **Presets:** six starters plus your own, before/after view on your photos, spin off your own version of any preset, Amount slider, hover to preview in Develop, favourites, import/export. **Batch sync:** adaptive (keeps each photo's exposure and white balance, optional brightness matching), full or selective | |
 | **Deliver:** export a batch, the picks or the shoot at full size or resized, as JPEG/TIFF/PNG named after the camera file (`850_8885.NEF` → `Accurova_850_8885.jpg`) or any template, sRGB, capture metadata and copyright; never overwrites; manifest with SHA-256; resumes after a restart | |
 | **Batch rename exports:** Exifinator's rules including the event preset, live preview, never renames originals, never overwrites, rewrites the manifest, undo last batch | |
-| **People (local faces):** scan a project, group photos by person, name/merge/hide/remove photos; export one folder per named person for LuxSync Folder View | Face-based culling and AI retouching (Phase 3) |
+| **People (local faces):** scan a project, group photos by person, name/merge/hide/remove photos; optional `_people.json` in a single export folder for LuxSync's People filter (named or unnamed groups, no duplicate photos) | Face-based culling and AI retouching (Phase 3) |
 | **Develop:** HSL for eight colours, colour grading wheels, texture, clarity, dehaze, sharpening, noise reduction, crop with aspect presets, post-crop vignette and grain, 1:1 zoom rendered from the full-size file; white balance in Kelvin for RAW with an eyedropper, colour warper over a vectorscope with a skin-tone line, auto exposure, auto straighten (vertical lines near the centre first), exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation, tone curve, histogram with clipping, before/after, undo/redo history, copy/paste to many photos; edited thumbnails in the grid | |
 
 The sidebar shows the unbuilt workspaces greyed out with their phase. None of them pretends to work.
@@ -96,7 +96,13 @@ Copyright tagging during ingest needs [ExifTool](https://exiftool.org/) (the sam
 
 Open **People** in the sidebar with a project selected, then click **Scan faces**. Flow detects faces and groups the same person across photos entirely on this machine. The first scan downloads two small OpenCV models (YuNet, MIT; SFace, Apache-2.0; ~39 MB total) into `DATA_DIR/models` once; after that scanning works offline.
 
-Click a person card to name them, merge duplicate or unnamed groups, hide them, or remove a wrong photo from their group. Use **Export for LuxSync…** (on the People page or a person) to queue one full-size export per named person under `<root>/<Person Name>/` (default `Export/People/` beside the shoot; rejects and unnamed groups are skipped). Upload that root folder to Google Drive and open it in LuxSync: LuxSync's recursive gallery and **Folder View** show one folder per person, so clients can open a person and select or download all photos containing them. LuxSync-v3 needs no change for this; photos with several people appear in each of their person folders. Originals are never touched.
+Click a person card to name them, merge duplicate or unnamed groups, hide them, or remove a wrong photo from their group. Naming is optional: **unnamed groups are exported too** (LuxSync shows them as "Person 1", "Person 2"…).
+
+To deliver people to clients, use either:
+- **Export with people…** on the People page: one folder with all non-rejected photos once, plus `_people.json`; or
+- **Deliver → Include face groups for LuxSync** on any export (ticked by default when groups exist), so batches and picks can carry people too.
+
+Upload that one folder to Google Drive and open it in LuxSync: a **People** strip appears above the gallery. Clicking a face card filters the same grid to photos containing that person, where clients select photos or use Download Selected / Download All. Photos with several people are listed under each person but stored only once. Originals are never touched; `_people.json` holds only names (optional), filenames and cover face boxes — no face embeddings or face data leave the workstation. Face matching stays in Flow.
 
 ### Develop keys
 

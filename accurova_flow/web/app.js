@@ -807,12 +807,11 @@ async function viewPeople(projectId, personId) {
 
   const data = await api(`/api/projects/${projectId}/people`);
   const scan = data.scan, people = data.people;
-  const named = people.some((p) => p.name);
   main.innerHTML = `
-    <div class="page-head"><div><h1>People</h1><p>Photos grouped by face on this machine. Names and groups stay local; exports contain only photos.</p></div>
+    <div class="page-head"><div><h1>People</h1><p>Photos grouped by face on this machine, named or not. Groups are published to LuxSync as one gallery with a tiny <span class="mono">_people.json</span>; photos are never duplicated.</p></div>
       <div class="row">
         <button class="btn btn--sm" id="people-scan" title="Find faces in new photos and group them into people">${scan.scanned < scan.total ? "Scan faces" : "Scan new faces"}</button>
-        <button class="btn btn--sm btn--primary" id="people-export" ${named ? "" : "disabled"} title="Export each named person into its own folder for a LuxSync gallery">Export for LuxSync…</button>
+        <button class="btn btn--sm btn--primary" id="people-export" ${people.length ? "" : "disabled"} title="Export one gallery folder with all photos plus _people.json for LuxSync's People filter">Export with people…</button>
       </div></div>
     <div class="panel" style="margin-bottom:var(--space-4)"><div class="row" style="justify-content:space-between">
       <span class="mono muted" style="font-size:12px">${fmt.n(scan.scanned)} of ${fmt.n(scan.total)} photos scanned · ${fmt.n(scan.faces)} faces · ${fmt.n(people.length)} people</span>
@@ -854,18 +853,17 @@ async function viewPeople(projectId, personId) {
   };
   $("#people-export").onclick = async () => {
     const folder = await pickFolder(data.suggested_dest || null, {
-      title: "Export people for LuxSync",
-      ok: "Export people here",
-      hint: "Each named person becomes a folder under this gallery root. Upload it to Google Drive, open it in LuxSync and switch on Folder View: clients pick a person, select photos and download.",
+      title: "Export gallery with people",
+      ok: "Export gallery here",
+      hint: "One folder with every non-rejected photo once, plus _people.json for LuxSync's People filter. Upload this single folder to Google Drive; clients get face-group cards without duplicate photos.",
     });
     if (!folder) return;
     try {
       const r = await api(`/api/projects/${projectId}/people/export`, { method: "POST", body: { dest_dir: folder } });
       const dlg = $("#dialog");
-      const skipped = r.skipped.length ? `<p class="muted" style="font-size:12.5px;margin:0">Skipped: ${r.skipped.map((s) => esc((s.name || "Unnamed") + " (" + s.reason + ")")).join(", ")}.</p>` : "";
-      dlg.innerHTML = `<div class="dialog__body"><h2 class="panel__title" style="margin:0">Exports queued for LuxSync</h2>
-        <p>${r.exports.length} export job${r.exports.length === 1 ? "" : "s"} created under <span class="mono">${esc(r.root)}</span>. They run in the background; when finished, upload that folder to Google Drive and open it in LuxSync. Folder View shows one folder per person for clients to select and download.</p>
-        <ul class="mono" style="font-size:12px;margin:0;padding-left:18px">${r.exports.map((e) => `<li><strong>${esc(e.name)}</strong> — ${fmt.n(e.count)} photo${e.count === 1 ? "" : "s"} → <span class="mono">${esc(e.dest_dir)}</span></li>`).join("")}</ul>${skipped}
+      dlg.innerHTML = `<div class="dialog__body"><h2 class="panel__title" style="margin:0">Gallery export queued</h2>
+        <p>${fmt.n(r.total)} photo${r.total === 1 ? "" : "s"} will be exported to <span class="mono">${esc(r.dest_dir)}</span>, with <span class="mono">_people.json</span> listing ${fmt.n(people.length)} face group${people.length === 1 ? "" : "s"} (named and unnamed). Every photo appears once.</p>
+        <p class="muted" style="font-size:12.5px;margin:0">The export runs in the background. When it finishes, upload that single folder to Google Drive and open it in LuxSync: a People strip appears above the grid.</p>
         </div><div class="dialog__foot"><a class="btn btn--ghost" href="#/deliver/${projectId}" id="pl-open-deliver">Open Deliver</a><button class="btn btn--primary" id="pl-close">Done</button></div>`;
       dlg.showModal();
       $("#pl-close").onclick = () => dlg.close();
@@ -886,9 +884,8 @@ async function viewPersonDetail(projectId, personId, project, isAlive) {
           <input class="input" id="person-name" value="${esc(person.name || "")}" placeholder="e.g. Alice Tan"></label>
         <button class="btn btn--primary" id="person-save">Save name</button>
         <button class="btn btn--sm" id="person-merge" title="Combine another unnamed or duplicate group into this person">Merge…</button>
-        <button class="btn btn--sm btn--ghost" id="person-hide" title="Hide this person from the People list and exports">Hide</button>
-        <button class="btn btn--sm" id="person-export" ${person.name ? "" : "disabled"} title="Export this person's photos into a LuxSync person folder">Export for LuxSync…</button></div>
-        <p class="muted" style="font-size:12px;margin:var(--space-2) 0 0">Faces are matched locally; originals are never changed. Use the × on a photo to take it out of this person's group.</p></div>
+        <button class="btn btn--sm btn--ghost" id="person-hide" title="Hide this person from the People list and exports">Hide</button></div>
+        <p class="muted" style="font-size:12px;margin:var(--space-2) 0 0">Faces are matched locally; originals are never changed. Use the × on a photo to take it out of this person's group. Naming is optional — unnamed groups still appear in exports and LuxSync's People filter.</p></div>
       <div class="panel"><div class="thumbs" style="--thumb:170px">${person.assets.map((a) => `<div class="thumb person-thumb" data-asset="${a.id}" title="Open in Develop">
         ${a.preview_state === "ready" ? `<img loading="lazy" decoding="async" src="/api/assets/${a.id}/thumb.jpg" alt="">` : `<div class="thumb__pending">Rendering…</div>`}
         <button class="person-thumb__remove" data-remove="${a.id}" title="Not this person" aria-label="Not this person">×</button>
@@ -930,16 +927,6 @@ async function viewPersonDetail(projectId, personId, project, isAlive) {
         await api(`/api/people/${personId}`, { method: "PATCH", body: { hidden: true } });
         toast("Person hidden.");
         location.hash = `#/people/${projectId}`;
-      } catch (err) { toast(err.message, true); }
-    };
-    $("#person-export").onclick = async () => {
-      const folder = await pickFolder(null, { title: "Export person for LuxSync", ok: "Export here",
-        hint: "A folder named after this person is created under this gallery root, ready for LuxSync Folder View." });
-      if (!folder) return;
-      try {
-        const r = await api(`/api/projects/${projectId}/people/export`, { method: "POST", body: { dest_dir: folder, person_ids: [personId] } });
-        const e = r.exports[0];
-        toast(e ? `Export queued: ${e.name} → ${e.dest_dir}` : "Nothing to export for this person.");
       } catch (err) { toast(err.message, true); }
     };
     main.querySelectorAll(".person-thumb").forEach((el) => {
@@ -1921,9 +1908,14 @@ async function viewDeliver(projectId, batchId) {
   if (!projects.length) { main.innerHTML = `<div class="panel empty">Create a project and import photos first.</div>`; return; }
   projectId = projectId && projects.some((p) => p.id === projectId) ? projectId : projects[0].id;
   lastProject = projectId;
-  const [project, prof] = await Promise.all([api(`/api/projects/${projectId}`), api("/api/export-profiles")]);
+  const [project, prof, peopleInfo] = await Promise.all([
+    api(`/api/projects/${projectId}`), api("/api/export-profiles"),
+    api(`/api/projects/${projectId}/people`).catch(() => ({ people: [] })),
+  ]);
+  const peopleCount = (peopleInfo.people || []).length;
   $("#context").textContent = `${project.name} · Deliver`;
   const fields = { ...prof.profiles[0].settings };
+  if (fields.include_people == null) fields.include_people = peopleCount > 0;
   let destTouched = false;
 
   main.innerHTML = `
@@ -1958,6 +1950,10 @@ async function viewDeliver(projectId, batchId) {
           <label class="field"><span class="field__label label">Artist</span><input class="input" data-f="artist"></label>
           <label class="field"><span class="field__label label">Copyright</span><input class="input" data-f="copyright"></label>
         </div>
+        <label class="field"><span class="field__label label">People (optional add-on)</span>
+          <span class="row" style="align-items:center;gap:var(--space-2);font-size:13px;line-height:18px">
+            <input type="checkbox" data-f="include_people"> Include face groups for LuxSync (<span class="mono">_people.json</span>)</span>
+          <span class="muted" style="font-size:12px">${peopleCount ? `${fmt.n(peopleCount)} group${peopleCount === 1 ? "" : "s"} scanned in People — clients see face-group cards in LuxSync, every photo appears once.` : "No face groups scanned yet — open People → Scan faces first."}</span></label>
         <label class="field"><span class="field__label label">Export to folder (created if needed)</span>
           <div class="row"><input class="input input--mono" id="ex-dest" style="flex:1"><button class="btn btn--sm" id="ex-browse" type="button">Browse…</button></div></label>
         <div class="deliver-preview mono" id="ex-preview"></div>
@@ -1967,11 +1963,16 @@ async function viewDeliver(projectId, batchId) {
     </div>`;
 
   const formEls = main.querySelectorAll("[data-f]");
-  const fillForm = () => formEls.forEach((el) => { const v = fields[el.dataset.f]; el.value = v == null ? "" : v; });
+  const fillForm = () => formEls.forEach((el) => {
+    const v = fields[el.dataset.f];
+    if (el.type === "checkbox") el.checked = !!v;
+    else el.value = v == null ? "" : v;
+  });
   const readForm = () => {
     formEls.forEach((el) => {
       const k = el.dataset.f;
-      fields[k] = el.type === "number" ? (el.value === "" ? null : Number(el.value)) : el.value;
+      fields[k] = el.type === "checkbox" ? el.checked
+        : el.type === "number" ? (el.value === "" ? null : Number(el.value)) : el.value;
     });
     return { ...fields };
   };
@@ -1984,11 +1985,13 @@ async function viewDeliver(projectId, batchId) {
   let previewTimer = null;
   async function preview() {
     try {
-      const body = { project_id: projectId, ...selection(), profile: readForm(), dest_dir: destTouched ? $("#ex-dest").value : null };
+      const profile = readForm();
+      const body = { project_id: projectId, ...selection(), profile, dest_dir: destTouched ? $("#ex-dest").value : null };
       const p = await api("/api/exports/preview", { method: "POST", body });
       if (!destTouched) $("#ex-dest").value = p.dest_dir;
+      const peopleNote = profile.include_people ? ` · + _people.json (${fmt.n(peopleCount)} group${peopleCount === 1 ? "" : "s"})` : "";
       $("#ex-preview").innerHTML = p.count
-        ? `${fmt.n(p.count)} photo${p.count === 1 ? "" : "s"} → ${p.filenames.map(esc).join(", ")}${p.count > p.filenames.length ? ", …" : ""}`
+        ? `${fmt.n(p.count)} photo${p.count === 1 ? "" : "s"} → ${p.filenames.map(esc).join(", ")}${p.count > p.filenames.length ? ", …" : ""}${peopleNote}`
         : `<span style="color:var(--danger)">No photos match. Pick or add photos to a batch first.</span>`;
       $("#ex-start").disabled = !p.count;
     } catch (err) { $("#ex-preview").innerHTML = `<span style="color:var(--danger)">${esc(err.message)}</span>`; $("#ex-start").disabled = true; }
@@ -2022,7 +2025,7 @@ async function viewDeliver(projectId, batchId) {
       return `<div class="deliver-job">
         <div class="row" style="justify-content:space-between"><strong>${esc(j.name)}</strong><span class="mono muted">${esc(j.status.replaceAll("_", " "))}</span></div>
         <div class="progress__track"><div class="progress__fill" style="width:${pct}%"></div></div>
-        <div class="mono muted deliver-meta">${done}/${j.total} written${failed ? ` · <span style="color:var(--danger)">${failed} failed</span>` : ""} · ${esc(j.profile.format.toUpperCase())}${j.profile.long_edge ? ` ${j.profile.long_edge}px` : " full size"}</div>
+        <div class="mono muted deliver-meta">${done}/${j.total} written${failed ? ` · <span style="color:var(--danger)">${failed} failed</span>` : ""} · ${esc(j.profile.format.toUpperCase())}${j.profile.long_edge ? ` ${j.profile.long_edge}px` : " full size"}${j.profile.include_people ? " · + People" : ""}</div>
         <div class="mono deliver-meta" title="Export folder">${esc(j.dest_dir)}</div>
         ${j.manifest_path ? `<div class="mono muted deliver-meta">Manifest: ${esc(j.manifest_path.split(/[\\/]/).pop())}</div>` : ""}
         ${j.errors.length ? `<div class="mono deliver-meta" style="color:var(--danger)">${esc(j.errors[0].filename)}: ${esc(j.errors[0].error)}</div>` : ""}

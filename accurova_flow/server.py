@@ -76,7 +76,6 @@ class PersonRemoveIn(BaseModel):
 
 class PeopleExportIn(BaseModel):
     dest_dir: str | None = None
-    person_ids: list[str] | None = None
     profile: dict[str, Any] | None = None
 
 
@@ -444,13 +443,15 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
 
     @app.post("/api/projects/{project_id}/people/export", status_code=201)
     def project_people_export(project_id: str, body: PeopleExportIn, conn: sqlite3.Connection = Conn):
-        """Export each named person into its own folder under a LuxSync-compatible gallery root."""
+        """One gallery export (single folder) with _people.json for LuxSync's People filter."""
+        from . import export as export_mod
+
         guard(catalogue.get_project, conn, project_id)
+        profile = dict(body.profile or {})
+        profile["include_people"] = True
         try:
-            return faces.export_people(conn, project_id, body.dest_dir, body.person_ids, body.profile)
-        except catalogue.NotFound as exc:
-            raise HTTPException(404, str(exc)) from exc
-        except (catalogue.Invalid, ValueError) as exc:
+            return export_mod.create(conn, project_id, profile, body.dest_dir, label="Gallery with People")
+        except export_mod.InvalidExport as exc:
             raise HTTPException(400, str(exc)) from exc
         except OSError as exc:
             raise HTTPException(400, f"Cannot use that folder: {exc}") from exc
