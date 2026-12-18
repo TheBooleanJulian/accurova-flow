@@ -68,7 +68,7 @@ The server listens on 127.0.0.1 only and has no login. To stop a web page in the
 
 **Hosting** follows the house rule: Cloudflare Workers, Supabase (own schema, least-privilege role) and R2. No Zeabur.
 
-**Proposed, needs Julian:** build the gallery in vanilla JS (house default) rather than React as the brief suggests.
+**Decided (Julian, 2026-12-19): vanilla JS** for `apps/gallery` (house default), not React. No build step/Node toolchain; static app on Workers + Supabase + R2.
 
 <a id="d10"></a>
 ## D10. Flow absorbs VaultFlow Ingest, Exifinator and PhotoVault Tracker (accepted, Julian, 2026-12-12)
@@ -92,7 +92,7 @@ Accurova is a commercial studio, so every model's code **and weights** must allo
 | Dense face landmarks, eye openness | MediaPipe Face Landmarker | Apache-2.0 | Blendshapes give eye-blink scores for closed-eye detection |
 | Image embeddings, near-duplicates | Perceptual hash first; OpenCLIP if needed | — / MIT code, weights vary | Start without a model |
 | Person and subject masks | rembg u2net / BiRefNet | Apache-2.0 / MIT | background-be-gone already ships rembg |
-| Face parsing (skin, hair, teeth) | Needs a model trained on commercially usable data | Open | Many face-parsing weights are trained on CelebAMask-HQ, which is **non-commercial**. This is the biggest model-licensing gap |
+| Face parsing (skin, hair, teeth) | **Chosen approach (2026-12-19): no CelebAMask-HQ-trained parser.** Use MediaPipe Face Landmarker (Apache-2.0) landmarks for eye/brow/lip/mouth polygons, MediaPipe Selfie Multiclass segmentation (Apache-2.0 model, verify at implementation) for face-skin/body-skin/hair/clothes, and threshold within the inner-mouth polygon for teeth. Dedicated commercial-safe face parsing model optional later | Open gap closed without non-commercial weights | Avoid models trained on CelebAMask-HQ |
 | Inpainting | LaMa | Apache-2.0 | Object and blemish removal |
 | **Avoid** | InsightFace model zoo | Non-commercial | Common in tutorials; do not use |
 
@@ -222,7 +222,7 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 ## D25. Lightroom XMP: read now, write needs a decision (accepted for reading, 2026-12-14; writing open)
 
 - **Reading** (built): the sidecar next to the original (`name.xmp`, also `name.NEF.xmp`, any case), else the XMP packet inside JPEG/TIFF/DNG. Taken: `xmp:Rating` (0..5; -1 = rejected), `xmp:Label` (the five colour names), `dc:subject` keywords, as attributes or elements. Lightroom keeps Pick flags in its catalogue only, so Flow never changes a Pick from XMP; a Lightroom un-reject clears Flow's reject. Values are taken on import; later changes are shown first (Cull → Lightroom…) and applied on confirmation. `assets.xmp_mtime` records what was read (migration 0009).
-- **Writing is not built.** Lightroom only reads a sidecar next to the RAW, but AGENTS.md rule 1 says sidecars go elsewhere, and a sidecar Lightroom already wrote would have to be merged, not replaced. Options for Julian: (a) write new `.xmp` sidecars next to originals only where none exists, and merge only Rating/Label into existing ones, behind a confirmation; (b) never write next to originals, and export an XMP set into a separate folder for Lightroom to import (Lightroom cannot import sidecars from elsewhere, so this mainly suits other tools); (c) read only, and do ratings in Flow from now on.
+- **Writing (built v0.23.0, approved by Julian 2026-12-19):** Julian judged overwriting XMP sidecars safe because RAW files stay untouched. Cull → **Save to XMP** (`POST /api/projects/{id}/xmp/write`) updates the existing `.xmp` sidecar or creates `<name>.xmp` beside RAW files. It merges only Flow-owned fields (`xmp:Rating`: 0–5 or -1 for rejected; `xmp:Label`; `dc:subject` keywords) and preserves all other Lightroom/Adobe fields (develop settings, copyright, creator tool…). Malformed sidecars are overwritten with a clean packet; unchanged sidecars are not touched. Writes are atomic (`.part` then `os.replace`) and update `assets.xmp_mtime` so Flow does not report its own edits. Originals are never opened for writing; JPEG/TIFF/DNG are skipped because Lightroom keeps their metadata embedded in the file.
 
 <a id="d26"></a>
 ## D26. Relinking moved originals by fingerprint (accepted, 2026-12-17)

@@ -247,6 +247,37 @@ def apply_xmp_changes(conn: sqlite3.Connection, project_id: str) -> dict:
     return {"read": len(found), "changed": changed}
 
 
+def write_xmp_changes(conn: sqlite3.Connection, project_id: str | None = None) -> dict:
+    """Write/merge Flow's rating, reject, label and keywords into RAW XMP sidecars (D25).
+
+    Originals are never written; non-RAW files are skipped (Lightroom keeps their
+    metadata embedded in the file, which Flow only reads). Existing sidecars keep all
+    other Lightroom/Adobe fields; only Rating, Label and dc:subject are updated.
+    """
+    args: list = []
+    where = "missing = 0"
+    if project_id:
+        where += " AND project_id = ?"
+        args.append(project_id)
+    counts = {"created": 0, "updated": 0, "unchanged": 0, "skipped": 0, "failed": 0}
+    failures = []
+    for row in conn.execute(
+            f"SELECT id, original_path, rating, flag, color_label, keywords FROM assets WHERE {where}", args).fetchall():
+        keywords = db.loads(row["keywords"], []) or []
+        status, side = xmp.write_for(Path(row["original_path"]), rating=row["rating"] or 0,
+                                     rejected=row["flag"] == "reject", label=row["color_label"],
+                                     keywords=keywords)
+        counts[status] += 1
+        if status == "failed":
+            failures.append(row["original_path"])
+        elif status in ("created", "updated") and side is not None:
+            try:
+                db.update(conn, "assets", row["id"], {"xmp_mtime": side.stat().st_mtime})
+            except OSError:
+                pass
+    return {**counts, "failed_paths": failures}
+
+
 # --------------------------------------------------------------------------- relink
 
 

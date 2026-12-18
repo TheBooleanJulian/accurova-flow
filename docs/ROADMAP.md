@@ -63,7 +63,7 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-19 ✅ | Dashboard: per-batch progress, recent exports, active jobs | Matches catalogue counts | S |
 | P1-20 | Benchmark on real D850 NEFs; 1,000-photo acceptance run | Numbers recorded in `docs/benchmarks.md` | S |
 | P1-21 ✅ | Windows: standalone window, automatic free port, single instance, Desktop/Start shortcuts ✅; packaged `.exe` (PyInstaller, `scripts/build_exe.py`, one-folder `dist/Accurova Flow/Accurova Flow.exe`) ✅ (v0.22.0) | Double-click starts Flow in its own window | S |
-| P1-22 | XMP sidecar read/write for rating, label, flag and keywords (Lightroom-compatible). Read ✅ (v0.13.0); write waits on D25 | Lightroom reads Flow ratings and the reverse | M |
+| P1-22 ✅ | XMP sidecar read/write for rating, label, flag and keywords (Lightroom-compatible). Read ✅ (v0.13.0); RAW sidecar write ✅ (v0.23.0, D25) | Lightroom reads Flow ratings and the reverse | M |
 
 ## Phase 2: client delivery
 

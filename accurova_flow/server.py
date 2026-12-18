@@ -399,6 +399,12 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         guard(catalogue.get_project, conn, project_id)
         return pipeline.apply_xmp_changes(conn, project_id)
 
+    @app.post("/api/projects/{project_id}/xmp/write")
+    def project_xmp_write(project_id: str, conn: sqlite3.Connection = Conn):
+        """Write/merge Flow's ratings, rejects, labels and keywords into RAW XMP sidecars."""
+        guard(catalogue.get_project, conn, project_id)
+        return pipeline.write_xmp_changes(conn, project_id)
+
     @app.put("/api/projects/{project_id}/cover")
     def project_cover(project_id: str, body: CoverIn, conn: sqlite3.Connection = Conn):
         """Set the cover photo shown on the Projects page (null = choose automatically)."""

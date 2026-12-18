@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.23.0 (2026-12-19)
+
+- **Write ratings back to Lightroom XMP** (P1-22 write side, D25 approved by Julian): Cull gets **Save to XMP** (`POST /api/projects/{id}/xmp/write`). Flow writes/merges its stars, rejects (`Rating=-1`), colour labels and keywords into `.xmp` sidecars next to RAW originals. Existing sidecars keep all other Lightroom/Adobe fields (develop settings, copyright, creator tool…); only `xmp:Rating`, `xmp:Label` and `dc:subject` are updated. RAW and other original files are never opened for writing. JPEG/TIFF/DNG are skipped because Lightroom keeps their metadata embedded. Writes are atomic and `xmp_mtime` is updated so Flow does not report its own changes.
+
 ## 0.22.0 (2026-12-18)
 
 - **Packaged Windows build** (P1-21): `scripts/build_exe.py` uses PyInstaller to build `dist/Accurova Flow/Accurova Flow.exe` with the web UI, migrations, webview shell, rawpy/LibRaw, OpenCV and NumPy bundled; no Python install or `.venv` needed on the target machine. The build is one-folder (`--onedir`) for reliable native libraries and fast start. A frozen build skips the pip self-update check. Verified locally: built and launched the `.exe`; `/api/health` answered with v0.22.0.
