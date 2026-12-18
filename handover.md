@@ -18,18 +18,19 @@ _Last updated: 2026-12-17_
 
 ## Current state
 
-- v0.18.0: Phase 1 is nearly complete, plus the new People feature. Built: import, cull, burst stacks, develop (v1, v2 colour/detail/crop, 1:1 zoom, auto exposure/straighten, Kelvin WB/warper), recipes/history, presets, batch sync, export, card ingest, Lightroom XMP read, relink moved originals (P1-10b), dashboard (P1-19), export batch rename (P1-18), editable projects/clients and seed (P1-03b), local face recognition + people grouping + LuxSync person-folder export (D28).
+- v0.19.0: Phase 1 is nearly complete, plus the new People feature. Built: import, cull, burst stacks, develop (v1, v2 colour/detail/crop, 1:1 zoom, auto exposure/straighten, Kelvin WB/warper), recipes/history, presets, batch sync, export, card ingest, Lightroom XMP read, relink moved originals (P1-10b), dashboard (P1-19), export batch rename (P1-18), editable projects/clients and seed (P1-03b), local face recognition + people grouping + LuxSync person-folder export (D28), culling profiles per genre and Best-first ranking (P1-11b, D29).
 - Relink (v0.14.0): Cull → Relink… picks the folder originals moved to, matches by fingerprint (renamed files too), repoints missing assets and keeps cache/edits/hashes. Adds `relink_originals` jobs and `GET /api/jobs/{id}`.
 - Dashboard (v0.15.0): `GET /api/dashboard` adds `batches`, `recent_exports` and `active_jobs`; the home view shows batch progress bars, exports, active jobs and imports.
 - Batch rename (v0.16.0): Deliver → Rename… ports Exifinator's rules and event preset with live preview, manifest rewrite and undo. Only exported files are renamed; originals untouched; conflicts auto-numbered or skipped.
 - Projects, clients and seed (v0.17.0): PATCH routes for projects/clients, Edit dialogs in Projects, and `python -m accurova_flow.seed`.
 - People (v0.18.0): local YuNet + SFace models (first scan downloads ~39 MB into `DATA_DIR/models`, SHA-256 pinned), `face_scan` job, People workspace (name/merge/hide/remove), Export for LuxSync creates `Export/People/<Person>/` folders that LuxSync-v3 Folder View already shows. Add `opencv-python-headless==4.13.0.92` to requirements; CI needs the updated requirements. Face data stays local; exports are photos only.
-- Documentation: README has a screenshot table; `docs/screenshots/` and `docs/SCREENSHOTS.md` cover Dashboard, Cull, Develop, Deliver, People, Presets and Ingest (captured from v0.18.0 with public-domain demo photos, no client data).
+- Documentation: README has a screenshot table; `docs/screenshots/` and `docs/SCREENSHOTS.md` cover Dashboard, Cull, Develop, Deliver, People, Presets and Ingest (captured from v0.18.0–v0.19.0 with public-domain demo photos, no client data).
+- Culling profiles (v0.19.0): `culling.py`, migration 0011, `GET/PUT /api/culling-profiles`, Cull → Profile… dialog, sort select (Capture / Best first / Softest), rank & score on assets and in the inspector.
 - Not verified: real D850 files, a real card on a slow reader, imports of 1,000+ files, external HDD unplug (simulated in tests only).
 
 ## Next tickets
 
-P1-10b, P1-19, P1-18 and P1-03b are done (v0.14.0–v0.17.0). People v1 (D28) is done (v0.18.0). Remaining Phase 1: P1-14b virtual copies, P1-11b culling profiles, P1-15b LUTs, P1-12d perspective upright, P1-21 packaged installer; P1-20 benchmark/base-look need real D850 files; lens correction (D23) and XMP writing (D25) wait on Julian. Natural next People steps: test on real event photos and tune grouping threshold, and (if avoiding duplicate photos across person folders matters) add a people manifest/filter to LuxSync-v3.
+P1-10b, P1-19, P1-18, P1-03b and P1-11b are done (v0.14.0–v0.19.0). People v1 (D28) is done (v0.18.0). Remaining Phase 1: P1-14b virtual copies, P1-15b LUTs, P1-12d perspective upright, P1-21 packaged installer; P1-20 benchmark/base-look need real D850 files; lens correction (D23) and XMP writing (D25) wait on Julian. Natural next People steps: test on real event photos and tune grouping threshold, and (if avoiding duplicate photos across person folders matters) add a people manifest/filter to LuxSync-v3.
 
 ## Open questions / not done
 
