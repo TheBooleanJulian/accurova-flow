@@ -59,7 +59,7 @@ The brief's package list maps onto Python modules. Each module depends only on t
 | (catalogue) | `accurova_flow/catalogue.py` | Clients, projects, assets, culling, batches, dashboard | db | Built |
 | editing | `accurova_flow/develop/` | Recipes, operations, render pipeline, presets, LUTs, sync modes | imaging, db | P1-12 to P1-16 |
 | export | `accurova_flow/export.py` | Full-res render jobs, formats, naming templates, manifests, ExifTool writes | develop, jobs | P1-17 |
-| ai-engine | `accurova_flow/ai/` | Model registry, ONNX sessions, face, segmentation, inpainting | onnxruntime, opencv | Phase 1 (faces for culling), Phase 3 |
+| ai-engine | `accurova_flow/ai/` | Local face detection/embeddings and people groups (`faces.py`, built v0.18.0); later ONNX sessions, segmentation and inpainting | opencv | Faces built; rest Phase 3 |
 | integrations | `accurova_flow/delivery/` | `DeliveryTarget` interface; `gallery` (Phase 2), `drive` and `luxsync` (Phase 5) adapters | export | Phase 2, 5 |
 | sync | `accurova_flow/sync/` | Push and pull metadata with Supabase; conflict detection | db | Phase 4 |
 | ui | `accurova_flow/web/` | Vanilla JS app, Unified UI tokens | API only | Built (shell, dashboard, projects, cull, jobs) |
@@ -78,6 +78,9 @@ DATA_DIR/                     (default ./data, set FLOW_DATA_DIR)
   flow.sqlite3              catalogue + job queue (WAL)
   cache/ab/<asset-id>_t.jpg   400 px thumbnail
   cache/ab/<asset-id>_p.jpg   2048 px preview
+  cache/ab/<asset-id>_f0.jpg  160 px face crop for the People page
+  models/yunet.onnx          YuNet face detector (downloaded once, SHA-256 checked)
+  models/sface.onnx          SFace face recogniser (downloaded once, SHA-256 checked)
 ```
 
 Originals stay where they were imported from, for example the VaultFlow vault `E:\PhotoVault\2026_12\2026_12_12 BNI Gala\RAW\CAM_RAW\`. Exports (P1-17) go to a folder chosen per export profile, defaulting to the project's folder beside `RAW`, following the existing `LR01`/`PX01` convention.

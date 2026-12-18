@@ -43,7 +43,7 @@ erDiagram
 
 ## Tables
 
-**Bold** = built (migrations `0001_initial.sql`, `0002_edit_recipes.sql`, `0003_exports.sql`, `0004_accurova_naming.sql`, `0005_presets.sql`, `0006_burst_stacks.sql`, `0007_card_ingests.sql`, `0008_project_cover.sql`, `0009_xmp.sql`). Others are designed here and arrive in the migration listed.
+**Bold** = built (migrations `0001_initial.sql`, `0002_edit_recipes.sql`, `0003_exports.sql`, `0004_accurova_naming.sql`, `0005_presets.sql`, `0006_burst_stacks.sql`, `0007_card_ingests.sql`, `0008_project_cover.sql`, `0009_xmp.sql`, `0010_people.sql`). Others are designed here and arrive in the migration listed.
 
 | Table | Purpose | Key columns | Migration |
 |---|---|---|---|
@@ -62,6 +62,9 @@ erDiagram
 | **card_ingests** | One dry run, live ingest or card-vs-vault verify (VaultFlow engine, D21) | kind, card_root, dest, plan_id, options_json, status, progress fields, result_json, safe_to_format, job_id | 0007 |
 | **card_ingest_log** | The engine's log lines for a run | ingest_id, seq, level, message | 0007 |
 | **presets** | Partial recipes; 6 starter presets | name, category, favourite, settings_json, builtin | 0005 |
+| **people** | Face group per project (Google Photos-like) | project_id, name (nullable), cover_face_id, hidden | 0010 |
+| **faces** | Detected faces: normalised box, score, L2 float32 embedding, model, person_id, ignored | asset_id, face_index, x/y/w/h, embedding, model, person_id | 0010 |
+| **face_scans** | Photos already through face detection, including zero-face photos | asset_id, model, faces_found, scanned_at | 0010 |
 | luts | 3D LUT files (.cube) by reference | name, path, size, sha256 | 0003 |
 | **export_profiles** | Saved export presets (3 seeded: client JPEG, web 2048 px, print TIFF; Accurova naming since 0004) | name, settings_json | 0003, 0004 |
 | **export_jobs** | One export of a batch or selection; profile copied in | batch_id, dest_dir, profile_json, status, total, manifest_path | 0003 |

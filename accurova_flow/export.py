@@ -178,7 +178,8 @@ def _project(conn: sqlite3.Connection, project_id: str) -> dict:
 
 
 def create(conn: sqlite3.Connection, project_id: str, profile: dict | None, dest_dir: str | None = None,
-           batch_id: str | None = None, asset_ids: list[str] | None = None, only_picks: bool = False) -> dict:
+           batch_id: str | None = None, asset_ids: list[str] | None = None, only_picks: bool = False,
+           label: str | None = None) -> dict:
     profile = normalize_profile(profile)
     project = _project(conn, project_id)
     batch_name = None
@@ -190,7 +191,7 @@ def create(conn: sqlite3.Connection, project_id: str, profile: dict | None, dest
     assets = select_assets(conn, project_id, batch_id, asset_ids, only_picks)
     if not assets:
         raise InvalidExport("Nothing to export: no photos match (rejects are never exported).")
-    label = batch_name or ("Picks" if only_picks else "Selection" if asset_ids else "All")
+    label = label or batch_name or ("Picks" if only_picks else "Selection" if asset_ids else "All")
     from . import paths
 
     dest = Path(paths.clean(dest_dir)).expanduser() if paths.clean(dest_dir) else Path(suggest_dest(assets, label))

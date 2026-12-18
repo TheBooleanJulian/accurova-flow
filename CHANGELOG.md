@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.0 (2026-12-18)
+
+- **People — local face recognition and grouping, Google Photos style.** A new People workspace in the sidebar scans a project's ready photos in a background job (progress shown, resumable, new photos only on later scans), detects faces locally with OpenCV YuNet and embeds them with SFace, then groups the same person across photos. First scan downloads the two models (~39 MB) once into `DATA_DIR/models` with SHA-256 verification.
+- People are shown as face cards. Open one to name it, merge a duplicate or unnamed group into it, hide it, remove a wrong photo from its group, or see all photos containing that person. Names and merges survive later scans.
+- **Export for LuxSync:** choose a folder once and Flow queues one export per named person under `<root>/<Person Name>/` (default `Export/People/` beside the shoot), skipping rejects and unnamed groups. Upload the root to Google Drive and open it in LuxSync: Folder View shows one folder per person for clients to select photos and download. Existing LuxSync-v3 needs no change.
+- Originals are untouched; face crops live in `DATA_DIR/cache`; SQLite stores only bounding boxes and embeddings.
+- Adds `opencv-python-headless==4.13.0.92` (Apache-2.0, for YuNet MIT + SFace Apache-2.0 models; recorded in D28).
+
 ## 0.17.0 (2026-12-18)
 
 - **Projects and clients can be edited** (P1-03b): each project card has **Edit** for name, event date, genre, client and notes. The Projects page lists clients with **Edit** for their name, company, email, phone and notes. Changing a project's client to a new name creates that client; clearing it removes the association.
