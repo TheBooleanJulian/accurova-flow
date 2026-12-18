@@ -113,8 +113,8 @@ Originally proposed as an operation list. Built instead as a flat settings objec
 | rawpy (LibRaw) | RAW decoding (D2) | MIT (LibRaw LGPL-2.1/CDDL) |
 | Pillow | JPEG/TIFF I/O, EXIF reading, resizing | MIT-CMU |
 | numpy | Pixel maths | BSD-3 |
-| **Later, with approval:** opencv-python-headless | Face detection, filters, LUTs | Apache-2.0 |
-| **Later, with approval:** onnxruntime | AI models | MIT |
+| opencv-python-headless 4.13.0.92 | Local face detection + recognition (YuNet + SFace ONNX models through OpenCV DNN), filters, LUTs; approved for the face feature by Julian 2026-12-18 (D28) | Apache-2.0 |
+| **Later, with approval:** onnxruntime | AI models (not needed for faces: OpenCV DNN runs both ONNX models) | MIT |
 | **External tool, later:** ExifTool | Writing metadata on export (as VaultFlow and Exifinator already do) | Perl Artistic/GPL |
 
 Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 import needs no external tool. Nikon lens names often live in maker notes rather than the EXIF `LensModel` tag. If D850 files show an empty lens, reading with ExifTool is the fix (P1-05b).
@@ -238,6 +238,16 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - **Scope.** Only files of a finished export (`export_items` with `status = 'done'` in that export's `dest_dir`) can be renamed. Originals are never touched. Unrelated files in the folder are left alone and block target names.
 - **Safety.** Preview (`POST /api/exports/{id}/rename/preview`) changes nothing. Apply (`POST /api/exports/{id}/rename`) plans again on the live folder, never overwrites (conflicts are auto-numbered or skipped; Exifinator's overwrite mode is not ported), updates `export_items.filename` and `asset_versions.path`, and rewrites the JSON and CSV manifest. The last applied batch is stored in `app_state` (`rename_undo`) so `POST /api/exports/{id}/rename/undo` survives restarts.
 - **UI.** Deliver → Rename… opens the options and a live Now → After preview; Undo rename appears on the export job while that batch is the last one.
+
+<a id="d28"></a>
+## D28. Local face recognition and people folders for LuxSync (accepted, Julian, 2026-12-18)
+
+**Request.** Julian asked for Google Photos-like face recognition and batching so LuxSync-v3 can show all photos containing a person for clients to self-select and download.
+
+- **Models and licences (D11 check).** OpenCV YuNet `face_detection_yunet_2023mar.onnx` (MIT, 232 KB) for detection + 5 landmarks; OpenCV SFace `face_recognition_sface_2021dec.onnx` (Apache-2.0, 38.7 MB) for 128-d embeddings; both from OpenCV Zoo, run with `opencv-python-headless` 4.13 (Apache-2.0, approved 2026-12-18, D13). SHA-256 hashes are pinned in `ai/faces.py`; the models are downloaded once into `DATA_DIR/models`, verified, and then work offline. No InsightFace. ONNX Runtime is not needed because OpenCV DNN runs both ONNX models.
+- **Local and private.** Detection runs on the cached 2048 px preview. Each face stores a normalised box, score and L2-normalised float32 embedding in `faces` (no image bytes), plus a 160 px JPEG crop in `DATA_DIR/cache/<id[:2]>/<asset>_f<n>.jpg`. Face data never leaves the machine; person exports contain photos only.
+- **Grouping.** `faces` has an incremental cosine-similarity grouping threshold of 0.363 (SFace's own same-identity threshold). Existing assignments are preserved, so names and merges survive later scans; new photos are scanned only and can join an existing person or start a new unnamed one. `face_scans` remembers zero-face photos too. Manual controls: rename, merge a group into another, hide, remove a photo from a group (its faces are marked ignored). People are project-scoped.
+- **LuxSync delivery (v1, no LuxSync change).** **Export for LuxSync…** creates one normal Flow export job per named person into `<root>/<Person Name>/` (default `Export/People/` beside the shoot; rejects and unnamed groups skipped; same-name folders get " (2)"). The root folder is uploaded to Google Drive and opened in LuxSync; LuxSync-v3's existing recursive gallery and Folder View already show each subfolder as a person folder, where clients select photos or Download All. Photos with several people are duplicated across those person folders; avoiding that would need a people manifest/filter in LuxSync later. Originals are never touched.
 
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)

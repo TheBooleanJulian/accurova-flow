@@ -4,7 +4,7 @@
 
 **Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
 
-![Version](https://img.shields.io/badge/version-0.17.0-00E5FF)
+![Version](https://img.shields.io/badge/version-0.18.0-00E5FF)
 ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/-FastAPI-009688?logo=fastapi&logoColor=white)
 ![LibRaw](https://img.shields.io/badge/RAW-LibRaw%200.22-00E5FF)
@@ -22,7 +22,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## Status
 
-**Phase 0 done, Phase 1 under way (v0.17.0).** What works today and what doesn't:
+**Phase 0 done, Phase 1 under way (v0.18.0).** What works today and what doesn't:
 
 | Works | Not yet |
 |---|---|
@@ -34,7 +34,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 | Import a folder (RAW, JPEG, TIFF) by reference, with subfolders and external drives | Card ingest on a real D850 card and slow USB reader: not yet tried |
 | Resumable imports, duplicate detection, full-file hashes in the background | LUT (.cube) files: P1-15b |
 | EXIF: camera, lens, exposure, capture time (UTC when the offset is known) | Watermarks and galleries (Phase 2) |
-| Thumbnails and 2048 px previews from the RAW's embedded JPEG (LibRaw fallback) | Similar-frame stacks, face-based culling: P1-11, Phase 3 |
+| Thumbnails and 2048 px previews from the RAW's embedded JPEG (LibRaw fallback) | Face-based culling: Phase 3 |
 | Cull grid and loupe: stars, pick/reject, colour labels, multi-select, Lightroom-style keys | Galleries, proofing, delivery: Phase 2 |
 | Sharpness and clipping scores, "soft" marker, softest-first sort; burst stacks (K) with the sharpest frame on top and "Pick best" | AI retouching: Phase 3 |
 | Batches: a photo can be in several | Cloud sync: Phase 4 |
@@ -42,6 +42,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 | **Presets:** six starters plus your own, before/after view on your photos, spin off your own version of any preset, Amount slider, hover to preview in Develop, favourites, import/export. **Batch sync:** adaptive (keeps each photo's exposure and white balance, optional brightness matching), full or selective | |
 | **Deliver:** export a batch, the picks or the shoot at full size or resized, as JPEG/TIFF/PNG named after the camera file (`850_8885.NEF` → `Accurova_850_8885.jpg`) or any template, sRGB, capture metadata and copyright; never overwrites; manifest with SHA-256; resumes after a restart | |
 | **Batch rename exports:** Exifinator's rules including the event preset, live preview, never renames originals, never overwrites, rewrites the manifest, undo last batch | |
+| **People (local faces):** scan a project, group photos by person, name/merge/hide/remove photos; export one folder per named person for LuxSync Folder View | Face-based culling and AI retouching (Phase 3) |
 | **Develop:** HSL for eight colours, colour grading wheels, texture, clarity, dehaze, sharpening, noise reduction, crop with aspect presets, post-crop vignette and grain, 1:1 zoom rendered from the full-size file; white balance in Kelvin for RAW with an eyedropper, colour warper over a vectorscope with a skin-tone line, auto exposure, auto straighten (vertical lines near the centre first), exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation, tone curve, histogram with clipping, before/after, undo/redo history, copy/paste to many photos; edited thumbnails in the grid | |
 
 The sidebar shows the unbuilt workspaces greyed out with their phase. None of them pretends to work.
@@ -81,6 +82,12 @@ Copyright tagging during ingest needs [ExifTool](https://exiftool.org/) (the sam
 | Shift+click | Select range | Ctrl+A / Esc | Select all / clear |
 | D | Develop this photo | | |
 
+### People and LuxSync
+
+Open **People** in the sidebar with a project selected, then click **Scan faces**. Flow detects faces and groups the same person across photos entirely on this machine. The first scan downloads two small OpenCV models (YuNet, MIT; SFace, Apache-2.0; ~39 MB total) into `DATA_DIR/models` once; after that scanning works offline.
+
+Click a person card to name them, merge duplicate or unnamed groups, hide them, or remove a wrong photo from their group. Use **Export for LuxSync…** (on the People page or a person) to queue one full-size export per named person under `<root>/<Person Name>/` (default `Export/People/` beside the shoot; rejects and unnamed groups are skipped). Upload that root folder to Google Drive and open it in LuxSync: LuxSync's recursive gallery and **Folder View** show one folder per person, so clients can open a person and select or download all photos containing them. LuxSync-v3 needs no change for this; photos with several people appear in each of their person folders. Originals are never touched.
+
 ### Develop keys
 
 | Key | Action | Key | Action |
@@ -113,11 +120,12 @@ FastAPI (accurova_flow/server.py)
   catalogue.py   projects, assets, culling, batches
   pipeline.py    import scan, preview and hash jobs
   develop/       recipes + history, linear proxies, process-1 renderer
+  ai/faces.py    local YuNet + SFace face detection, embeddings and people grouping
   jobs.py        durable queue (ported from accurova-pixelrelay)
   imaging.py     LibRaw/Pillow decoding, EXIF, fingerprints, quality metrics
   db.py          SQLite (WAL) + numbered migrations
       │
-DATA_DIR/flow.sqlite3 · DATA_DIR/cache/   originals stay where they are (read-only)
+DATA_DIR/flow.sqlite3 · DATA_DIR/cache/ · DATA_DIR/models/   originals stay where they are (read-only)
 ```
 
 More: [architecture](docs/ARCHITECTURE.md) · [database](docs/DATABASE.md) · [decisions](docs/TECHNICAL_DECISIONS.md) · [roadmap and Phase 1 tickets](docs/ROADMAP.md).

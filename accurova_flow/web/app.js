@@ -53,6 +53,7 @@ async function route() {
   const [view, arg] = location.hash.replace(/^#\/?/, "").split("/");
   document.querySelectorAll(".nav[data-view]").forEach((a) => a.classList.toggle("is-active", a.dataset.view === (view || "dashboard")));
   $("#nav-cull").href = lastProject ? `#/cull/${lastProject}` : "#/projects";
+  $("#nav-people").href = lastProject ? `#/people/${lastProject}` : "#/projects";
   $("#nav-develop").href = lastProject ? `#/develop/${lastProject}` : "#/projects";
   $("#nav-deliver").href = lastProject ? `#/deliver/${lastProject}` : "#/deliver";
   main.classList.remove("main--flush");
@@ -61,6 +62,7 @@ async function route() {
     if (view === "projects") await viewProjects(arg === "new");
     else if (view === "ingest") await viewIngest();
     else if (view === "cull") await viewCull(arg || lastProject);
+    else if (view === "people") await viewPeople(arg || lastProject, location.hash.split("/")[3]);
     else if (view === "develop") await viewDevelop(arg || lastProject, location.hash.split("/")[3]);
     else if (view === "deliver") await viewDeliver(arg || lastProject, location.hash.split("/")[3]);
     else if (view === "presets") await viewPresets();
@@ -734,6 +736,178 @@ async function viewCull(projectId) {
     if (fresh && fresh.map((a) => a.preview_state + a.id).join() !== before) { await load(focusId); }
   }, 2500);
   teardown = () => { alive = false; clearInterval(poll); document.removeEventListener("keydown", onKey); };
+}
+
+// ------------------------------------------------------------------ people (local faces)
+
+async function viewPeople(projectId, personId) {
+  if (!projectId) { location.hash = "#/projects"; return; }
+  const project = await api(`/api/projects/${projectId}`);
+  lastProject = projectId;
+  try { localStorage.setItem("flow_last_project", projectId); } catch (e) {}
+  $("#nav-people").href = `#/people/${projectId}`;
+  $("#nav-cull").href = `#/cull/${projectId}`;
+  $("#nav-develop").href = `#/develop/${projectId}`;
+  $("#nav-deliver").href = `#/deliver/${projectId}`;
+  $("#context").textContent = `${project.name} · People`;
+  main.classList.remove("main--flush");
+  let alive = true;
+  teardown = () => { alive = false; };
+  if (personId) { await viewPersonDetail(projectId, personId, project, () => alive); return; }
+
+  const data = await api(`/api/projects/${projectId}/people`);
+  const scan = data.scan, people = data.people;
+  const named = people.some((p) => p.name);
+  main.innerHTML = `
+    <div class="page-head"><div><h1>People</h1><p>Photos grouped by face on this machine. Names and groups stay local; exports contain only photos.</p></div>
+      <div class="row">
+        <button class="btn btn--sm" id="people-scan" title="Find faces in new photos and group them into people">${scan.scanned < scan.total ? "Scan faces" : "Scan new faces"}</button>
+        <button class="btn btn--sm btn--primary" id="people-export" ${named ? "" : "disabled"} title="Export each named person into its own folder for a LuxSync gallery">Export for LuxSync…</button>
+      </div></div>
+    <div class="panel" style="margin-bottom:var(--space-4)"><div class="row" style="justify-content:space-between">
+      <span class="mono muted" style="font-size:12px">${fmt.n(scan.scanned)} of ${fmt.n(scan.total)} photos scanned · ${fmt.n(scan.faces)} faces · ${fmt.n(people.length)} people</span>
+      <span class="mono muted" id="people-progress" style="font-size:11.5px"></span></div></div>
+    ${people.length ? `<div class="people-grid">${people.map((p) => `<button class="person-card" data-person="${p.id}">
+      <span class="person-card__face">${p.cover_face_id ? `<img loading="lazy" decoding="async" src="/api/faces/${p.cover_face_id}/thumb.jpg" alt="">` : ""}</span>
+      <span class="person-card__name">${esc(p.name || "Unnamed person")}</span>
+      <span class="mono muted" style="font-size:11px">${fmt.n(p.asset_count)} photo${p.asset_count === 1 ? "" : "s"}</span>
+    </button>`).join("")}</div>`
+      : `<div class="panel empty">${scan.scanned ? "No faces were found in the scanned photos." : "No faces scanned yet. Click Scan faces to find people in this project."}</div>`}`;
+  main.querySelectorAll("[data-person]").forEach((b) => (b.onclick = () => { location.hash = `#/people/${projectId}/${b.dataset.person}`; }));
+
+  $("#people-scan").onclick = async () => {
+    const btn = $("#people-scan");
+    btn.disabled = true;
+    $("#people-progress").textContent = "Starting face scan…";
+    try {
+      const { job_id } = await api(`/api/projects/${projectId}/faces/scan`, { method: "POST" });
+      for (let i = 0; i < 3600 && alive; i++) {
+        const job = await api(`/api/jobs/${job_id}`);
+        if (job.status === "succeeded") {
+          if (!alive) return;
+          toast("Face scan finished.");
+          viewPeople(projectId);
+          return;
+        }
+        if (job.status === "failed" || job.status === "cancelled") throw new Error(job.error || `Face scan ${job.status}.`);
+        const prog = job.progress != null ? Math.round(job.progress * 100) + "%" : job.status === "queued" ? "waiting" : "working";
+        if (alive) $("#people-progress").textContent = `Scanning faces… ${prog}`;
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      }
+      if (alive) { btn.disabled = false; toast("Face scan is still running. Check Jobs for its progress.", true); }
+    } catch (err) {
+      if (!alive) return;
+      btn.disabled = false;
+      $("#people-progress").textContent = "";
+      toast(err.message, true);
+    }
+  };
+  $("#people-export").onclick = async () => {
+    const folder = await pickFolder(data.suggested_dest || null, {
+      title: "Export people for LuxSync",
+      ok: "Export people here",
+      hint: "Each named person becomes a folder under this gallery root. Upload it to Google Drive, open it in LuxSync and switch on Folder View: clients pick a person, select photos and download.",
+    });
+    if (!folder) return;
+    try {
+      const r = await api(`/api/projects/${projectId}/people/export`, { method: "POST", body: { dest_dir: folder } });
+      const dlg = $("#dialog");
+      const skipped = r.skipped.length ? `<p class="muted" style="font-size:12.5px;margin:0">Skipped: ${r.skipped.map((s) => esc((s.name || "Unnamed") + " (" + s.reason + ")")).join(", ")}.</p>` : "";
+      dlg.innerHTML = `<div class="dialog__body"><h2 class="panel__title" style="margin:0">Exports queued for LuxSync</h2>
+        <p>${r.exports.length} export job${r.exports.length === 1 ? "" : "s"} created under <span class="mono">${esc(r.root)}</span>. They run in the background; when finished, upload that folder to Google Drive and open it in LuxSync. Folder View shows one folder per person for clients to select and download.</p>
+        <ul class="mono" style="font-size:12px;margin:0;padding-left:18px">${r.exports.map((e) => `<li><strong>${esc(e.name)}</strong> — ${fmt.n(e.count)} photo${e.count === 1 ? "" : "s"} → <span class="mono">${esc(e.dest_dir)}</span></li>`).join("")}</ul>${skipped}
+        </div><div class="dialog__foot"><a class="btn btn--ghost" href="#/deliver/${projectId}" id="pl-open-deliver">Open Deliver</a><button class="btn btn--primary" id="pl-close">Done</button></div>`;
+      dlg.showModal();
+      $("#pl-close").onclick = () => dlg.close();
+      $("#pl-open-deliver").onclick = () => dlg.close();
+    } catch (err) { toast(err.message, true); }
+  };
+}
+
+async function viewPersonDetail(projectId, personId, project, isAlive) {
+  let person = await api(`/api/people/${personId}`);
+  const render = () => {
+    const name = person.name || "Unnamed person";
+    main.innerHTML = `
+      <div class="page-head"><div><h1>${esc(name)}</h1><p>${fmt.n(person.assets.length)} photo${person.assets.length === 1 ? "" : "s"} in ${esc(project.name)}. Click a photo to open it in Develop.</p></div>
+        <div class="row"><a class="btn btn--sm btn--ghost" href="#/people/${projectId}">All people</a></div></div>
+      <div class="panel" style="margin-bottom:var(--space-4)"><div class="row" style="align-items:flex-end;flex-wrap:wrap">
+        <label class="field" style="flex:1;min-width:220px"><span class="field__label label">Name this person</span>
+          <input class="input" id="person-name" value="${esc(person.name || "")}" placeholder="e.g. Alice Tan"></label>
+        <button class="btn btn--primary" id="person-save">Save name</button>
+        <button class="btn btn--sm" id="person-merge" title="Combine another unnamed or duplicate group into this person">Merge…</button>
+        <button class="btn btn--sm btn--ghost" id="person-hide" title="Hide this person from the People list and exports">Hide</button>
+        <button class="btn btn--sm" id="person-export" ${person.name ? "" : "disabled"} title="Export this person's photos into a LuxSync person folder">Export for LuxSync…</button></div>
+        <p class="muted" style="font-size:12px;margin:var(--space-2) 0 0">Faces are matched locally; originals are never changed. Use the × on a photo to take it out of this person's group.</p></div>
+      <div class="panel"><div class="thumbs" style="--thumb:170px">${person.assets.map((a) => `<div class="thumb person-thumb" data-asset="${a.id}" title="Open in Develop">
+        ${a.preview_state === "ready" ? `<img loading="lazy" decoding="async" src="/api/assets/${a.id}/thumb.jpg" alt="">` : `<div class="thumb__pending">Rendering…</div>`}
+        <button class="person-thumb__remove" data-remove="${a.id}" title="Not this person" aria-label="Not this person">×</button>
+        ${a.flag !== "none" ? `<span class="thumb__flag thumb__flag--${a.flag}">${a.flag === "pick" ? "PICK" : "REJ"}</span>` : ""}
+        <div class="thumb__meta"><span class="thumb__name">${esc(a.original_filename)}</span><span class="stars">${"★".repeat(a.rating)}</span></div></div>`).join("")}</div>
+        ${person.assets.length ? "" : `<p class="muted" style="margin:0">No photos left. <a href="#/people/${projectId}" style="color:var(--cyan-ink)">Back to people</a></p>`}</div>`;
+    $("#person-save").onclick = async () => {
+      try {
+        person = await api(`/api/people/${personId}`, { method: "PATCH", body: { name: $("#person-name").value } });
+        toast("Name saved.");
+        render();
+      } catch (err) { toast(err.message, true); }
+    };
+    $("#person-merge").onclick = async () => {
+      try {
+        const others = (await api(`/api/projects/${projectId}/people`)).people.filter((p) => p.id !== personId);
+        if (!others.length) return toast("There is no other person to merge yet.");
+        const dlg = $("#dialog");
+        dlg.innerHTML = `<div class="dialog__body"><h2 class="panel__title" style="margin:0">Merge into ${esc(name)}</h2>
+          <p class="muted" style="font-size:12.5px;margin:0">All photos of the chosen group are added to this person; the other group is removed.</p>
+          <label class="field"><span class="field__label label">Group to merge</span><select class="input select" id="merge-source">
+            ${others.map((p) => `<option value="${p.id}">${esc(p.name || "Unnamed person")} (${fmt.n(p.asset_count)} photos)</option>`).join("")}</select></label>
+          </div><div class="dialog__foot"><button class="btn btn--ghost" id="merge-cancel">Cancel</button><button class="btn btn--primary" id="merge-go">Merge</button></div>`;
+        dlg.showModal();
+        $("#merge-cancel", dlg).onclick = () => dlg.close();
+        $("#merge-go", dlg).onclick = async () => {
+          try {
+            const r = await api(`/api/people/${personId}/merge`, { method: "POST", body: { source_ids: [$("#merge-source", dlg).value] } });
+            dlg.close();
+            person = r.person;
+            toast(`Merged ${r.merged} group${r.merged === 1 ? "" : "s"} (${fmt.n(r.faces)} face${r.faces === 1 ? "" : "s"}).`);
+            if (isAlive()) render();
+          } catch (err) { toast(err.message, true); }
+        };
+      } catch (err) { toast(err.message, true); }
+    };
+    $("#person-hide").onclick = async () => {
+      try {
+        await api(`/api/people/${personId}`, { method: "PATCH", body: { hidden: true } });
+        toast("Person hidden.");
+        location.hash = `#/people/${projectId}`;
+      } catch (err) { toast(err.message, true); }
+    };
+    $("#person-export").onclick = async () => {
+      const folder = await pickFolder(null, { title: "Export person for LuxSync", ok: "Export here",
+        hint: "A folder named after this person is created under this gallery root, ready for LuxSync Folder View." });
+      if (!folder) return;
+      try {
+        const r = await api(`/api/projects/${projectId}/people/export`, { method: "POST", body: { dest_dir: folder, person_ids: [personId] } });
+        const e = r.exports[0];
+        toast(e ? `Export queued: ${e.name} → ${e.dest_dir}` : "Nothing to export for this person.");
+      } catch (err) { toast(err.message, true); }
+    };
+    main.querySelectorAll(".person-thumb").forEach((el) => {
+      el.onclick = (e) => { if (!e.target.closest("[data-remove]")) location.hash = `#/develop/${projectId}/${el.dataset.asset}`; };
+    });
+    main.querySelectorAll("[data-remove]").forEach((b) => (b.onclick = async (e) => {
+      e.stopPropagation();
+      if (!confirm("Take this photo out of this person's group? The photo itself is not changed.")) return;
+      try {
+        const r = await api(`/api/people/${personId}/remove`, { method: "POST", body: { asset_ids: [b.dataset.remove] } });
+        if (r.person_deleted) { toast("Photo removed; this person has no photos left."); location.hash = `#/people/${projectId}`; return; }
+        person = await api(`/api/people/${personId}`);
+        toast("Photo removed from this person.");
+        if (isAlive()) render();
+      } catch (err) { toast(err.message, true); }
+    }));
+  };
+  render();
 }
 
 // ------------------------------------------------------------------ develop
