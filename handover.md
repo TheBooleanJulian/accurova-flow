@@ -24,6 +24,7 @@ _Last updated: 2026-12-17_
 - Batch rename (v0.16.0): Deliver → Rename… ports Exifinator's rules and event preset with live preview, manifest rewrite and undo. Only exported files are renamed; originals untouched; conflicts auto-numbered or skipped.
 - Projects, clients and seed (v0.17.0): PATCH routes for projects/clients, Edit dialogs in Projects, and `python -m accurova_flow.seed`.
 - People (v0.18.0): local YuNet + SFace models (first scan downloads ~39 MB into `DATA_DIR/models`, SHA-256 pinned), `face_scan` job, People workspace (name/merge/hide/remove), Export for LuxSync creates `Export/People/<Person>/` folders that LuxSync-v3 Folder View already shows. Add `opencv-python-headless==4.13.0.92` to requirements; CI needs the updated requirements. Face data stays local; exports are photos only.
+- Documentation: README has a screenshot table; `docs/screenshots/` and `docs/SCREENSHOTS.md` cover Dashboard, Cull, Develop, Deliver, People, Presets and Ingest (captured from v0.18.0 with public-domain demo photos, no client data).
 - Not verified: real D850 files, a real card on a slow reader, imports of 1,000+ files, external HDD unplug (simulated in tests only).
 
 ## Next tickets
