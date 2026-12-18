@@ -32,6 +32,8 @@ def _python() -> str:
 def ensure(quiet: bool = True) -> bool:
     """Install requirements if they changed. Returns True if pip ran. Never raises: a failed
     install is logged by the caller's log and Flow still tries to start."""
+    if getattr(sys, "frozen", False):
+        return False  # packaged build: dependencies are already bundled
     if not REQUIREMENTS.is_file() or sys.prefix == sys.base_prefix:
         return False  # not in a virtual environment: leave the system Python alone
     digest = hashlib.sha256(REQUIREMENTS.read_bytes()).hexdigest()

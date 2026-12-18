@@ -270,6 +270,13 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - **LuxSync-v3.** Drive and Dropbox providers detect `_people.json` (shallowest first), fetch/sanitise it (max 2 MB, 300 groups, 5,000 photos/group, whitelist fields) and include `people` in the existing `/api/gallery` response. Galleries without it are unchanged; corrupt manifests are ignored. `index.html` adds a People strip of round face cards (cropped with the cover box from the existing thumbnail; unnamed groups become "Person 1", "Person 2"…) that filters the single grid; selection/zip downloads are unchanged. Worker and Python providers both support it.
 - **Privacy/security:** face detection/grouping remains on the workstation with YuNet + SFace (D28); LuxSync never runs models, and clients see only the same photos plus group membership/names.
 
+<a id="d31"></a>
+## D31. Packaged Windows build with PyInstaller (accepted, Julian, 2026-12-18)
+
+- **PyInstaller 6.22.3**, build-only dependency (`requirements-dev.txt`, not runtime; GPLv2-or-later with the standard exception permitting distribution of bundled non-free programs). `scripts/build_exe.py` runs it against `packaging/flow_entry.py` producing a one-folder `dist/Accurova Flow/Accurova Flow.exe` (`--windowed --onedir`), collecting `accurova_flow/web`, `accurova_flow/migrations`, uvicorn submodules, rawpy, cv2 and webview.
+- **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Flow` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
+- **Verified:** built locally on Windows; launching `Accurova Flow.exe --mode none` answered `/api/health` with `app: Accurova Flow`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
+
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)
 
