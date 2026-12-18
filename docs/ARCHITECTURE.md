@@ -40,7 +40,7 @@ flowchart LR
   DB -. "metadata sync (Phase 4)" .-> SB
 ```
 
-What exists today is everything inside **Workstation** except exports. Cloud boxes are Phase 2 onward.
+What exists today is everything inside **Workstation** (including exports and the local People/face pipeline). Cloud boxes are Phase 2 onward.
 
 ## Processes
 
@@ -62,7 +62,7 @@ The brief's package list maps onto Python modules. Each module depends only on t
 | ai-engine | `accurova_flow/ai/` | Local face detection/embeddings and people groups (`faces.py`, built v0.18.0); later ONNX sessions, segmentation and inpainting | opencv | Faces built; rest Phase 3 |
 | integrations | `accurova_flow/delivery/` | `DeliveryTarget` interface; `gallery` (Phase 2), `drive` and `luxsync` (Phase 5) adapters | export | Phase 2, 5 |
 | sync | `accurova_flow/sync/` | Push and pull metadata with Supabase; conflict detection | db | Phase 4 |
-| ui | `accurova_flow/web/` | Vanilla JS app, Unified UI tokens | API only | Built (shell, dashboard, projects, cull, jobs) |
+| ui | `accurova_flow/web/` | Vanilla JS app, Unified UI tokens | API only | Built (dashboard, projects, ingest, cull, people, develop, deliver, presets, jobs) |
 | apps/gallery | `apps/gallery/` | Client proofing web app (Workers + Supabase + R2) | Its own API | Phase 2 |
 
 Rules:

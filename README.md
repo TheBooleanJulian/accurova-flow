@@ -47,6 +47,16 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 The sidebar shows the unbuilt workspaces greyed out with their phase. None of them pretends to work.
 
+## Screenshots
+
+| Cull | Develop |
+|---|---|
+| ![Cull grid with flags, ratings, inspector and batch controls](docs/screenshots/cull.jpg) | ![Develop workspace with histogram, colour warper, presets and sliders](docs/screenshots/develop.jpg) |
+| **People** | **Deliver** |
+| ![People workspace with grouped faces and Export for LuxSync](docs/screenshots/people.jpg) | ![Deliver workspace with export settings and a finished export](docs/screenshots/deliver.jpg) |
+
+More views — Dashboard, Presets and Ingest — and captions are in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md). All screenshots use public-domain demo photographs (US government works), not client data.
+
 ## Where it runs
 
 On your own PC. Flow is a local app: it reads RAW files from your drives and does the heavy image processing on your CPU, which a hosted service such as Cloudflare Workers cannot do (no LibRaw or NumPy, small memory and time limits, and every RAW would have to be uploaded). Cloudflare comes in at Phase 2 for the client proofing gallery and Phase 5 for delivery, which only handle finished, small files.

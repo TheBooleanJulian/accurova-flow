@@ -58,6 +58,7 @@ The brief's sections A to O stand as the requirement list. Decisions that change
 - **Ingest:** Flow absorbs VaultFlow Ingest (card → vault), Exifinator (metadata, rename) and PhotoVault Tracker (progress reporting). The old tools keep working until Flow reaches parity ([D10](TECHNICAL_DECISIONS.md#d10)).
 - **Galleries:** a new proofing gallery app lives in this repository (Phase 2). LuxSync-v3 stays the final-delivery gallery ([D9](TECHNICAL_DECISIONS.md#d9)).
 - **XMP:** read and write Lightroom-compatible XMP only for ratings, labels, flags and keywords in Phase 1. Translating develop settings to and from Lightroom is "where practical" and comes later, if at all.
+- **People:** local face detection/grouping and person-folder export for LuxSync-v3 Folder View were added in v0.18.0 ahead of the rest of Phase 3 (D28). Face data stays on the workstation; exports contain photos only.
 - **AI must never delete** originals. Rejects are a flag.
 
 ## 7. Non-functional requirements
