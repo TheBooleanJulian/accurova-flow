@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.0 (2026-12-18)
+
+- **Lens names from maker notes** (P1-05b): when EXIF `LensModel` is empty (common on Nikon NEFs), import now asks ExifTool for `LensID` / `LensModel` / `Lens` through one reusable session, using the Vault settings ExifTool path or `exiftool` on PATH. Without ExifTool, import works exactly as before and the lens stays empty.
+
 ## 0.20.0 (2026-12-18)
 
 - **People are delivered in one folder, with no duplicate photos.** The per-person export folders are gone. Any normal export can now include face groups optionally: in **Deliver**, tick **Include face groups for LuxSync (`_people.json`)** (ticked by default when the project has scanned groups), or use **Export with people…** on the People page to queue a single gallery export.

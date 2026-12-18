@@ -53,6 +53,38 @@ def iter_files(root: Path, recursive: bool):
                 yield path
 
 
+def _lens_tool(conn: sqlite3.Connection):
+    """A reusable ExifTool session using the configured path or PATH, or None."""
+    import shutil
+
+    from . import cards
+    from .vault.exiftool import ExifTool
+
+    try:
+        configured = cards.get_settings(conn).get("exiftool") or ""
+    except Exception:  # noqa: BLE001 - card settings are optional here
+        configured = ""
+    path = configured if configured and os.path.isfile(configured) else (shutil.which("exiftool") or "")
+    return ExifTool(path) if path else None
+
+
+def _fill_lens_from_exiftool(conn: sqlite3.Connection, path: Path, meta, holder: dict) -> None:
+    """Nikon and other makers often keep the lens name in maker notes, not EXIF LensModel."""
+    if meta.lens:
+        return
+    if "tool" not in holder:
+        holder["tool"] = _lens_tool(conn)
+    tool = holder["tool"]
+    if tool is None or not tool.available:
+        return
+    try:
+        found = tool.lens(path)
+        if found:
+            meta.lens = found
+    except Exception as exc:  # noqa: BLE001 - metadata fallback must never fail an import
+        log.warning("ExifTool lens lookup failed for %s: %s", path, exc)
+
+
 def start_import(conn: sqlite3.Connection, project_id: str, source: str, recursive: bool = True,
                  paths: list[str] | None = None) -> str:
     """Import a folder, or with `paths`, exactly those files (source is then the folder
@@ -99,6 +131,7 @@ def import_scan(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, runn
     else:
         files = list(iter_files(root, bool(imp["recursive"])))
     added = duplicates = skipped = 0
+    lens_holder: dict = {}
     for i, path in enumerate(files):
         running.progress(i / max(1, len(files)))
         try:
@@ -115,6 +148,7 @@ def import_scan(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, runn
             duplicates += 1
             continue
         meta = imaging.read_metadata(path)
+        _fill_lens_from_exiftool(conn, path, meta, lens_holder)
         lr = xmp.read_for(path)          # Lightroom's stars, reject, label and keywords, if any
         asset_id = db.new_id()
         now = db.now_iso()
@@ -148,6 +182,8 @@ def import_scan(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, runn
             raise
         added += 1
 
+    if lens_holder.get("tool") is not None:
+        lens_holder["tool"].close()
     db.update(conn, "imports", imp["id"], {
         "status": "done", "files_found": len(files), "files_added": imp["files_added"] + added,
         "duplicates": duplicates, "skipped": skipped,

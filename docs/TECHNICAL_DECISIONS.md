@@ -117,7 +117,7 @@ Originally proposed as an operation list. Built instead as a flat settings objec
 | **Later, with approval:** onnxruntime | AI models (not needed for faces: OpenCV DNN runs both ONNX models) | MIT |
 | **External tool, later:** ExifTool | Writing metadata on export (as VaultFlow and Exifinator already do) | Perl Artistic/GPL |
 
-Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 import needs no external tool. Nikon lens names often live in maker notes rather than the EXIF `LensModel` tag. If D850 files show an empty lens, reading with ExifTool is the fix (P1-05b).
+Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 import needs no external tool. Nikon lens names often live in maker notes rather than the EXIF `LensModel` tag, so when `LensModel` is empty import asks ExifTool (if its path is configured in Vault settings or `exiftool` is on PATH) through one reusable session; without it import still works and the lens stays empty (P1-05b, v0.21.0).
 
 <a id="d15"></a>
 ## D15. Process version 1 rendering (accepted, 2026-12-13)
