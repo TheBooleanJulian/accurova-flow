@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.0 (2026-12-18)
+
+- **Culling profiles per genre** (P1-11b): every project now ranks its photos with a 0–1 score combining sharpness (log-scaled against the sharpest frame in the project), a penalty for blown highlights and crushed shadows, and balance around a pleasing brightness. Six starter profiles ship per genre (corporate event, concert, portrait, product, general event, convention).
+- **Cull → Profile…** shows and edits the genre's weights (0–100), and changing the project's genre re-ranks the shoot. **Sort** in Cull now offers Capture order, Best first (profile) and Softest first. The inspector shows each photo's profile rank and score.
+
 ## 0.18.0 (2026-12-18)
 
 - **People — local face recognition and grouping, Google Photos style.** A new People workspace in the sidebar scans a project's ready photos in a background job (progress shown, resumable, new photos only on later scans), detects faces locally with OpenCV YuNet and embeds them with SFace, then groups the same person across photos. First scan downloads the two models (~39 MB) once into `DATA_DIR/models` with SHA-256 verification.

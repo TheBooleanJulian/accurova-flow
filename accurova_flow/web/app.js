@@ -325,7 +325,10 @@ async function viewCull(projectId) {
       <select class="input select" id="f-rating" title="Minimum rating"><option value="0">Any rating</option>${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${"★".repeat(n)}+</option>`).join("")}</select>
       <select class="input select" id="f-batch" title="Batch"></select>
       <span class="sep"></span>
-      <button class="btn btn--sm" id="sort-sharp" title="Show the softest frames first">Softest first</button>
+      <select class="input select" id="sort-mode" title="Sort photos">
+        <option value="capture">Capture order</option><option value="rank">Best first (profile)</option><option value="soft">Softest first</option>
+      </select>
+      <button class="btn btn--sm" id="profile-btn" title="Culling weights for this project's genre: sharpness, clipping and brightness">Profile…</button>
       <button class="btn btn--sm" id="bursts" title="Group frames taken seconds apart that look the same; the sharpest shows on top (K)">Bursts</button>
       <button class="btn btn--sm" id="pick-best" title="Pick the sharpest frame of every burst that has no pick yet. Never rejects anything.">Pick best</button>
       <button class="btn btn--sm" id="lr-read" title="Read stars, rejects, colour labels and keywords that Lightroom saved to XMP">Lightroom…</button>
@@ -353,9 +356,11 @@ async function viewCull(projectId) {
   };
   renderBatches();
 
-  let sortSoft = false;
+  let sortMode = "capture";
   let grouped = false;
-  try { grouped = localStorage.getItem("flow_group_bursts") === "1"; } catch (e) {}
+  try { sortMode = localStorage.getItem("flow_cull_sort") || "capture"; grouped = localStorage.getItem("flow_group_bursts") === "1"; } catch (e) {}
+  const sortSelect = $("#sort-mode");
+  if (sortSelect) sortSelect.value = sortMode;
   const stackInfo = new Map();
   const expanded = new Set();
 
@@ -375,7 +380,8 @@ async function viewCull(projectId) {
       fresh = fresh.filter((a) => { const si = stackInfo.get(a.id); return !si || si.best || expanded.has(si.key); });
     }
     state.assets = fresh;
-    if (sortSoft) state.assets.sort((a, b) => (a.sharpness ?? 1e9) - (b.sharpness ?? 1e9));
+    if (sortMode === "soft") state.assets.sort((a, b) => (a.sharpness ?? 1e9) - (b.sharpness ?? 1e9));
+    else if (sortMode === "rank") state.assets.sort((a, b) => (b.rank_score ?? -1) - (a.rank_score ?? -1) || (a.rank ?? 1e9) - (b.rank ?? 1e9));
     const idx = keepFocusId ? state.assets.findIndex((a) => a.id === keepFocusId) : -1;
     state.focus = Math.max(0, Math.min(idx >= 0 ? idx : state.focus, state.assets.length - 1));
     renderGrid();
@@ -439,6 +445,7 @@ async function viewCull(projectId) {
         <dt>Size</dt><dd>${a.width && a.height ? `${a.width}×${a.height}` : "—"}</dd>
         <dt>Status</dt><dd>${esc(a.status.replaceAll("_", " "))}</dd>
         <dt>Sharpness</dt><dd>${a.sharpness != null ? a.sharpness.toFixed(0) : "—"}</dd>
+        <dt>Profile rank</dt><dd>${a.rank ? `#${a.rank} · ${(a.rank_score ?? 0).toFixed(2)}` : "—"}</dd>
         <dt>Clipped</dt><dd>${a.clipped_highlights != null ? `${(a.clipped_highlights * 100).toFixed(1)}% hi · ${(a.clipped_shadows * 100).toFixed(1)}% lo` : "—"}</dd>
         ${a.missing ? `<dt>Original</dt><dd style="color:var(--danger)">Not found</dd>` : ""}
         ${a.keywords ? `<dt>Keywords</dt><dd>${esc((JSON.parse(a.keywords) || []).join(", "))}</dd>` : ""}
@@ -705,7 +712,50 @@ async function viewCull(projectId) {
       load(state.assets[state.focus]?.id);
     } catch (err) { toast(err.message, true); }
   };
-  $("#sort-sharp").onclick = (e) => { sortSoft = !sortSoft; e.target.textContent = sortSoft ? "Capture order" : "Softest first"; load(); };
+  $("#sort-mode").onchange = (e) => {
+    sortMode = e.target.value;
+    try { localStorage.setItem("flow_cull_sort", sortMode); } catch (err) {}
+    load(state.assets[state.focus]?.id);
+  };
+  $("#profile-btn").onclick = async () => {
+    try {
+      const profiles = (await api("/api/culling-profiles")).profiles;
+      const dlg = $("#dialog");
+      let genre = state.project.genre || "general_event";
+      const render = () => {
+        const p = profiles.find((x) => x.genre === genre) || profiles[0];
+        dlg.innerHTML = `<div class="dialog__body">
+          <h2 class="panel__title" style="margin:0">Culling profile</h2>
+          <p class="muted" style="font-size:12.5px;margin:0">Weights score photos in this project for <strong>Best first</strong>: sharpness relative to the sharpest frame, a penalty for blown highlights and crushed shadows, and distance from a balanced brightness. Changing the genre re-ranks the shoot. Weights apply to every project with that genre.</p>
+          <label class="field"><span class="field__label label">Project genre</span><select class="input select" id="prof-genre">
+            ${Object.entries(GENRES).map(([k, v]) => `<option value="${k}" ${k === genre ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+          <div class="rename-grid">
+            ${[["sharpness", "Sharpness"], ["clipping", "Clipping"], ["brightness", "Brightness"]].map(([k, label]) =>
+              `<label class="field"><span class="field__label label">${label} weight (0–100)</span>
+                <input class="input input--mono" type="number" min="0" max="100" step="1" data-w="${k}" value="${p.weights[k]}"></label>`).join("")}
+          </div></div><div class="dialog__foot"><button class="btn btn--ghost" id="prof-cancel">Cancel</button><button class="btn btn--primary" id="prof-save">Save</button></div>`;
+        $("#prof-genre", dlg).onchange = (e) => { genre = e.target.value; render(); };
+        $("#prof-cancel", dlg).onclick = () => dlg.close();
+        $("#prof-save", dlg).onclick = async () => {
+          const weights = {};
+          dlg.querySelectorAll("[data-w]").forEach((el) => { weights[el.dataset.w] = Number(el.value); });
+          try {
+            await api(`/api/culling-profiles/${genre}`, { method: "PUT", body: { weights } });
+            if (genre !== state.project.genre) {
+              await api(`/api/projects/${projectId}`, { method: "PATCH", body: { genre } });
+              state.project = await api(`/api/projects/${projectId}`);
+              $("#context").textContent = `${state.project.name}${state.project.client_name ? " · " + state.project.client_name : ""}${state.project.event_date ? " · " + fmt.day(state.project.event_date) : ""}`;
+            }
+            dlg.close();
+            toast("Culling profile saved.");
+            await load(state.assets[state.focus]?.id);
+          } catch (err) { toast(err.message, true); }
+        };
+      };
+      render();
+      dlg.showModal();
+    } catch (err) { toast(err.message, true); }
+  };
   $("#to-batch").onclick = addToBatch;
   $("#to-export").onclick = () => (location.hash = `#/deliver/${projectId}${state.filter.batch_id ? "/" + state.filter.batch_id : ""}`);
   $("#new-batch").onclick = async () => {

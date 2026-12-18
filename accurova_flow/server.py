@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, catalogue, db, imaging, jobs, pipeline
+from . import __version__, catalogue, culling, db, imaging, jobs, pipeline
 from .ai import faces
 from .config import Settings
 
@@ -55,6 +55,10 @@ class ClientPatch(BaseModel):
     email: str | None = None
     phone: str | None = None
     notes: str | None = None
+
+
+class CullingProfileIn(BaseModel):
+    weights: dict[str, float]
 
 
 class PersonPatch(BaseModel):
@@ -506,6 +510,19 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         stacks_mod.ensure_hashes(conn, settings.cache_dir, project_id)
         found = stacks_mod.compute(conn, project_id, max(0.0, min(30.0, gap)), max(0, min(32, distance)))
         return {"stacks": found, "gap": gap, "distance": distance}
+
+    @app.get("/api/culling-profiles")
+    def culling_profiles(conn: sqlite3.Connection = Conn):
+        return {"profiles": culling.list_profiles(conn)}
+
+    @app.put("/api/culling-profiles/{genre}")
+    def culling_profile_update(genre: str, body: CullingProfileIn, conn: sqlite3.Connection = Conn):
+        if genre not in culling.DEFAULTS:
+            raise HTTPException(404, "Unknown culling genre.")
+        try:
+            return culling.update_profile(conn, genre, body.weights)
+        except culling.InvalidProfile as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     @app.post("/api/projects/{project_id}/stacks/pick-best")
     def project_pick_best(project_id: str, gap: float = 2.0, distance: int = 12, conn: sqlite3.Connection = Conn):

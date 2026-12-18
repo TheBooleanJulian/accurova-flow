@@ -200,7 +200,10 @@ def list_assets(conn: sqlite3.Connection, project_id: str, flag: str | None = No
         WHERE {' AND '.join(clauses)}
         ORDER BY COALESCE(a.captured_at, ''), a.original_filename
     """, args).fetchall()
-    return [dict(r) for r in rows]
+    out = [dict(r) for r in rows]
+    from . import culling
+
+    return culling.add_ranks(conn, project_id, out)
 
 
 def get_asset(conn: sqlite3.Connection, asset_id: str) -> dict:
