@@ -23,6 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__, catalogue, db, imaging, jobs, pipeline
+from .ai import faces
 from .config import Settings
 
 log = logging.getLogger("flow.server")
@@ -54,6 +55,25 @@ class ClientPatch(BaseModel):
     email: str | None = None
     phone: str | None = None
     notes: str | None = None
+
+
+class PersonPatch(BaseModel):
+    name: str | None = None
+    hidden: bool | None = None
+
+
+class PersonMergeIn(BaseModel):
+    source_ids: list[str] = Field(min_length=1, max_length=100)
+
+
+class PersonRemoveIn(BaseModel):
+    asset_ids: list[str] = Field(min_length=1, max_length=5000)
+
+
+class PeopleExportIn(BaseModel):
+    dest_dir: str | None = None
+    person_ids: list[str] | None = None
+    profile: dict[str, Any] | None = None
 
 
 class CoverIn(BaseModel):
@@ -404,6 +424,64 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         """Repoint missing originals at the folder they moved to, matched by fingerprint."""
         guard(catalogue.get_project, conn, project_id)
         return guard(pipeline.start_relink, conn, project_id, body.source_path)
+
+    # ------------------------------------------------------------------ people (local face recognition)
+
+    @app.post("/api/projects/{project_id}/faces/scan", status_code=202)
+    def project_face_scan(project_id: str, conn: sqlite3.Connection = Conn):
+        """Queue local face detection + grouping for every unscanned ready photo."""
+        guard(catalogue.get_project, conn, project_id)
+        return guard(faces.start_face_scan, conn, project_id)
+
+    @app.get("/api/projects/{project_id}/people")
+    def project_people(project_id: str, include_hidden: bool = False, conn: sqlite3.Connection = Conn):
+        guard(catalogue.get_project, conn, project_id)
+        return faces.list_people(conn, project_id, include_hidden=include_hidden)
+
+    @app.post("/api/projects/{project_id}/people/export", status_code=201)
+    def project_people_export(project_id: str, body: PeopleExportIn, conn: sqlite3.Connection = Conn):
+        """Export each named person into its own folder under a LuxSync-compatible gallery root."""
+        guard(catalogue.get_project, conn, project_id)
+        try:
+            return faces.export_people(conn, project_id, body.dest_dir, body.person_ids, body.profile)
+        except catalogue.NotFound as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except (catalogue.Invalid, ValueError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(400, f"Cannot use that folder: {exc}") from exc
+
+    @app.get("/api/people/{person_id}")
+    def person_get(person_id: str, conn: sqlite3.Connection = Conn):
+        return guard(faces.get_person, conn, person_id)
+
+    @app.patch("/api/people/{person_id}")
+    def person_patch(person_id: str, body: PersonPatch, conn: sqlite3.Connection = Conn):
+        data = body.model_dump(exclude_unset=True)
+        guard(faces.get_person, conn, person_id)
+        if "name" in data:
+            guard(faces.rename_person, conn, person_id, data["name"])
+        if "hidden" in data:
+            return guard(faces.set_person_hidden, conn, person_id, bool(data["hidden"]))
+        return guard(faces.get_person, conn, person_id)
+
+    @app.post("/api/people/{person_id}/merge")
+    def person_merge(person_id: str, body: PersonMergeIn, conn: sqlite3.Connection = Conn):
+        return guard(faces.merge_people, conn, person_id, body.source_ids)
+
+    @app.post("/api/people/{person_id}/remove")
+    def person_remove(person_id: str, body: PersonRemoveIn, conn: sqlite3.Connection = Conn):
+        return guard(faces.remove_from_person, conn, person_id, body.asset_ids)
+
+    @app.get("/api/faces/{face_id}/thumb.jpg")
+    def face_thumb(face_id: str, conn: sqlite3.Connection = Conn):
+        row = conn.execute("SELECT asset_id, face_index FROM faces WHERE id = ?", (face_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Face not found.")
+        path = faces.face_crop_path(settings.cache_dir, row["asset_id"], row["face_index"])
+        if not path.is_file():
+            raise HTTPException(404, "Face crop not available.")
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
 
     @app.get("/api/fs")
     def browse(path: str | None = None):
