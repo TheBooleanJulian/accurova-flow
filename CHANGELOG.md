@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.0 (2026-12-18)
+
+- **People are delivered in one folder, with no duplicate photos.** The per-person export folders are gone. Any normal export can now include face groups optionally: in **Deliver**, tick **Include face groups for LuxSync (`_people.json`)** (ticked by default when the project has scanned groups), or use **Export with people…** on the People page to queue a single gallery export.
+- The export writes the photos once plus a small `_people.json` manifest listing every visible face group — **named or unnamed** — with its photo filenames and a cover face box. Hidden groups and rejects are excluded. Renaming exported files then rewriting the manifest keeps `_people.json` in sync.
+- **LuxSync-v3 reads the manifest:** one gallery folder shows a **People** strip of face cards (named, or "Person 1", "Person 2"…), and clicking a card filters the same single grid to photos containing that person for selection or download. Galleries without `_people.json` work exactly as before.
+
 ## 0.19.0 (2026-12-18)
 
 - **Culling profiles per genre** (P1-11b): every project now ranks its photos with a 0–1 score combining sharpness (log-scaled against the sharpest frame in the project), a penalty for blown highlights and crushed shadows, and balance around a pleasing brightness. Six starter profiles ship per genre (corporate event, concert, portrait, product, general event, convention).

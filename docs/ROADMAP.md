@@ -77,7 +77,7 @@ Contact sheets (PDF and web, numbered thumbnails, filenames, ratings, quality ma
 
 **People (Google Photos-like) ✅ (v0.18.0):**
 - Face detection and embeddings locally (OpenCV YuNet MIT + SFace Apache-2.0, D28): background `face_scan` job, people groups with covers, rename, merge, hide, remove photo from a group, rescans only new photos.
-- **LuxSync people folders:** export one folder per named person under a gallery root (`Export/People/<Person>/`); LuxSync-v3's existing recursive gallery + Folder View shows one folder per person for clients to self-select and download.
+- **LuxSync People filter (v0.20.0, D30):** one gallery folder with an optional `_people.json` manifest (named or unnamed groups, no duplicate photos); LuxSync-v3 reads the manifest and shows face-group cards that filter the single grid for selection/download. Replaces the earlier per-person folder export.
 - Still to do: face-based culling signals (closed eyes, expression, face sharpness); person/face/skin/hair/teeth/clothing/background masks; skin smoothing with texture preservation; blemish and object removal (inpainting); eyes, teeth and hair adjustments; clothing dewrinkle that keeps texture and seams; review queue so every AI change is approved before export. Every model passes the licence check in [D11](TECHNICAL_DECISIONS.md#d11) first.
 
 ## Phase 4: cloud

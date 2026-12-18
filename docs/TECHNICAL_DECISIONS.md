@@ -247,7 +247,7 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - **Models and licences (D11 check).** OpenCV YuNet `face_detection_yunet_2023mar.onnx` (MIT, 232 KB) for detection + 5 landmarks; OpenCV SFace `face_recognition_sface_2021dec.onnx` (Apache-2.0, 38.7 MB) for 128-d embeddings; both from OpenCV Zoo, run with `opencv-python-headless` 4.13 (Apache-2.0, approved 2026-12-18, D13). SHA-256 hashes are pinned in `ai/faces.py`; the models are downloaded once into `DATA_DIR/models`, verified, and then work offline. No InsightFace. ONNX Runtime is not needed because OpenCV DNN runs both ONNX models.
 - **Local and private.** Detection runs on the cached 2048 px preview. Each face stores a normalised box, score and L2-normalised float32 embedding in `faces` (no image bytes), plus a 160 px JPEG crop in `DATA_DIR/cache/<id[:2]>/<asset>_f<n>.jpg`. Face data never leaves the machine; person exports contain photos only.
 - **Grouping.** `faces` has an incremental cosine-similarity grouping threshold of 0.363 (SFace's own same-identity threshold). Existing assignments are preserved, so names and merges survive later scans; new photos are scanned only and can join an existing person or start a new unnamed one. `face_scans` remembers zero-face photos too. Manual controls: rename, merge a group into another, hide, remove a photo from a group (its faces are marked ignored). People are project-scoped.
-- **LuxSync delivery (v1, no LuxSync change).** **Export for LuxSync…** creates one normal Flow export job per named person into `<root>/<Person Name>/` (default `Export/People/` beside the shoot; rejects and unnamed groups skipped; same-name folders get " (2)"). The root folder is uploaded to Google Drive and opened in LuxSync; LuxSync-v3's existing recursive gallery and Folder View already show each subfolder as a person folder, where clients select photos or Download All. Photos with several people are duplicated across those person folders; avoiding that would need a people manifest/filter in LuxSync later. Originals are never touched.
+- **Delivery (revised v0.20.0, D30):** the per-person folder export was replaced by one gallery folder plus an optional `_people.json` manifest read by LuxSync-v3. No duplicated photos, named or unnamed groups included. Originals are never touched.
 
 <a id="d29"></a>
 ## D29. Culling profiles per genre (accepted, 2026-12-18)
@@ -259,6 +259,16 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
   - brightness: `max(0, 1 − |mean_luma − 0.48| / 0.48)`.
   Rank is 1 = best; ties keep capture order. Scores are attached to every `list_assets` row (`rank_score`, `rank`) and recomputed on the fly, so weights and genre changes take effect immediately; no stored ranks to go stale.
 - **UI/API:** `GET /api/culling-profiles`, `PUT /api/culling-profiles/{genre}` (validated: weights 0–100, at least one above zero, no unknown keys); Cull → Profile… edits the genre/weights, sort select has Capture order / Best first (profile) / Softest first, inspector shows rank and score. Face signals are planned for Phase 3 (`faces` weight later).
+
+<a id="d30"></a>
+## D30. Single-folder People delivery via `_people.json` (accepted, Julian, 2026-12-18)
+
+Julian: no duplicated person folders; one uploaded folder, people recognition as a bonus add-on from that gallery, and face matching stays local in Flow rather than in LuxSync-v3's Worker.
+
+- **One gallery folder.** `export` profiles get an optional boolean `include_people` (default false). Deliver shows **Include face groups for LuxSync (`_people.json`)**; People → **Export with people…** creates one export of all non-rejected photos with it on. No per-person folders or file copies.
+- **Manifest.** When a finished export (including after Rename/undo) has `include_people`, Flow writes `_people.json` atomically beside the photos: `{version: 1, app, generated_at, people: [{id, name|null, photos: [export filenames], cover: {file, x, y, w, h}}]}`. Every visible group is included, **named or unnamed**; hidden groups and photos not in the export are excluded. Cover boxes are fractions of the exported photo. No embeddings or biometric templates are written — only names, filenames and a cover box.
+- **LuxSync-v3.** Drive and Dropbox providers detect `_people.json` (shallowest first), fetch/sanitise it (max 2 MB, 300 groups, 5,000 photos/group, whitelist fields) and include `people` in the existing `/api/gallery` response. Galleries without it are unchanged; corrupt manifests are ignored. `index.html` adds a People strip of round face cards (cropped with the cover box from the existing thumbnail; unnamed groups become "Person 1", "Person 2"…) that filters the single grid; selection/zip downloads are unchanged. Worker and Python providers both support it.
+- **Privacy/security:** face detection/grouping remains on the workstation with YuNet + SFace (D28); LuxSync never runs models, and clients see only the same photos plus group membership/names.
 
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)
