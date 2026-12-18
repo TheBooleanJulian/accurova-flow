@@ -332,6 +332,7 @@ async function viewCull(projectId) {
       <button class="btn btn--sm" id="bursts" title="Group frames taken seconds apart that look the same; the sharpest shows on top (K)">Bursts</button>
       <button class="btn btn--sm" id="pick-best" title="Pick the sharpest frame of every burst that has no pick yet. Never rejects anything.">Pick best</button>
       <button class="btn btn--sm" id="lr-read" title="Read stars, rejects, colour labels and keywords that Lightroom saved to XMP">Lightroom…</button>
+      <button class="btn btn--sm" id="lr-write" title="Write Flow ratings, rejects, labels and keywords into RAW XMP sidecars (RAW files untouched)">Save to XMP</button>
       <button class="btn btn--sm" id="new-batch">New batch</button>
       <button class="btn btn--sm" id="to-batch" title="Add selection to a batch (B)">Add to batch</button>
       <button class="btn btn--sm" id="to-export" title="Export the batch shown, or all photos">Export…</button>
@@ -505,6 +506,27 @@ async function viewCull(projectId) {
       } catch (err) { toast(err.message, true); }
     };
     dlg.showModal();
+  };
+
+  // ---- Save Flow's ratings/rejects/labels/keywords to RAW XMP sidecars (D25)
+  $("#lr-write").onclick = () => {
+    const dlg = $("#dialog");
+    dlg.innerHTML = `<div class="dialog__body">
+      <h2 class="panel__title" style="margin:0">Save Flow ratings to XMP</h2>
+      <p>Write Flow's stars, rejects, colour labels and keywords into <span class="mono">.xmp</span> sidecars next to this project's RAW files? Existing sidecars keep all other Lightroom/Adobe fields (develop settings, copyright…); only Rating, Label and keywords are updated. <strong>RAW files are never touched.</strong></p>
+      <p class="muted" style="font-size:12.5px;margin:0">JPEG, TIFF and DNG originals are skipped because Lightroom keeps their metadata inside the file.</p>
+      </div><div class="dialog__foot"><button class="btn btn--ghost" id="xw-cancel">Cancel</button><button class="btn btn--primary" id="xw-go">Write XMP sidecars</button></div>`;
+    dlg.showModal();
+    $("#xw-cancel", dlg).onclick = () => dlg.close();
+    $("#xw-go", dlg).onclick = async () => {
+      try {
+        const r = await api(`/api/projects/${projectId}/xmp/write`, { method: "POST" });
+        dlg.close();
+        const parts = [r.created && `${r.created} created`, r.updated && `${r.updated} updated`, r.unchanged && `${r.unchanged} already current`, r.skipped && `${r.skipped} non-RAW skipped`, r.failed && `${r.failed} failed`].filter(Boolean);
+        toast(parts.length ? `XMP sidecars: ${parts.join(" · ")}.` : "Nothing to write.", !!r.failed);
+        load(state.assets[state.focus]?.id);
+      } catch (err) { toast(err.message, true); }
+    };
   };
 
   // Selection: an explicit selection wins; otherwise act on the focused photo.

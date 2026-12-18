@@ -110,3 +110,71 @@ def test_read_lightroom_changes_later(client, ctx, tmp_path):
     assert (after[a]["rating"], after[a]["color_label"], after[a]["flag"]) == (5, "purple", "pick")
     assert after[b]["flag"] == "reject"
     assert client.get(f"/api/projects/{pid}/xmp").json()["changes"] == []
+
+
+# --------------------------------------------------------------------------- write sidecars (D25)
+
+def test_write_sidecar_creates_updates_and_preserves_lightroom_fields(tmp_path):
+    raw = tmp_path / "850_8885.NEF"
+    raw.write_bytes(b"original-raw-bytes")
+    status, side = xmp.write_for(raw, rating=4, rejected=False, label="blue", keywords=["Acme", "Gala"])
+    assert status == "created" and side.name == "850_8885.xmp"
+    assert raw.read_bytes() == b"original-raw-bytes"           # RAW never touched
+    d = xmp.parse(side.read_bytes())
+    assert (d.rating, d.rejected, d.label, d.keywords) == (4, False, "blue", ["Acme", "Gala"])
+
+    # An existing Lightroom sidecar keeps its develop settings and other fields.
+    side.write_text('''<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"
+  xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" xmp:Rating="2" xmp:Label="Red" crs:Exposure2012="+0.70" xmp:CreatorTool="Adobe Photoshop">
+  <dc:subject><rdf:Bag><rdf:li>Old</rdf:li></rdf:Bag></dc:subject>
+</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>''', encoding="utf-8")
+    status, side = xmp.write_for(raw, rating=2, rejected=True, label=None, keywords=["Awards"])
+    assert status == "updated"
+    text = side.read_text(encoding="utf-8")
+    assert 'crs:Exposure2012="+0.70"' in text and 'xmp:CreatorTool="Adobe Photoshop"' in text
+    d = xmp.parse(side.read_bytes())
+    assert d.rejected is True and d.rating == 0 and d.label is None and d.keywords == ["Awards"]
+    assert xmp.write_for(raw, rating=2, rejected=True, label=None, keywords=["Awards"])[0] == "unchanged"
+    assert raw.read_bytes() == b"original-raw-bytes"
+
+    # Unparseable sidecar is overwritten cleanly; non-RAW originals are skipped.
+    side.write_text("broken xml", encoding="utf-8")
+    assert xmp.write_for(raw, rating=5, rejected=False, label="green", keywords=[])[0] == "updated"
+    assert xmp.parse(side.read_bytes()).rating == 5
+    jpeg = tmp_path / "a.jpg"
+    jpeg.write_bytes(b"jpg")
+    assert xmp.write_for(jpeg, rating=5)[0] == "skipped"
+
+
+def test_xmp_write_api_updates_sidecars_and_mtime(client, conn, tmp_path):
+    from accurova_flow import db
+
+    p = client.post("/api/projects", json={"name": "XMP Write"}).json()
+    raw = tmp_path / "850_8885.NEF"
+    raw.write_bytes(b"raw-bytes")
+    jpg = tmp_path / "850_8886.jpg"
+    jpg.write_bytes(b"jpg-bytes")
+    now = db.now_iso()
+    for aid, path, fmt in (("raw-1", raw, "raw"), ("jpg-1", jpg, "jpeg")):
+        db.insert(conn, "assets", {
+            "id": aid, "project_id": p["id"], "original_path": str(path), "original_filename": path.name,
+            "file_format": fmt, "file_ext": path.suffix.lower().lstrip("."), "file_size": path.stat().st_size,
+            "file_mtime": 0, "fingerprint": f"fp-{aid}", "status": "pending_culling", "created_at": now, "updated_at": now,
+        })
+    client.post("/api/cull", json={"asset_ids": ["raw-1"], "rating": 5, "flag": "pick", "color_label": "green"})
+    client.post("/api/cull", json={"asset_ids": ["jpg-1"], "rating": 4})
+    res = client.post(f"/api/projects/{p['id']}/xmp/write")
+    assert res.status_code == 200
+    body = res.json()
+    assert (body["created"], body["updated"], body["unchanged"], body["skipped"], body["failed"]) == (1, 0, 0, 1, 0)
+    side = tmp_path / "850_8885.xmp"
+    assert side.is_file() and raw.read_bytes() == b"raw-bytes"
+    d = xmp.parse(side.read_bytes())
+    assert (d.rating, d.label, d.rejected) == (5, "green", False)
+    assert not (tmp_path / "850_8886.xmp").exists()
+    assert conn.execute("SELECT xmp_mtime FROM assets WHERE id = 'raw-1'").fetchone()[0] is not None
+    assert client.get(f"/api/projects/{p['id']}/xmp").json()["changes"] == []
+    again = client.post(f"/api/projects/{p['id']}/xmp/write").json()
+    assert again["unchanged"] == 1 and again["created"] == 0 and again["updated"] == 0
