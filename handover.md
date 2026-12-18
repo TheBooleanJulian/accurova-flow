@@ -18,7 +18,7 @@ _Last updated: 2026-12-17_
 
 ## Current state
 
-- v0.20.0: Phase 1 is nearly complete, plus the People feature in its final single-folder form. Built: import, cull, burst stacks, develop (v1, v2 colour/detail/crop, 1:1 zoom, auto exposure/straighten, Kelvin WB/warper), recipes/history, presets, batch sync, export, card ingest, Lightroom XMP read, relink moved originals (P1-10b), dashboard (P1-19), export batch rename (P1-18), editable projects/clients and seed (P1-03b), local face recognition + people grouping (D28), culling profiles per genre and Best-first ranking (P1-11b, D29), and optional single-folder People delivery via `_people.json` (D30).
+- v0.21.0: Phase 1 is nearly complete, plus the People feature in its final single-folder form. Built: import (with ExifTool lens fallback, P1-05b), cull, burst stacks, develop (v1, v2 colour/detail/crop, 1:1 zoom, auto exposure/straighten, Kelvin WB/warper), recipes/history, presets, batch sync, export, card ingest, Lightroom XMP read, relink moved originals (P1-10b), dashboard (P1-19), export batch rename (P1-18), editable projects/clients and seed (P1-03b), local face recognition + people grouping (D28), culling profiles per genre and Best-first ranking (P1-11b, D29), optional single-folder People delivery via `_people.json` (D30), and lens names via ExifTool maker notes (P1-05b).
 - Relink (v0.14.0): Cull → Relink… picks the folder originals moved to, matches by fingerprint (renamed files too), repoints missing assets and keeps cache/edits/hashes. Adds `relink_originals` jobs and `GET /api/jobs/{id}`.
 - Dashboard (v0.15.0): `GET /api/dashboard` adds `batches`, `recent_exports` and `active_jobs`; the home view shows batch progress bars, exports, active jobs and imports.
 - Batch rename (v0.16.0): Deliver → Rename… ports Exifinator's rules and event preset with live preview, manifest rewrite and undo. Only exported files are renamed; originals untouched; conflicts auto-numbered or skipped.
@@ -30,7 +30,7 @@ _Last updated: 2026-12-17_
 
 ## Next tickets
 
-P1-10b, P1-19, P1-18, P1-03b and P1-11b are done (v0.14.0–v0.19.0). People v1 (D28) and single-folder People delivery (D30) are done (v0.18.0–v0.20.0); LuxSync-v3 has the matching People strip/filter in its feature branch. Remaining Phase 1: P1-14b virtual copies, P1-15b LUTs, P1-12d perspective upright, P1-21 packaged installer; P1-20 benchmark/base-look need real D850 files; lens correction (D23) and XMP writing (D25) wait on Julian.
+P1-10b, P1-19, P1-18, P1-03b, P1-11b and P1-05b are done (v0.14.0–v0.21.0). People v1 (D28) and single-folder People delivery (D30) are done (v0.18.0–v0.20.0); LuxSync-v3 has the matching People strip/filter in dev with release PR #58 open awaiting deploy approval. Remaining Phase 1: P1-14b virtual copies, P1-15b LUTs, P1-12d perspective upright, P1-21 packaged installer; P1-20 benchmark/base-look need real D850 files; lens correction (D23) and XMP writing (D25) wait on Julian.
 
 ## Open questions / not done
 

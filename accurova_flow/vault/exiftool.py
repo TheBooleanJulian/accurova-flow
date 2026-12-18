@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -156,6 +157,30 @@ class ExifTool:
             if _MD5_RE.match(line.strip()):
                 return line.strip().lower()
         return ""
+
+    def lens(self, path: Path) -> str | None:
+        """Lens name from maker notes (e.g. Nikon D850's LensID), or None."""
+        if not self.available:
+            return None
+        try:
+            _, text = self._exec(["-m", "-j", "-LensID", "-LensModel", "-Lens", str(path)])
+        except OSError:
+            return None
+        start, end = text.find("{"), text.rfind("}")
+        if start < 0 or end <= start:
+            return None
+        try:
+            data = json.loads(text[start:end + 1])
+        except ValueError:
+            return None
+        item = data[0] if isinstance(data, list) and data else data
+        if not isinstance(item, dict):
+            return None
+        for key in ("LensID", "LensModel", "Lens"):
+            value = item.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return None
 
     def write_copy(self, src: Path, dst: Path, meta_args: list[str]) -> tuple[bool, list[str]]:
         """Copy src to dst with metadata tags written. Returns (ok, warning/error lines).
