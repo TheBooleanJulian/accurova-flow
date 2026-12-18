@@ -25,6 +25,7 @@ import dataclasses
 import hashlib
 import io
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -43,6 +44,7 @@ from .develop.local import HALO, Region, detail_active
 from .develop.render import finish_frame, guide_maps, render
 from .develop.source import Source, full_linear
 
+log = logging.getLogger("flow.export")
 STRIP_ROWS = 384
 _render_slots = threading.BoundedSemaphore(max(1, int(os.environ.get("FLOW_EXPORT_PARALLEL", "1"))))
 _INVALID = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
@@ -56,6 +58,8 @@ DEFAULT_PROFILE: dict[str, Any] = {
     # Accurova names files after the camera file: 850_8885.NEF -> Accurova_850_8885.jpg.
     "template": "{prefix}_{original}", "prefix": "Accurova", "suffix": "", "seq_digits": 4, "seq_start": 1,
     "artist": "Accurova", "copyright": "Accurova",
+    # Optional LuxSync add-on: write _people.json with face groups (no extra photo copies).
+    "include_people": False,
 }
 
 
@@ -92,6 +96,10 @@ def normalize_profile(p: dict[str, Any] | None) -> dict[str, Any]:
     out["template"] = tpl
     for k in ("prefix", "suffix", "artist", "copyright"):
         out[k] = str(out[k] or "").strip()
+    people_value = out["include_people"]
+    if isinstance(people_value, str):
+        people_value = people_value.strip().lower() in ("1", "true", "yes", "on")
+    out["include_people"] = bool(people_value)
     return out
 
 
@@ -464,6 +472,14 @@ def _finish_if_complete(conn: sqlite3.Connection, job_id: str) -> None:
     manifest_path = None
     if any(i["status"] == "done" for i in items):
         manifest_path = write_manifest(job, items)
+        profile = db.loads(job["profile_json"], {}) or {}
+        if profile.get("include_people"):
+            try:
+                from .ai import faces
+
+                faces.write_people_manifest(conn, job["project_id"], Path(job["dest_dir"]), items)
+            except Exception:  # noqa: BLE001 - a people manifest problem must not undo a finished export
+                log.exception("could not write _people.json for export %s", job_id)
     conn.execute("UPDATE export_jobs SET status = ?, manifest_path = ?, updated_at = ? WHERE id = ?",
                  (status, manifest_path, db.now_iso(), job_id))
 

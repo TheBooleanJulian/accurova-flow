@@ -11,6 +11,7 @@ previews; SQLite stores only bounding boxes and embeddings, never image bytes.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import shutil
@@ -21,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import catalogue, db, imaging, jobs
+from .. import __version__, catalogue, db, imaging, jobs
 
 log = logging.getLogger("flow.faces")
 
@@ -344,7 +345,7 @@ def list_people(conn: sqlite3.Connection, project_id: str, include_hidden: bool 
     from .. import export
 
     assets = export.select_assets(conn, project_id)
-    suggested = export.suggest_dest(assets, "People") if assets else ""
+    suggested = export.suggest_dest(assets, "All") if assets else ""
     return {"people": people, "scan": {"scanned": scanned, "total": ready, "faces": faces, "model": MODEL},
             "suggested_dest": suggested}
 
@@ -434,66 +435,53 @@ def remove_from_person(conn: sqlite3.Connection, person_id: str, asset_ids: list
     return {"removed": removed, "person_deleted": not left}
 
 
-# --------------------------------------------------------------------------- export for LuxSync
+# --------------------------------------------------------------------------- LuxSync people manifest
 
-def export_people(conn: sqlite3.Connection, project_id: str, dest_dir: str | None = None,
-                  person_ids: list[str] | None = None, profile: dict | None = None) -> dict:
-    """Create one full-size export per named person under <root>/<Person Name>/.
+MANIFEST_NAME = "_people.json"
+MANIFEST_VERSION = 1
 
-    The folder structure works with LuxSync's existing recursive gallery + Folder View: a
-    client opens the gallery, picks a person folder, selects photos and downloads them.
+
+def write_people_manifest(conn: sqlite3.Connection, project_id: str, dest_dir: Path, items: list[dict]) -> Path:
+    """Write ``_people.json`` beside an export's photos: every visible face group, named or not.
+
+    One gallery folder, no duplicate photos. The manifest carries only person names (optional),
+    filenames and a cover face box (fractions of the photo) for LuxSync's People cards; no
+    embeddings or face data leave this machine.
     """
-    from .. import export, paths as pasted
-
-    project = export._project(conn, project_id)
-    norm_profile = export.normalize_profile(profile)
-    if person_ids:
-        people = []
-        for pid in person_ids:
-            row = conn.execute("SELECT * FROM people WHERE id = ? AND project_id = ?", (pid, project_id)).fetchone()
-            if row is None:
-                raise catalogue.Invalid("Person not found in this project.")
-            people.append(row)
-    else:
-        people = conn.execute(
-            "SELECT * FROM people WHERE project_id = ? AND hidden = 0 AND name IS NOT NULL AND TRIM(name) != ''"
-            " ORDER BY name COLLATE NOCASE", (project_id,)).fetchall()
-        if not people:
-            raise catalogue.Invalid("No named people to export yet. Name someone first.")
-    cleaned = pasted.clean(dest_dir) if dest_dir else ""
-    if cleaned:
-        root = Path(cleaned).expanduser()
-        if not root.is_absolute():
-            raise catalogue.Invalid("Choose a full folder path for the people export.")
-    else:
-        all_assets = export.select_assets(conn, project_id)
-        if not all_assets:
-            raise catalogue.Invalid("Nothing to export: this project has no photos.")
-        root = Path(export.suggest_dest(all_assets, "People"))
-    root.mkdir(parents=True, exist_ok=True)
-    used: set[str] = set()
-    exports, skipped = [], []
-    for person in people:
-        name = (person["name"] or "").strip()
-        if not name:
-            skipped.append({"person_id": person["id"], "reason": "Unnamed person"})
+    done = sorted((i for i in items if i.get("status") == "done" and i.get("filename")), key=lambda i: i.get("seq", 0))
+    file_by_asset = {i["asset_id"]: i["filename"] for i in done}
+    order = {i["asset_id"]: pos for pos, i in enumerate(done)}
+    people_rows = conn.execute(
+        "SELECT id, name, cover_face_id FROM people WHERE project_id = ? AND hidden = 0", (project_id,)).fetchall()
+    entries: list[tuple[int, int, dict]] = []
+    for person in people_rows:
+        face_rows = conn.execute(
+            "SELECT id, asset_id, x, y, w, h FROM faces"
+            " WHERE person_id = ? AND ignored = 0 AND model = ? ORDER BY created_at, id",
+            (person["id"], MODEL)).fetchall()
+        asset_set = {r["asset_id"] for r in face_rows if r["asset_id"] in file_by_asset}
+        if not asset_set:
             continue
-        asset_ids = [r["asset_id"] for r in conn.execute(
-            "SELECT DISTINCT f.asset_id FROM faces f JOIN assets a ON a.id = f.asset_id"
-            " WHERE f.person_id = ? AND f.ignored = 0 AND f.model = ? AND a.flag != 'reject'"
-            " ORDER BY COALESCE(a.captured_at, ''), a.original_filename", (person["id"], MODEL))]
-        if not asset_ids:
-            skipped.append({"person_id": person["id"], "name": name, "reason": "No non-rejected photos"})
-            continue
-        base = export._safe(name) or "Person"
-        folder = base
-        n = 2
-        while folder.lower() in used:
-            folder = f"{base} ({n})"
-            n += 1
-        used.add(folder.lower())
-        dest = root / folder
-        job = export.create(conn, project_id, norm_profile, str(dest), label=f"Person: {name}", asset_ids=asset_ids)
-        exports.append({"person_id": person["id"], "name": name, "export_id": job["id"],
-                        "dest_dir": str(dest), "count": job["total"]})
-    return {"root": str(root), "exports": exports, "skipped": skipped}
+        photos = [file_by_asset[i["asset_id"]] for i in done if i["asset_id"] in asset_set]
+        # Prefer the group's cover face; else the first of its faces in export order.
+        cover = next((r for r in face_rows if r["id"] == person["cover_face_id"] and r["asset_id"] in asset_set), None)
+        if cover is None:
+            cover = min((r for r in face_rows if r["asset_id"] in asset_set),
+                        key=lambda r: (order.get(r["asset_id"], 10**9), r["id"]))
+        entry: dict = {"id": person["id"], "name": person["name"] or None, "photos": photos}
+        if cover is not None:
+            entry["cover"] = {
+                "file": file_by_asset[cover["asset_id"]],
+                "x": round(float(cover["x"]), 4), "y": round(float(cover["y"]), 4),
+                "w": round(float(cover["w"]), 4), "h": round(float(cover["h"]), 4),
+            }
+        entries.append((len(photos), order.get(cover["asset_id"], 10**9) if cover is not None else 10**9, entry))
+    entries.sort(key=lambda t: (-t[0], t[1], t[2]["id"]))
+    doc = {"version": MANIFEST_VERSION, "app": f"Accurova Flow {__version__}",
+           "generated_at": db.now_iso(), "people": [e for _, _, e in entries]}
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    path = dest_dir / MANIFEST_NAME
+    tmp = path.with_name(path.name + ".part")
+    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+    return path
