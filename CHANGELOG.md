@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.22.0 (2026-12-18)
+
+- **Packaged Windows build** (P1-21): `scripts/build_exe.py` uses PyInstaller to build `dist/Accurova Flow/Accurova Flow.exe` with the web UI, migrations, webview shell, rawpy/LibRaw, OpenCV and NumPy bundled; no Python install or `.venv` needed on the target machine. The build is one-folder (`--onedir`) for reliable native libraries and fast start. A frozen build skips the pip self-update check. Verified locally: built and launched the `.exe`; `/api/health` answered with v0.22.0.
+
 ## 0.21.0 (2026-12-18)
 
 - **Lens names from maker notes** (P1-05b): when EXIF `LensModel` is empty (common on Nikon NEFs), import now asks ExifTool for `LensID` / `LensModel` / `Lens` through one reusable session, using the Vault settings ExifTool path or `exiftool` on PATH. Without ExifTool, import works exactly as before and the lens stays empty.

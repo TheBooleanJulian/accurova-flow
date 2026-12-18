@@ -1,0 +1,71 @@
+"""Build the standalone Windows application with PyInstaller (ticket P1-21).
+
+Run from the repository root with the project's venv:
+
+    .venv\\Scripts\\python scripts\\build_exe.py
+
+Output: dist/Accurova Flow/Accurova Flow.exe (a one-folder app, faster to start and
+more reliable with rawpy/OpenCV/WebView2 than --onefile). The folder can be zipped
+or wrapped in an installer; the web UI, migrations and OpenCV/rawpy native libraries
+are bundled inside.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+NAME = "Accurova Flow"
+
+
+def build_command(dist: Path, work: Path, name: str = NAME) -> list[str]:
+    sep = ";" if os.name == "nt" else ":"
+    web = ROOT / "accurova_flow" / "web"
+    migrations = ROOT / "accurova_flow" / "migrations"
+    cmd = [
+        sys.executable, "-m", "PyInstaller",
+        "--noconfirm", "--clean", "--windowed", "--onedir",
+        "--name", name,
+        "--distpath", str(dist), "--workpath", str(work), "--specpath", str(work),
+        "--paths", str(ROOT),
+        "--add-data", f"{web}{sep}accurova_flow/web",
+        "--add-data", f"{migrations}{sep}accurova_flow/migrations",
+        "--collect-submodules", "uvicorn",
+        "--collect-all", "rawpy",
+        "--collect-all", "webview",
+        "--collect-all", "cv2",
+        "--hidden-import", "accurova_flow.ai.faces",
+        "--hidden-import", "PIL._tkinter_finder",
+        str(ROOT / "packaging" / "flow_entry.py"),
+    ]
+    return cmd
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Build Accurova Flow for Windows")
+    parser.add_argument("--dist", type=Path, default=ROOT / "dist")
+    parser.add_argument("--work", type=Path, default=ROOT / "build" / "pyinstaller")
+    args = parser.parse_args()
+    try:
+        import PyInstaller  # noqa: F401
+    except ImportError:
+        print("PyInstaller is not installed. Run: pip install -r requirements-dev.txt", file=sys.stderr)
+        return 1
+    args.dist.mkdir(parents=True, exist_ok=True)
+    args.work.mkdir(parents=True, exist_ok=True)
+    cmd = build_command(args.dist, args.work)
+    print(" ".join(cmd))
+    result = subprocess.run(cmd, cwd=ROOT)
+    if result.returncode != 0:
+        return result.returncode
+    exe = args.dist / NAME / (NAME + (".exe" if os.name == "nt" else ""))
+    print(f"Built: {exe}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
