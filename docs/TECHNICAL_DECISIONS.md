@@ -278,6 +278,12 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Flow` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
 - **Verified:** built locally on Windows; launching `Accurova Flow.exe --mode none` answered `/api/health` with `app: Accurova Flow`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
 
+<a id="d32"></a>
+## D32. Perspective upright uses a homography in finish_frame (accepted, 2026-12-19)
+
+- Sliders `perspective_vertical` and `perspective_horizontal` (-100..100) build a homography mapping an inset source quad to the full frame (`render.perspective_matrix`), applied with OpenCV warpPerspective (bicubic, border replicate) before straighten/crop. The quad stays inside the image, so there are no empty corners (a small zoom/crop is the trade-off). Neutral skips the warp.
+- Same geometry/lens rule as crop/rotate: per-photo, excluded from Full/Adaptive sync and presets unless Geometry is chosen. 1:1 zoom still uses its affine source mapping and does not apply perspective or lens correction (both noted follow-ups).
+
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)
 
