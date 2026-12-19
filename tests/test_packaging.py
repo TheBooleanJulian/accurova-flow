@@ -16,6 +16,7 @@ def test_build_command_bundles_web_migrations_and_native_modules(tmp_path):
     joined = " ".join(cmd)
     assert "accurova_flow" in joined and "web" in joined and "migrations" in joined
     assert "accurova_flow/web" in joined and "accurova_flow/migrations" in joined
+    assert "apps/gallery/public" in joined
     assert "--collect-all rawpy" in joined and "--collect-all cv2" in joined
     assert "--windowed" in joined and "--onedir" in joined
     assert str(build_exe.ROOT / "packaging" / "flow_entry.py") in joined
