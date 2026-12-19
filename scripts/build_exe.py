@@ -26,6 +26,7 @@ def build_command(dist: Path, work: Path, name: str = NAME) -> list[str]:
     sep = ";" if os.name == "nt" else ":"
     web = ROOT / "accurova_flow" / "web"
     migrations = ROOT / "accurova_flow" / "migrations"
+    gallery_app = ROOT / "apps" / "gallery" / "public"
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm", "--clean", "--windowed", "--onedir",
@@ -34,6 +35,7 @@ def build_command(dist: Path, work: Path, name: str = NAME) -> list[str]:
         "--paths", str(ROOT),
         "--add-data", f"{web}{sep}accurova_flow/web",
         "--add-data", f"{migrations}{sep}accurova_flow/migrations",
+        "--add-data", f"{gallery_app}{sep}apps/gallery/public",
         "--collect-submodules", "uvicorn",
         "--collect-all", "rawpy",
         "--collect-all", "webview",

@@ -183,6 +183,30 @@ class ExportIn(BaseModel):
     dest_dir: str | None = None
 
 
+class GalleryIn(BaseModel):
+    project_id: str
+    batch_id: str | None = None
+    asset_ids: list[str] | None = None
+    only_picks: bool = False
+    mode: str = "proofing"
+    title: str | None = None
+    client: str | None = None
+    selection_limit: int = 0
+    allow_comments: bool = True
+    allow_favourites: bool = True
+    password: str | None = None
+    expires_at: str | None = None
+    dest_dir: str | None = None
+    watermark_text: str | None = None
+    watermark_position: str = "bottom-right"
+    watermark_opacity: int = 70
+    watermark_size: float = 4.0
+
+
+class GalleryFinalsIn(BaseModel):
+    export_job_id: str | None = None
+
+
 class ContactSheetIn(BaseModel):
     project_id: str
     batch_id: str | None = None
@@ -1073,6 +1097,47 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         if not path.is_file():
             raise HTTPException(404, "Contact sheet HTML is no longer on disk.")
         return FileResponse(path, media_type="text/html", headers={"Cache-Control": "no-cache"})
+
+    # ------------------------------------------------------------------ client galleries (Phase 2, D9)
+    from . import gallery as gallery_mod
+
+    def gallery_guard(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except gallery_mod.InvalidGallery as exc:
+            status = 404 if "not found" in str(exc).lower() else 400
+            raise HTTPException(status, str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(400, f"Cannot use that folder: {exc}") from exc
+
+    @app.get("/api/galleries")
+    def galleries_list(project_id: str | None = None, conn: sqlite3.Connection = Conn):
+        return {"galleries": gallery_mod.list_galleries(conn, project_id)}
+
+    @app.post("/api/galleries", status_code=201)
+    def galleries_create(body: GalleryIn, conn: sqlite3.Connection = Conn):
+        watermark = ({"text": body.watermark_text, "position": body.watermark_position,
+                      "opacity": body.watermark_opacity, "size": body.watermark_size}
+                     if body.watermark_text and body.watermark_text.strip() else None)
+        return gallery_guard(gallery_mod.create_gallery, conn, settings, body.project_id,
+                             batch_id=body.batch_id, asset_ids=body.asset_ids, only_picks=body.only_picks,
+                             mode=body.mode, title=body.title, client=body.client,
+                             selection_limit=body.selection_limit, allow_comments=body.allow_comments,
+                             allow_favourites=body.allow_favourites, password=body.password,
+                             expires_at=body.expires_at, dest_dir=body.dest_dir, watermark=watermark)
+
+    @app.get("/api/galleries/{gallery_id}")
+    def galleries_get(gallery_id: str, conn: sqlite3.Connection = Conn):
+        return gallery_guard(gallery_mod.get_gallery, conn, gallery_id)
+
+    @app.post("/api/galleries/{gallery_id}/finals")
+    def galleries_publish_finals(gallery_id: str, body: GalleryFinalsIn, conn: sqlite3.Connection = Conn):
+        return gallery_guard(gallery_mod.publish_finals, conn, settings, gallery_id, body.export_job_id)
+
+    @app.delete("/api/galleries/{gallery_id}")
+    def galleries_delete(gallery_id: str, conn: sqlite3.Connection = Conn):
+        gallery_guard(gallery_mod.delete_gallery, conn, gallery_id)
+        return {"ok": True}
 
     # ------------------------------------------------------------------ batches
 

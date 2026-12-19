@@ -2114,6 +2114,23 @@ async function viewDeliver(projectId, batchId) {
           </div>
           <div class="row" style="align-items:center"><button class="btn" id="cs-build" type="button">Build contact sheet</button><span id="cs-result" class="mono muted" style="font-size:12px"></span></div>
         </div>
+        <div style="border-top:1px solid var(--line);margin:var(--space-4) 0 var(--space-2);padding-top:var(--space-3)">
+          <div class="panel__title" style="margin:0 0 4px">Client gallery</div>
+          <p class="muted" style="margin:0 0 8px;font-size:12.5px">Publish a vanilla-JS preview/proofing gallery folder (opens locally, or deploy with <span class="mono">apps/gallery/worker</span>). Clients can favourite, comment and select within the limit; finals later replace previews without losing item ids.</p>
+          <div class="row">
+            <label class="field"><span class="field__label label">Mode</span><select class="input select" id="gal-mode"><option value="proofing">Proofing (select + comments)</option><option value="preview">Preview only</option></select></label>
+            <label class="field" style="flex:2"><span class="field__label label">Gallery title (optional)</span><input class="input" id="gal-title"></label>
+            <label class="field"><span class="field__label label">Selection limit</span><input class="input input--mono" id="gal-limit" type="number" min="0" max="5000" value="0" title="0 = no limit"></label>
+          </div>
+          <div class="row">
+            <label class="field"><span class="field__label label">Password (optional)</span><input class="input" id="gal-password" type="text" autocomplete="off" placeholder="no password"></label>
+            <label class="field"><span class="field__label label">Expires (optional)</span><input class="input input--mono" id="gal-expires" type="date"></label>
+            <label class="muted mono" style="font-size:11.5px;display:flex;align-items:center;gap:6px"><input type="checkbox" id="gal-comments" checked> Comments</label>
+            <label class="muted mono" style="font-size:11.5px;display:flex;align-items:center;gap:6px"><input type="checkbox" id="gal-favs" checked> Favourites</label>
+          </div>
+          <div class="row" style="align-items:center"><button class="btn" id="gal-build" type="button">Publish gallery</button><span id="gal-result" class="mono muted" style="font-size:12px"></span></div>
+          <div id="gal-list" class="muted" style="font-size:12px;margin-top:8px"></div>
+        </div>
       </div>
       <div class="panel deliver-jobs"><div class="panel__title">Exports</div><div id="ex-jobs"></div></div>
     </div>`;
@@ -2186,6 +2203,44 @@ async function viewDeliver(projectId, batchId) {
       toast("Contact sheet built.");
     } catch (err) { toast(err.message, true); $("#cs-result").textContent = err.message; }
     btn.disabled = false; btn.textContent = "Build contact sheet";
+  };
+  async function loadGalleries() {
+    if (!$("#gal-list")) return;
+    let list = [];
+    try { list = (await api(`/api/galleries?project_id=${projectId}`)).galleries || []; } catch (e) {}
+    $("#gal-list").innerHTML = list.length ? list.map((g) =>
+      `<div class="row" style="justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding:6px 0">
+        <span><strong>${esc(g.title)}</strong> ? ${esc(g.mode)} ? ${g.count} photo${g.count === 1 ? "" : "s"} ? ${esc(g.status)}${g.password ? " ? password" : ""}${g.expires_at ? ` ? expires ${esc(String(g.expires_at).slice(0, 10))}` : ""}<br><span class="muted mono">${esc(g.dest_dir)}</span></span>
+        <span class="row" style="gap:6px;flex:none"><a class="btn btn--sm btn--ghost" href="${esc(g.local_url)}" target="_blank" rel="noopener">Open</a>
+        ${g.status !== "finals" ? `<button class="btn btn--sm" data-gal-finals="${g.id}" title="Copy the latest finished export into this gallery as finals; item ids stay the same">Publish finals</button>` : ""}</span></div>`).join("")
+      : "";
+    $("#gal-list").querySelectorAll("[data-gal-finals]").forEach((b) => (b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await api(`/api/galleries/${b.dataset.galFinals}/finals`, { method: "POST", body: {} });
+        toast("Finals published to the gallery; item ids and client choices are unchanged.");
+        loadGalleries();
+      } catch (err) { toast(err.message, true); b.disabled = false; }
+    }));
+  }
+  $("#gal-build").onclick = async () => {
+    const btn = $("#gal-build"); btn.disabled = true; btn.textContent = "Publishing?";
+    try {
+      const prof = readForm();
+      const g = await api("/api/galleries", { method: "POST", body: {
+        project_id: projectId, ...selection(), mode: $("#gal-mode").value,
+        title: $("#gal-title").value.trim() || null, selection_limit: Number($("#gal-limit").value || 0),
+        password: $("#gal-password").value || null, expires_at: $("#gal-expires").value || null,
+        allow_comments: $("#gal-comments").checked, allow_favourites: $("#gal-favs").checked,
+        dest_dir: null, watermark_text: prof.watermark_text || null,
+        watermark_position: prof.watermark_position, watermark_opacity: prof.watermark_opacity,
+        watermark_size: prof.watermark_size,
+      } });
+      $("#gal-result").innerHTML = `${esc(g.title)} ? <a href="${esc(g.local_url)}" target="_blank" rel="noopener" style="color:var(--cyan-ink)">Open gallery</a> ? <span class="mono">${esc(g.dest_dir)}</span>`;
+      toast("Gallery published.");
+      loadGalleries();
+    } catch (err) { toast(err.message, true); $("#gal-result").textContent = err.message; }
+    btn.disabled = false; btn.textContent = "Publish gallery";
   };
 
   async function loadJobs() {
@@ -2294,7 +2349,7 @@ async function viewDeliver(projectId, batchId) {
     dlg.showModal();
     check();
   }
-  await Promise.all([preview(), loadJobs()]);
+  await Promise.all([preview(), loadJobs(), loadGalleries()]);
   const poll = setInterval(loadJobs, 2000);
   teardown = () => clearInterval(poll);
 }

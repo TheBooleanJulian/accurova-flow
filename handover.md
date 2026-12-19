@@ -18,7 +18,7 @@ _Last updated: 2026-12-17_
 
 ## Current state
 
-- v0.29.0: Phase 1 is nearly complete, plus People, packaged Windows build, XMP write-back and lens correction. Built: import (ExifTool lens fallback), cull, burst stacks, develop (v1, v2 colour/detail/crop, 1:1 zoom, auto exposure/straighten, Kelvin WB/warper, lens correction with lensfun D23), recipes/history, presets, batch sync, export, card ingest, Lightroom XMP read + RAW sidecar write (P1-22, D25), relink moved originals, dashboard, export batch rename, editable projects/clients and seed, local face recognition + people grouping (D28), culling profiles/ranking (P1-11b, D29), single-folder People delivery `_people.json` (D30 — live in Flow and LuxSync v0.20.0 deployed), PyInstaller packaged exe (P1-21, D31). D9 gallery decided vanilla JS; D11 face parsing approach chosen (landmarks + Selfie Multiclass + heuristic teeth, no non-commercial parser).
+- v0.30.0: Phase 1 is nearly complete, plus People, packaged Windows build, XMP write-back and lens correction. Built: import (ExifTool lens fallback), cull, burst stacks, develop (v1, v2 colour/detail/crop, 1:1 zoom, auto exposure/straighten, Kelvin WB/warper, lens correction with lensfun D23), recipes/history, presets, batch sync, export, card ingest, Lightroom XMP read + RAW sidecar write (P1-22, D25), relink moved originals, dashboard, export batch rename, editable projects/clients and seed, local face recognition + people grouping (D28), culling profiles/ranking (P1-11b, D29), single-folder People delivery `_people.json` (D30 — live in Flow and LuxSync v0.20.0 deployed), PyInstaller packaged exe (P1-21, D31). D9 gallery decided vanilla JS; D11 face parsing approach chosen (landmarks + Selfie Multiclass + heuristic teeth, no non-commercial parser).
 - Relink (v0.14.0): Cull → Relink… picks the folder originals moved to, matches by fingerprint (renamed files too), repoints missing assets and keeps cache/edits/hashes. Adds `relink_originals` jobs and `GET /api/jobs/{id}`.
 - Dashboard (v0.15.0): `GET /api/dashboard` adds `batches`, `recent_exports` and `active_jobs`; the home view shows batch progress bars, exports, active jobs and imports.
 - Batch rename (v0.16.0): Deliver → Rename… ports Exifinator's rules and event preset with live preview, manifest rewrite and undo. Only exported files are renamed; originals untouched; conflicts auto-numbered or skipped.
@@ -32,6 +32,7 @@ _Last updated: 2026-12-17_
 - Virtual copies (v0.27.0, P1-14b/D33): independent recipes per photo, Develop copy selector/add/delete, separate exports (`_copyN`), manifest copy names, API `copy_id`; migration 0012.
 - LUTs (v0.28.0, P1-15b/D34): migration 0013 `luts`; 3D .cube parser + trilinear renderer in finish_frame; recipe `lut`/`lut_amount`; Develop LUT panel import/select/amount/delete; `/api/luts`.
 - Contact sheets (v0.29.0, Phase 2/D35): paged PDF + self-contained HTML with numbered thumbnails, filenames, ratings, flags, quality markers and QR codes (OpenCV encoder); migration 0014; `/api/contact-sheets` + Deliver UI.
+- Client galleries (v0.30.0, Phase 2/D36): `gallery.py` + migration 0015; Deliver Client gallery (preview/proofing, password hash, expiry, limit, comments/favourites, watermark); publish finals from a finished export keeping item ids. `apps/gallery/public` vanilla-JS app (D9); `apps/gallery/worker` Worker API + R2/optional Supabase (`supabase/schema.sql`, Node tests); rebuilt exe bundles gallery assets.
 - D9 decided vanilla JS for Phase 2 gallery. D11 face parsing approach chosen (MediaPipe Face Landmarker + Selfie Multiclass masks + landmark mouth polygon teeth; avoid CelebAMask-HQ weights).
 - Documentation: README has a screenshot table; `docs/screenshots/` and `docs/SCREENSHOTS.md` cover Dashboard, Cull, Develop, Deliver, People, Presets and Ingest (captured from v0.18.0–v0.19.0 with public-domain demo photos, no client data).
 - Culling profiles (v0.19.0): `culling.py`, migration 0011, `GET/PUT /api/culling-profiles`, Cull → Profile… dialog, sort select (Capture / Best first / Softest), rank & score on assets and in the inspector.
@@ -39,7 +40,7 @@ _Last updated: 2026-12-17_
 
 ## Next tickets
 
-P1-10b, P1-19, P1-18, P1-03b, P1-11b, P1-05b, P1-21, P1-22, P1-12b, P1-12d, P1-14b, P1-15b and Phase 2 watermark + contact sheets are done (v0.14.0-v0.29.0). People v1 (D28) and single-folder People delivery (D30) live (Flow v0.20.0 + LuxSync-v3 v0.20.0). D9 vanilla JS; D11 face parsing chosen. Remaining Phase 1: P1-20 benchmark/base-look (needs real D850 files). Next: Phase 2 gallery app + DeliveryTarget + LuxSync delivery link, Phase 3 AI retouching, Phase 4 cloud sync, Phase 5 automation.
+P1-10b..P1-15b, P1-21/P1-22, P1-12b/P1-12d and Phase 2 watermark/contact sheets/gallery app are done (v0.14.0-v0.30.0), and LuxSync-v3 v0.20.0 is live. Remaining: P1-20 (needs real D850 files), gallery Worker deploy (needs R2/Supabase/Wrangler credentials), Phase 3 AI retouching, Phase 4 cloud sync, Phase 5 Drive/LuxSync/Telegram automation + DeliveryTarget.
 
 ## Open questions / not done
 

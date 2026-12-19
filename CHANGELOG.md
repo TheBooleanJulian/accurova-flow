@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.0 (2026-12-19)
+
+- **Client galleries (Phase 2, D9):** Deliver gains **Client gallery**: publish a self-contained vanilla-JS preview/proofing gallery folder (local `gallery.js/json`, previews, optional watermark/password/expiry/selection limit/comments/favourites). **Publish finals** copies a finished export's files into `finals/` and updates the config while keeping every item id, so favourites, comments and selections survive. New `apps/gallery/public` app (no build step), Cloudflare Worker API + R2 + optional Supabase storage (`apps/gallery/worker`, `supabase/schema.sql`, Node tests), migration 0015, `/api/galleries` endpoints, and gallery assets bundled in the PyInstaller build.
+
 ## 0.29.0 (2026-12-19)
 
 - **Contact sheets (Phase 2):** Deliver gains **Build contact sheet** ? creates a paged A4 PDF and a self-contained web sheet with numbered thumbnails (edited previews), filenames, ratings, pick flag, quality markers (SOFT, HIGHLIGHTS, SHADOWS) and optional QR codes per photo (OpenCV QR encoder, no new dependency; URL template with `{project_id}`, `{asset_id}`, `{filename}`). PDF/HTML are also served from `/api/contact-sheets/{id}/pdf|html`; never overwrites existing files; originals untouched.
