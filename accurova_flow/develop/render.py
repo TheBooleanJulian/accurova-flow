@@ -19,11 +19,12 @@ Order of operations (fixed for process 1):
 9. Dehaze, clarity, texture   against blurred guide maps of the proxy, so strips match
 10. Noise reduction, sharpening   at full resolution; export strips overlap by local.HALO rows
 11. Output             sRGB, 8-bit
-   -- steps 12-14 run once on the whole frame (finish_frame) --
-12. Geometry           rotation (straighten), cropped to the largest rectangle of the
+   -- steps 12-15 run once on the whole frame (finish_frame) --
+12. Lens / perspective  lensfun correction, keystone homography
+13. Geometry           rotation (straighten), cropped to the largest rectangle of the
                        original aspect ratio that has no empty corners
-13. Crop               the user's crop box, as fractions of the straightened frame
-14. Vignette, grain    on the finished frame (post-crop, as in Lightroom)
+14. Crop               the user's crop box, as fractions of the straightened frame
+15. Vignette, grain, LUT  post-crop effects, then optional 3D LUT in display space
 
 Shadows/highlights are global tone controls in this process version, not
 Lightroom's local (spatially adaptive) ones. A local version is ticket P1-12b.
@@ -178,7 +179,12 @@ def finish_frame(img: np.ndarray, recipe: dict[str, Any], source=None) -> np.nda
         img = rotate_crop(img, r["rotate"])
     if r["crop"] != [0.0, 0.0, 1.0, 1.0]:
         img = crop_box(img, r["crop"])
-    return local.finish(img, r)
+    img = local.finish(img, r)
+    if r.get("lut"):
+        from . import luts
+
+        img = luts.apply(img, r)
+    return img
 
 
 def crop_box(img: np.ndarray, crop: list[float]) -> np.ndarray:

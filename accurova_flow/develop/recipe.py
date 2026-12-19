@@ -42,6 +42,8 @@ SLIDERS: dict[str, tuple[float, float, float]] = {
     "lens_distortion": (0, 0, 100),
     "lens_ca": (0, 0, 100),
     "lens_vignette": (0, 0, 100),
+    # LUTs (P1-15b): lut is a stored LUT id or None; amount scales its strength.
+    "lut_amount": (100, 0, 100),
     # P1-12b: presence (local contrast), effects. Neutral defaults render exactly as before.
     "texture": (0, -100, 100),
     "clarity": (0, -100, 100),
@@ -75,7 +77,7 @@ DEFAULT_CURVE: list[list[float]] = [[0.0, 0.0], [1.0, 1.0]]
 #   crop:   [left, top, right, bottom] as fractions of the straightened frame.
 DEFAULT_CROP: list[float] = [0.0, 0.0, 1.0, 1.0]
 MIN_CROP = 0.02
-EXTRA_DEFAULTS: dict[str, Any] = {"kelvin": None, "warp": [], "crop": DEFAULT_CROP}
+EXTRA_DEFAULTS: dict[str, Any] = {"kelvin": None, "warp": [], "crop": DEFAULT_CROP, "lut": None}
 
 # Groups used by the UI and by Selective/Adaptive sync.
 GROUPS: dict[str, list[str]] = {
@@ -91,6 +93,7 @@ GROUPS: dict[str, list[str]] = {
     "color_warper": ["warp"],
     "geometry": ["rotate", "crop", "perspective_vertical", "perspective_horizontal"],
     "lens": ["lens_distortion", "lens_ca", "lens_vignette"],
+    "lut": ["lut", "lut_amount"],
 }
 
 
@@ -106,6 +109,7 @@ def default() -> dict[str, Any]:
     r["kelvin"] = None
     r["warp"] = []
     r["crop"] = list(DEFAULT_CROP)
+    r["lut"] = None
     return r
 
 
@@ -172,6 +176,15 @@ def normalize(data: dict[str, Any] | None, base: dict[str, Any] | None = None) -
                 out["warp"] = W.normalize(value)
             except (W.InvalidWarp, TypeError, ValueError) as exc:
                 raise InvalidRecipe(str(exc)) from exc
+        elif key == "lut":
+            if value is None or (isinstance(value, str) and not value.strip()):
+                out["lut"] = None
+            elif isinstance(value, str):
+                if len(value) > 100:
+                    raise InvalidRecipe("lut id is too long.")
+                out["lut"] = value.strip()
+            else:
+                raise InvalidRecipe("lut must be a LUT id or null.")
         elif key in SLIDERS:
             _d, lo, hi = SLIDERS[key]
             try:
@@ -201,7 +214,7 @@ def pick(r: dict[str, Any], keys: list[str]) -> dict[str, Any]:
     names: list[str] = []
     for k in keys:
         names.extend(GROUPS.get(k, [k]))
-    unknown = [n for n in names if n not in SLIDERS and n not in ("curve", "kelvin", "warp", "crop")]
+    unknown = [n for n in names if n not in SLIDERS and n not in ("curve", "kelvin", "warp", "crop", "lut")]
     if unknown:
         raise InvalidRecipe(f"Unknown setting {unknown[0]}.")
     return {n: r[n] for n in names}
