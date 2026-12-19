@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.32.0 (2026-12-19)
+
+- **Phase 4 cloud sync:** offline-first two-way metadata sync to Supabase PostgREST (`cloud.py` + migration 0016 + `supabase/flow_schema.sql`): pushes clients/projects/batches/photo ratings, flags, status and recipes; pulls remote edits; detects simultaneous edits as conflicts with **Keep local / Use remote** resolution; keeps remote version history and registers devices. API: `/api/cloud/status`, `/api/cloud/sync`, `/api/cloud/conflicts`, `/api/cloud/history/...`; Dashboard Cloud sync panel.
+- **Phase 5 delivery automation:** `delivery.py` + migration 0017: `DeliveryTarget` interface and Google Drive target (`Accurova/Clients/<Client>/<Project>/04_FINAL/<Batch>/`, resumable uploads, retries, size verification), LuxSync gallery URL + optional `/api/admin/prepare` publishing, Telegram notification, delivery records and Deliver ? **Deliver...** button. API: `/api/delivery/targets`, `/api/deliveries`. Needs external credentials; tested with a mocked transport.
+
+## 0.31.0 (2026-12-19)
+
+- **AI portrait retouch (Phase 3):** Develop gains **AI retouch** with Skin smoothing, Blemish removal, Teeth whitening and Eye clarity (0?100), applied locally to detected faces (all faces or a chosen person/face from the People scan) using commercial-safe OpenCV heuristics ? no new weights or non-commercial models. Retouch is non-destructive, excluded from presets/sync, and must be approved (**Approve retouch**) before export; unapproved exports fail with a clear message and `GET /api/projects/{id}/retouch-pending` is the review queue. New `/api/assets/{id}/faces` supplies the person picker.
+
+## 0.30.0 (2026-12-19)
+
+- **Client galleries (Phase 2, D9):** Deliver gains **Client gallery**: publish a self-contained vanilla-JS preview/proofing gallery folder (local `gallery.js/json`, previews, optional watermark/password/expiry/selection limit/comments/favourites). **Publish finals** copies a finished export's files into `finals/` and updates the config while keeping every item id, so favourites, comments and selections survive. New `apps/gallery/public` app (no build step), Cloudflare Worker API + R2 + optional Supabase storage (`apps/gallery/worker`, `supabase/schema.sql`, Node tests), migration 0015, `/api/galleries` endpoints, and gallery assets bundled in the PyInstaller build.
+
+## 0.29.0 (2026-12-19)
+
+- **Contact sheets (Phase 2):** Deliver gains **Build contact sheet** ? creates a paged A4 PDF and a self-contained web sheet with numbered thumbnails (edited previews), filenames, ratings, pick flag, quality markers (SOFT, HIGHLIGHTS, SHADOWS) and optional QR codes per photo (OpenCV QR encoder, no new dependency; URL template with `{project_id}`, `{asset_id}`, `{filename}`). PDF/HTML are also served from `/api/contact-sheets/{id}/pdf|html`; never overwrites existing files; originals untouched.
+
 ## 0.28.0 (2026-12-19)
 
 - **3D LUTs (.cube, P1-15b):** new **LUT** section in Develop: import `.cube` 3D LUTs (validated, stored in SQLite, separate from presets), choose a LUT, scale with **Amount** 0?100 and reset/delete. LUTs are applied after the develop pipeline with trilinear interpolation in display space, shared by preview, thumbnails, 1:1 render and exports; presets can carry LUTs, and neutral recipes still render exactly as before. API: `GET/POST /api/luts`, `DELETE /api/luts/{id}`.

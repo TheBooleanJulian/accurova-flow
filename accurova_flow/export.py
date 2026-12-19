@@ -485,9 +485,13 @@ def export_item(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, runn
             target = dest / f"{stem}-{n}{ext}"
             conn.execute("UPDATE export_items SET filename = ? WHERE id = ?", (target.name, item["id"]))
         settings = edits.settings_for_recipe(conn, item["recipe_id"], asset["id"])
+        if edits.retouch_pending(settings):
+            raise jobs.PermanentError("AI retouch has not been approved. Review it in Develop and approve it before exporting.")
+        from .develop import retouch
         proxy = proxy_cache(ctx.settings.cache_dir).get(asset["id"], original)
         proxy = dataclasses.replace(proxy, camera_make=asset["camera_make"], camera_model=asset["camera_model"],
-                                    lens=asset["lens"], focal_length=asset["focal_length"], aperture=asset["aperture"])
+                                    lens=asset["lens"], focal_length=asset["focal_length"], aperture=asset["aperture"],
+                                    faces=retouch.faces_for(conn, asset["id"]))
         running.progress(0.05)
         with _render_slots:
             pixels = render_full(original, settings, proxy)

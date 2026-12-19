@@ -279,6 +279,40 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Flow` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
 - **Verified:** built locally on Windows; launching `Accurova Flow.exe --mode none` answered `/api/health` with `app: Accurova Flow`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
 
+<a id="d38"></a>
+## D38. Phase 4 sync is offline-first against Supabase `accurova_flow.sync_records` (accepted, 2026-12-19)
+
+- Local SQLite stays authoritative; `cloud.py` uses PostgREST via stdlib urllib (injectable transport) with schema headers. Fixed allow-lists of syncable columns: clients, projects, batches, assets metadata (never `original_path`), edit_recipes. Assets are never fabricated locally from remote metadata (only existing local asset rows update); parents must exist.
+- `sync_records` (local migration 0016; remote `supabase/flow_schema.sql`) stores the last synced canonical JSON, remote version and timestamps. `sync()` fetches remote rows changed since the device watermark (bounded by sync start time), pushes local rows whose canonical JSON differs, pulls remote-only changes, and records a conflict when both changed since last sync. No deletions/tombstones yet. Conflicts resolve with local (force push, version = remote_version + 1) or remote (overwrite local). Every push appends `sync_versions`; devices are registered in `sync_devices`. Credentials come from `FLOW_SUPABASE_URL`/`FLOW_SUPABASE_KEY`; not configured in this workspace, so deployment/real sync is pending keys.
+
+<a id="d39"></a>
+## D39. Phase 5 delivery goes through a `DeliveryTarget` adapter with injectable HTTP transport (accepted, 2026-12-19)
+
+- `delivery.py` defines `DeliveryTarget` (available/publish/verify) and `GoogleDriveTarget`: OAuth refresh token -> access token, `ensure_path(["Accurova","Clients",client,project,"04_FINAL",batch])`, resumable upload sessions (`uploadType=resumable` + PUT), retries with backoff on 429/5xx, and per-file metadata/size verification before a delivery is marked verified. Folder/file names are sanitised.
+- `deliver_export` requires a finished (`done`) export, uploads its finished files, builds `https://luxsync-v3.accurova.com/?provider=drive&source=<folder>`, optionally calls LuxSync `/api/admin/prepare` per file with HTTP Basic admin auth (NDJSON done check), optionally sends a Telegram `sendMessage`, and stores a `deliveries` row (migration 0017) with full details and failure reason. Secrets come from env (`FLOW_GOOGLE_OAUTH_JSON`, `FLOW_DRIVE_ROOT_ID`, `FLOW_LUXSYNC_ADMIN_PASSWORD/USER`, `FLOW_TELEGRAM_*`); the LuxSync read-only OAuth token cannot upload, so Flow needs its own Drive-write OAuth JSON. No live credentials were present, so live delivery is untested; mocked transport tests cover upload, retry, verification, prepare, Telegram, failure recording and API routes.
+
+<a id="d37"></a>
+## D37. Phase 3 first retouch pass uses existing YuNet boxes + OpenCV heuristics, gated by approval (accepted, 2026-12-19)
+
+- To ship portrait retouch without adding unapproved runtime dependencies/weights, the first pass uses face boxes already stored by the People scanner (`faces` table), attached to `Source.faces` for previews, thumbnails and exports, and deterministic commercial-safe OpenCV operations in `develop/retouch.py`: bilateral skin smoothing inside a YCrCb skin ? face-ellipse mask, tiny dark-spot inpainting (Telea), HSV whitening of bright low-saturation teeth in the lower-mouth ellipse, and unsharp/contrast on the eye ellipses. No non-commercial weights (no CelebAMask-HQ/InsightFace).
+- Recipe keys: `retouch_skin`, `retouch_blemish`, `retouch_teeth`, `retouch_eyes` (0?100), `retouch_person` (person id or face id; None = all detected faces), `retouch_approved` (bool). Retouch runs at the start of `finish_frame` (before lens/geometry), is excluded from preset/sync groups (`NON_SYNCED`/`ADAPTIVE_KEEP`), and any non-zero retouch with `retouch_approved = false` blocks export with a clear error. The Develop panel has an Approve button and `GET /api/projects/{id}/retouch-pending` lists unapproved photos.
+- MediaPipe Face Landmarker/Selfie Multiclass masks and LaMa inpainting from D11 remain the planned upgrade for dewrinkle/clothing/object work when those dependencies and weights are approved; face-based culling signals are still to do. 1:1 zoom skips retouch (like lens/perspective).
+
+<a id="d36"></a>
+## D36. Phase 2 galleries: static vanilla-JS app + Worker/R2/Supabase API, Flow owns item ids (accepted, 2026-12-19)
+
+- `apps/gallery/public` is the D9 vanilla-JS client (no build step). Local mode uses `window.ACCUROVA_GALLERY` written as `gallery.js` plus `gallery.json` and relative previews/finals; hosted mode is served at `/g/<slug>` by the Worker and calls `/api/gallery/<slug>`.
+- `accurova_flow/gallery.py` owns galleries and items (migration 0015). `create_gallery` writes previews (edited cached previews, optional watermark), config and app files; `publish_previews` keeps item ids for assets that remain; `publish_finals` copies a finished export into `finals/<item-id>.jpg` and adds `final` paths while keeping ids and store status `finals`. Item ids are never reused.
+- `apps/gallery/worker/src/index.js` serves config (stripping `password_hash`), unlock (SHA-256 compare + HMAC token), state get/put (sanitised, selection limit enforced server-side) and preview/final bytes from R2. Optional Supabase PostgREST storage (`accurova_flow.galleries` / `gallery_state`, schema in `apps/gallery/supabase/schema.sql`) is used when `SUPABASE_URL` + `SUPABASE_SERVICE_KEY` are configured; otherwise config and state are JSON in R2. Tests run with Node's built-in test runner and a mock R2 bucket (`node --test apps/gallery/worker/test/worker.test.mjs`).
+- Deployment requires Cloudflare R2 bucket/Wrangler credentials and optional Supabase project keys; these were not present in this workspace, so the Worker/app code is built and tested but not deployed to production. Flow still ships the local folder directly.
+
+<a id="d35"></a>
+## D35. Contact sheets are generated synchronously from cached previews (accepted, 2026-12-19)
+
+- `contact_sheet.py` selects assets like exports (batch/picks/selection; rejects skipped), reads cached previews (so Develop edits show), and writes a unique `contact_sheet.pdf` + `contact_sheet.html` into the chosen export folder (or beside the shoot). Files are written atomically and never overwrite earlier sheets (`-2`, `-3`, ?). A row in `contact_sheets` (migration 0014) stores paths for serving through `/api/contact-sheets/{id}/pdf|html`.
+- PDF: Pillow multi-page A4 landscape at 140 dpi, 4x3 cards per page, numbered badges, truncated original filename, rating, PICK flag, quality markers (soft = bottom 10% sharpness like Cull when >=10 scored photos, clipping > 0.5%). HTML: self-contained dark Unified-UI page with embedded JPEG previews and PNG QR codes plus print CSS.
+- QR codes use OpenCV's `QRCodeEncoder` (already a dependency via opencv-python-headless), so no new package is needed. Default template is `https://accurova.com/gallery/{project_id}?photo={asset_id}`; tokens `{project_id} {asset_id} {filename}`; only http/https URLs are accepted and the sheet API validates before writing.
+
 <a id="d34"></a>
 ## D34. LUTs are stored separately from presets and applied in display space (accepted, 2026-12-19)
 
