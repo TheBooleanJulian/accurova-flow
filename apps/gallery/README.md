@@ -30,7 +30,8 @@ convenience check only — real enforcement is in the Worker).
 
 ```powershell
 cd apps/gallery/worker
-npx wrangler r2 bucket create accurova-gallery      # once
+# wrangler.toml pins the Accurova account (same account as LuxSync).
+npx wrangler r2 bucket create accurova-gallery      # once (already created 2026-12-19)
 npx wrangler secret put GALLERY_TOKEN_SECRET         # random 32+ byte string
 # Optional Supabase (run apps/gallery/supabase/schema.sql in the Supabase SQL editor first):
 # npx wrangler secret put SUPABASE_URL
@@ -47,17 +48,19 @@ The Worker expects gallery files in R2 (or a `galleries` row in Supabase):
 | `finals/<item-id>.jpg` | final bytes |
 | `state/<slug>/<client-id>.json` | fallback client state (favourites, selected, comments) |
 
-To publish a Flow gallery folder to R2 (from `apps/gallery/worker`):
+To publish a Flow gallery folder to R2 (from `apps/gallery/worker`; always pass `--remote`, otherwise Wrangler writes to the local simulation):
 
 ```powershell
 # Gallery config (keep the slug from gallery.json)
-npx wrangler r2 object put accurova-gallery/galleries/<slug>.json --file "../../../<gallery-folder>/gallery.json"
+npx wrangler r2 object put --remote accurova-gallery/galleries/<slug>.json --file "../../../<gallery-folder>/gallery.json"
 # Images
-Get-ChildItem "<gallery-folder>\previews" | ForEach-Object { npx wrangler r2 object put "accurova-gallery/previews/$($_.Name)" --file $_.FullName }
-Get-ChildItem "<gallery-folder>\finals" -ErrorAction SilentlyContinue | ForEach-Object { npx wrangler r2 object put "accurova-gallery/finals/$($_.Name)" --file $_.FullName }
+Get-ChildItem "<gallery-folder>\previews" | ForEach-Object { npx wrangler r2 object put --remote "accurova-gallery/previews/$($_.Name)" --file $_.FullName }
+Get-ChildItem "<gallery-folder>\finals" -ErrorAction SilentlyContinue | ForEach-Object { npx wrangler r2 object put --remote "accurova-gallery/finals/$($_.Name)" --file $_.FullName }
 ```
 
-Then open `https://<worker-host>/g/<slug>`.
+Then open `https://accurova-gallery.juliancheung.workers.dev/g/<slug>`.
+
+> **Deployed 2026-12-19:** Worker `accurova-gallery` and R2 bucket `accurova-gallery` are live on the Accurova Cloudflare account; `GALLERY_TOKEN_SECRET` is set. A disposable remote smoke gallery verified locked/unlock/token config, preview serving and state save, then was deleted. A custom domain (for example `gallery.accurova.com`) is not bound yet: uncomment/adjust the route in `wrangler.toml`, redeploy, and the workers.dev URL stays available unless `workers_dev` is turned off.
 
 ## Supabase schema
 

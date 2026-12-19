@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.32.1 (2026-12-19)
+
+- **Gallery Worker deployed:** created R2 bucket `accurova-gallery`, set `GALLERY_TOKEN_SECRET`, pinned the Accurova account in `wrangler.toml`, disabled preview URLs, and deployed `accurova-gallery` to `https://accurova-gallery.juliancheung.workers.dev`. Verified `/api/health`, static app assets, `/g/<slug>` shell and a disposable remote smoke gallery (locked config, wrong/correct unlock, token config, preview image, state save), then deleted the smoke objects. Custom domain not bound yet.
+
 ## 0.32.0 (2026-12-19)
 
 - **Phase 4 cloud sync:** offline-first two-way metadata sync to Supabase PostgREST (`cloud.py` + migration 0016 + `supabase/flow_schema.sql`): pushes clients/projects/batches/photo ratings, flags, status and recipes; pulls remote edits; detects simultaneous edits as conflicts with **Keep local / Use remote** resolution; keeps remote version history and registers devices. API: `/api/cloud/status`, `/api/cloud/sync`, `/api/cloud/conflicts`, `/api/cloud/history/...`; Dashboard Cloud sync panel.

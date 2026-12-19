@@ -1,6 +1,9 @@
 name = "accurova-gallery"
+account_id = "c580c4403524273d1bece674117472dd" # Juliancheung@accurova.com's Account (same account as LuxSync)
 main = "src/index.js"
 compatibility_date = "2026-12-19"
+workers_dev = true
+preview_urls = false
 
 # Static vanilla-JS app (D9) served by Workers Assets; the Worker handles /api/* and /g/*.
 [assets]
