@@ -73,7 +73,7 @@ Watermark renderer ? (v0.26.0); Contact sheets ? (v0.29.0); `apps/gallery` vanil
 
 ## Phase 3: AI retouching
 
-**Acceptance:** select a person, apply a retouch, review it; the original is unchanged.
+**Acceptance:** select a person, apply a retouch, review it; the original is unchanged. **Heuristic portrait retouch ? (v0.31.0):** per-person/all-faces skin smoothing, blemish removal (inpainting), teeth whitening, eye clarity with approval queue and export guard. Remaining: model-based masks (MediaPipe Face Landmarker/Selfie Multiclass as chosen in D11, optional LaMa), face-based culling signals, dewrinkle/clothing/object removal.
 
 **People (Google Photos-like) ✅ (v0.18.0):**
 - Face detection and embeddings locally (OpenCV YuNet MIT + SFace Apache-2.0, D28): background `face_scan` job, people groups with covers, rename, merge, hide, remove photo from a group, rescans only new photos.

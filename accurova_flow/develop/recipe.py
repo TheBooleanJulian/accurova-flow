@@ -59,6 +59,11 @@ SLIDERS: dict[str, tuple[float, float, float]] = {
     "sharpen_masking": (0, 0, 100),
     "nr_luminance": (0, 0, 100),
     "nr_color": (0, 0, 100),
+    # Phase 3 portrait retouch (local heuristics, applied to detected faces; needs approval to export).
+    "retouch_skin": (0, 0, 100),
+    "retouch_blemish": (0, 0, 100),
+    "retouch_teeth": (0, 0, 100),
+    "retouch_eyes": (0, 0, 100),
 }
 # HSL: hue, saturation and luminance for eight colour bands (color.py).
 SLIDERS.update({k: (0, -100, 100) for k in HSL_KEYS})
@@ -77,7 +82,8 @@ DEFAULT_CURVE: list[list[float]] = [[0.0, 0.0], [1.0, 1.0]]
 #   crop:   [left, top, right, bottom] as fractions of the straightened frame.
 DEFAULT_CROP: list[float] = [0.0, 0.0, 1.0, 1.0]
 MIN_CROP = 0.02
-EXTRA_DEFAULTS: dict[str, Any] = {"kelvin": None, "warp": [], "crop": DEFAULT_CROP, "lut": None}
+EXTRA_DEFAULTS: dict[str, Any] = {"kelvin": None, "warp": [], "crop": DEFAULT_CROP, "lut": None,
+                                  "retouch_person": None, "retouch_approved": False}
 
 # Groups used by the UI and by Selective/Adaptive sync.
 GROUPS: dict[str, list[str]] = {
@@ -94,6 +100,8 @@ GROUPS: dict[str, list[str]] = {
     "geometry": ["rotate", "crop", "perspective_vertical", "perspective_horizontal"],
     "lens": ["lens_distortion", "lens_ca", "lens_vignette"],
     "lut": ["lut", "lut_amount"],
+    "retouch": ["retouch_skin", "retouch_blemish", "retouch_teeth", "retouch_eyes",
+                "retouch_person", "retouch_approved"],
 }
 
 
@@ -110,6 +118,8 @@ def default() -> dict[str, Any]:
     r["warp"] = []
     r["crop"] = list(DEFAULT_CROP)
     r["lut"] = None
+    r["retouch_person"] = None
+    r["retouch_approved"] = False
     return r
 
 
@@ -185,6 +195,20 @@ def normalize(data: dict[str, Any] | None, base: dict[str, Any] | None = None) -
                 out["lut"] = value.strip()
             else:
                 raise InvalidRecipe("lut must be a LUT id or null.")
+        elif key == "retouch_person":
+            if value is None or (isinstance(value, str) and not value.strip()):
+                out["retouch_person"] = None
+            elif isinstance(value, str):
+                if len(value) > 100:
+                    raise InvalidRecipe("retouch_person is too long.")
+                out["retouch_person"] = value.strip()
+            else:
+                raise InvalidRecipe("retouch_person must be a person id or null.")
+        elif key == "retouch_approved":
+            if isinstance(value, str):
+                out["retouch_approved"] = value.strip().lower() in ("1", "true", "yes", "on")
+            else:
+                out["retouch_approved"] = bool(value)
         elif key in SLIDERS:
             _d, lo, hi = SLIDERS[key]
             try:
@@ -214,7 +238,7 @@ def pick(r: dict[str, Any], keys: list[str]) -> dict[str, Any]:
     names: list[str] = []
     for k in keys:
         names.extend(GROUPS.get(k, [k]))
-    unknown = [n for n in names if n not in SLIDERS and n not in ("curve", "kelvin", "warp", "crop", "lut")]
+    unknown = [n for n in names if n not in SLIDERS and n not in ("curve", "kelvin", "warp", "crop", "lut", "retouch_person", "retouch_approved")]
     if unknown:
         raise InvalidRecipe(f"Unknown setting {unknown[0]}.")
     return {n: r[n] for n in names}

@@ -279,6 +279,13 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Flow` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
 - **Verified:** built locally on Windows; launching `Accurova Flow.exe --mode none` answered `/api/health` with `app: Accurova Flow`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
 
+<a id="d37"></a>
+## D37. Phase 3 first retouch pass uses existing YuNet boxes + OpenCV heuristics, gated by approval (accepted, 2026-12-19)
+
+- To ship portrait retouch without adding unapproved runtime dependencies/weights, the first pass uses face boxes already stored by the People scanner (`faces` table), attached to `Source.faces` for previews, thumbnails and exports, and deterministic commercial-safe OpenCV operations in `develop/retouch.py`: bilateral skin smoothing inside a YCrCb skin ? face-ellipse mask, tiny dark-spot inpainting (Telea), HSV whitening of bright low-saturation teeth in the lower-mouth ellipse, and unsharp/contrast on the eye ellipses. No non-commercial weights (no CelebAMask-HQ/InsightFace).
+- Recipe keys: `retouch_skin`, `retouch_blemish`, `retouch_teeth`, `retouch_eyes` (0?100), `retouch_person` (person id or face id; None = all detected faces), `retouch_approved` (bool). Retouch runs at the start of `finish_frame` (before lens/geometry), is excluded from preset/sync groups (`NON_SYNCED`/`ADAPTIVE_KEEP`), and any non-zero retouch with `retouch_approved = false` blocks export with a clear error. The Develop panel has an Approve button and `GET /api/projects/{id}/retouch-pending` lists unapproved photos.
+- MediaPipe Face Landmarker/Selfie Multiclass masks and LaMa inpainting from D11 remain the planned upgrade for dewrinkle/clothing/object work when those dependencies and weights are approved; face-based culling signals are still to do. 1:1 zoom skips retouch (like lens/perspective).
+
 <a id="d36"></a>
 ## D36. Phase 2 galleries: static vanilla-JS app + Worker/R2/Supabase API, Flow owns item ids (accepted, 2026-12-19)
 

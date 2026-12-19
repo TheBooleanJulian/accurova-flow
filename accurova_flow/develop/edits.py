@@ -258,6 +258,17 @@ def paste(conn: sqlite3.Connection, asset_ids: list[str], settings: dict[str, An
     return changed
 
 
+_RETOUCH_KEYS = ("retouch_skin", "retouch_blemish", "retouch_teeth", "retouch_eyes")
+
+
+def retouch_pending(settings: dict[str, Any] | None) -> bool:
+    """True when portrait retouch is present but has not been approved for export (Phase 3 review)."""
+    if not settings:
+        return False
+    changed = any(float(settings.get(k) or 0) > 0 for k in _RETOUCH_KEYS)
+    return changed and not bool(settings.get("retouch_approved"))
+
+
 def recipe_for_render(conn: sqlite3.Connection, asset_id: str) -> dict[str, Any] | None:
     """The primary copy's settings for rendering, or None when unedited."""
     row = _row(conn, asset_id)
