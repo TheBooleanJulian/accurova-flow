@@ -35,6 +35,9 @@ SLIDERS: dict[str, tuple[float, float, float]] = {
     "vibrance": (0, -100, 100),
     "saturation": (0, -100, 100),
     "rotate": (0.0, -45.0, 45.0),   # degrees, positive = clockwise (as in Lightroom)
+    # Perspective upright (P1-12d): -100..100 keystone correction for converging verticals/horizontals.
+    "perspective_vertical": (0, -100, 100),
+    "perspective_horizontal": (0, -100, 100),
     # Lens correction (D23): 0 = off; 100 = full lensfun profile correction.
     "lens_distortion": (0, 0, 100),
     "lens_ca": (0, 0, 100),
@@ -86,7 +89,7 @@ GROUPS: dict[str, list[str]] = {
     "effects": ["vignette_amount", "vignette_midpoint", "vignette_feather", "grain_amount", "grain_size"],
     "curve": ["curve"],
     "color_warper": ["warp"],
-    "geometry": ["rotate", "crop"],
+    "geometry": ["rotate", "crop", "perspective_vertical", "perspective_horizontal"],
     "lens": ["lens_distortion", "lens_ca", "lens_vignette"],
 }
 

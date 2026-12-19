@@ -988,7 +988,7 @@ const SLIDER_GROUPS = [
   ["Detail", [["sharpen_amount", "Sharpening"], ["sharpen_radius", "Radius"], ["sharpen_masking", "Masking"],
     ["nr_luminance", "Noise"], ["nr_color", "Colour noise"]]],
   ["Effects", [["vignette_amount", "Vignette"], ["vignette_midpoint", "Midpoint"], ["vignette_feather", "Feather"], ["grain_amount", "Grain"], ["grain_size", "Grain size"]]],
-  ["Geometry", [["rotate", "Angle"]]],
+  ["Geometry", [["rotate", "Angle"], ["perspective_vertical", "Perspective ↕"], ["perspective_horizontal", "Perspective ↔"]]],
   ["Lens", [["lens_distortion", "Distortion"], ["lens_ca", "Chromatic aberration"], ["lens_vignette", "Vignetting"]]],
 ];
 const LABEL = {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.25.0 (2026-12-19)
+
+- **Perspective upright (P1-12d):** Geometry panel gains **Perspective ↕** and **Perspective ↔** sliders (-100..100) correcting converging verticals and horizontals with a homography; the source quad stays inside the photo (slight zoom, no empty corners). Applied before straighten/crop in preview, thumbnails and exports; neutral = untouched. Per-photo geometry is never synced by presets/Adaptive/Full.
+
 ## 0.24.0 (2026-12-19)
 
 - **Lens correction with lensfun** (P1-12b, D23 approved): new **Lens** panel with Distortion, Chromatic aberration and Vignetting sliders (0–100). Flow matches the photo's EXIF camera, lens, focal length and aperture to the lensfun database and applies distortion, lateral CA and vignetting correction before rotate/crop; neutral values render exactly as before. Unknown lenses are a safe no-op and the panel says whether a profile matched. `lensfunpy==1.18.0` added to requirements (lensfun LGPL + CC BY-SA database).
