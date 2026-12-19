@@ -35,7 +35,7 @@ _Last updated: 2026-12-17_
 
 ## Next tickets
 
-P1-10b, P1-19, P1-18, P1-03b, P1-11b, P1-05b, P1-21, P1-22, P1-12b and P1-12d are done (v0.14.0–v0.25.0). People v1 (D28) and single-folder People delivery (D30) are done and live (Flow v0.20.0 + LuxSync-v3 v0.20.0 deployed). D9 decided vanilla JS; D11 face parsing approach chosen. Remaining Phase 1: P1-15b LUTs, P1-20 benchmark/base-look (needs real D850 files). Next phase: Phase 2 client delivery — contact sheets, watermark renderer, vanilla-JS `apps/gallery` on Workers+Supabase+R2, LuxSync delivery link.
+P1-10b, P1-19, P1-18, P1-03b, P1-11b, P1-05b, P1-21, P1-22, P1-12b and P1-12d are done (v0.14.0–v0.25.0). People v1 (D28) and single-folder People delivery (D30) are done and live (Flow v0.20.0 + LuxSync-v3 v0.20.0 deployed). D9 decided vanilla JS; D11 face parsing approach chosen. Remaining Phase 1: P1-20 benchmark/base-look (needs real D850 files). Next phase: Phase 2 client delivery — contact sheets, watermark renderer, vanilla-JS `apps/gallery` on Workers+Supabase+R2, LuxSync delivery link.
 
 ## Open questions / not done
 

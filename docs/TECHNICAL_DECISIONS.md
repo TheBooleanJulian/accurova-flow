@@ -279,6 +279,12 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Flow` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
 - **Verified:** built locally on Windows; launching `Accurova Flow.exe --mode none` answered `/api/health` with `app: Accurova Flow`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
 
+<a id="d34"></a>
+## D34. LUTs are stored separately from presets and applied in display space (accepted, 2026-12-19)
+
+- Migration 0013 adds `luts` (id, name, size, optional title, domain min/max, float32 table blob). Import accepts 3D `.cube` files only (size 2?65, exact N? entries, finite numbers). 1D `.cube` files are rejected with a clear message. Presets stay partial recipes and may reference a LUT id plus `lut_amount`.
+- `.cube` row order (red fastest, green next, blue slowest) reshapes to table axes `(blue, green, red, 3)`. Rendering uses trilinear interpolation in sRGB-encoded display space, in row chunks to bound memory, mixed with the original at `lut_amount` 0?100. It runs at the end of `finish_frame`, so preview, thumbnails, full-size export and strip render share it. Missing/deleted LUTs are a safe no-op. The renderer looks tables up from an in-process cache backed by SQLite (`luts.configure(settings.db_path)` at app start).
+
 <a id="d33"></a>
 ## D33. Virtual copies are independent recipes; exports produce one item per copy (accepted, 2026-12-19)
 
