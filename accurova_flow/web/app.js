@@ -989,6 +989,7 @@ const SLIDER_GROUPS = [
     ["nr_luminance", "Noise"], ["nr_color", "Colour noise"]]],
   ["Effects", [["vignette_amount", "Vignette"], ["vignette_midpoint", "Midpoint"], ["vignette_feather", "Feather"], ["grain_amount", "Grain"], ["grain_size", "Grain size"]]],
   ["Geometry", [["rotate", "Angle"]]],
+  ["Lens", [["lens_distortion", "Distortion"], ["lens_ca", "Chromatic aberration"], ["lens_vignette", "Vignetting"]]],
 ];
 const LABEL = {
   ...Object.fromEntries(SLIDER_GROUPS.flatMap(([, s]) => s)), kelvin: "Temp (K)", warp: "Colour warper", curve: "Tone curve",
@@ -1073,7 +1074,7 @@ async function viewDevelop(projectId, assetId) {
 
   // ---- sliders
   let collapsed = {};
-  try { collapsed = JSON.parse(localStorage.getItem("flow_dev_collapsed") || "null") || { HSL: true, "Colour grading": true, Detail: true, Effects: true }; } catch (e) {}
+  try { collapsed = JSON.parse(localStorage.getItem("flow_dev_collapsed") || "null") || { HSL: true, "Colour grading": true, Detail: true, Effects: true, Lens: true }; } catch (e) {}
   $("#dv-sliders").innerHTML = SLIDER_GROUPS.map(([title, list]) => `<h3 data-group="${title}">${title}</h3>
     <div class="dev-group ${collapsed[title] ? "is-collapsed" : ""}" data-group="${title}">${list.map(([key, label]) => `
     <div class="dev-slider" data-key="${key}" id="row-${key}">
@@ -1120,6 +1121,8 @@ async function viewDevelop(projectId, assetId) {
     panel.querySelectorAll("[data-reset-group]").forEach((b) => (b.onclick = () => resetGroup(b.dataset.resetGroup)));
     panel.querySelector('.dev-group[data-group="Detail"]').insertAdjacentHTML("afterbegin",
       `<p class="muted dev-note">Sharpening and noise reduction work at full resolution; this preview shows them scaled down. Judge them in a full-size export until 1:1 zoom arrives.</p>`);
+    panel.querySelector('.dev-group[data-group="Lens"]').insertAdjacentHTML("afterbegin",
+      `<p class="muted dev-note" id="dv-lens-note">Lensfun profile is matched from this photo's camera and lens metadata.</p>`);
     panel.querySelector('.dev-group[data-group="Geometry"]').insertAdjacentHTML("beforeend",
       `<div class="row dev-croprow"><button class="btn btn--sm" id="dv-crop-btn" title="Crop (R)">Crop…</button><span class="mono muted" id="dv-crop-info"></span>
         <button class="btn btn--sm btn--ghost" id="dv-crop-clear" title="Remove the crop">Clear</button></div>`);
@@ -1335,6 +1338,12 @@ async function viewDevelop(projectId, assetId) {
   function syncControls() {
     const sl = st.meta.sliders;
     const isRaw = assets[idx].file_format === "raw";
+    if ($("#dv-lens-note") && st.meta.lens_profile) {
+      const lp = st.meta.lens_profile;
+      $("#dv-lens-note").textContent = lp.available
+        ? `Lensfun profile matched: ${lp.camera || "camera"} + ${lp.lens || "lens"}.`
+        : `No lensfun profile matched ${lp.camera || "this camera"} / ${lp.lens || "this lens"}; correction has no effect.`;
+    }
     $("#row-kelvin").hidden = !isRaw;
     $("#row-temperature").hidden = isRaw && !st.settings.temperature;
     // On RAW the Kelvin slider is "Temp"; a preset's relative warm/cool shift shows as "Warmth".

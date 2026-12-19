@@ -5,6 +5,7 @@ Each handler is idempotent so a job that runs twice (after a crash) does no harm
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import os
 import sqlite3
@@ -417,6 +418,8 @@ def asset_previews(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, r
         if settings is not None:
             # Edited: thumbnails show the develop render, like Lightroom's grid.
             src = proxy_cache(ctx.settings.cache_dir).get(asset["id"], path)
+            src = dataclasses.replace(src, camera_make=asset["camera_make"], camera_model=asset["camera_model"],
+                                      lens=asset["lens"], focal_length=asset["focal_length"], aperture=asset["aperture"])
             img = Image.fromarray(render.render(src, settings))
         else:
             img = imaging.open_display_image(

@@ -35,6 +35,10 @@ SLIDERS: dict[str, tuple[float, float, float]] = {
     "vibrance": (0, -100, 100),
     "saturation": (0, -100, 100),
     "rotate": (0.0, -45.0, 45.0),   # degrees, positive = clockwise (as in Lightroom)
+    # Lens correction (D23): 0 = off; 100 = full lensfun profile correction.
+    "lens_distortion": (0, 0, 100),
+    "lens_ca": (0, 0, 100),
+    "lens_vignette": (0, 0, 100),
     # P1-12b: presence (local contrast), effects. Neutral defaults render exactly as before.
     "texture": (0, -100, 100),
     "clarity": (0, -100, 100),
@@ -83,6 +87,7 @@ GROUPS: dict[str, list[str]] = {
     "curve": ["curve"],
     "color_warper": ["warp"],
     "geometry": ["rotate", "crop"],
+    "lens": ["lens_distortion", "lens_ca", "lens_vignette"],
 }
 
 

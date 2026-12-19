@@ -305,7 +305,7 @@ def render_full(path: Path, settings: dict | None, proxy: Source) -> np.ndarray:
         part = render(dataclasses.replace(proxy, rgb=strip(a, b)), r, maps, Region(a, h, w), finish=False)
         out[y:y + STRIP_ROWS] = part[y - a:y - a + min(STRIP_ROWS, h - y)]
     del full
-    return finish_frame(out, r)
+    return finish_frame(out, r, proxy)
 
 
 _TAG = {v: k for k, v in ExifTags.TAGS.items()}
@@ -403,6 +403,8 @@ def export_item(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, runn
             conn.execute("UPDATE export_items SET filename = ? WHERE id = ?", (target.name, item["id"]))
         settings = edits.recipe_for_render(conn, asset["id"])
         proxy = proxy_cache(ctx.settings.cache_dir).get(asset["id"], original)
+        proxy = dataclasses.replace(proxy, camera_make=asset["camera_make"], camera_model=asset["camera_model"],
+                                    lens=asset["lens"], focal_length=asset["focal_length"], aperture=asset["aperture"])
         running.progress(0.05)
         with _render_slots:
             pixels = render_full(original, settings, proxy)
