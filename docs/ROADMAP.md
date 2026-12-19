@@ -82,7 +82,7 @@ Watermark renderer ? (v0.26.0); Contact sheets ? (v0.29.0); `apps/gallery` vanil
 
 ## Phase 4: cloud
 
-Supabase schema `accurova_flow` with a least-privilege role; metadata sync (recipes, ratings, batches, statuses) ? (v0.32.0; selections/comments stay in the gallery Worker schema); conflict detection + resolution ?; version history ?; offline editing ? (local SQLite first); device management ?; remote review remains gallery-side. Needs Supabase project/keys to deploy.
+Supabase schema `accurova_flow` with a least-privilege role; metadata sync (recipes, ratings, batches, statuses) ? (v0.32.0; selections/comments stay in the gallery Worker schema); conflict detection + resolution ?; version history ?; offline editing ? (local SQLite first); device management ?; remote review remains gallery-side. Built and deployed to workers.dev + R2 (v0.32.1); Supabase keys still needed for the optional hosted store and Phase 4 sync.
 
 ## Phase 5: automation
 
