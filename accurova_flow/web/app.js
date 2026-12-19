@@ -78,7 +78,11 @@ addEventListener("hashchange", route);
 // ------------------------------------------------------------------ dashboard
 
 async function viewDashboard() {
-  const d = await api("/api/dashboard");
+  const [d, cloudStatus, cloudConf] = await Promise.all([
+    api("/api/dashboard"),
+    api("/api/cloud/status").catch(() => null),
+    api("/api/cloud/conflicts").catch(() => ({ conflicts: [] })),
+  ]);
   const p = d.photos;
   const stat = (label, value) => `<div class="panel"><div class="panel__title">${label}</div><div class="stat">${fmt.n(value)}</div></div>`;
   const pct = (n, total) => `${total ? Math.round((n / total) * 100) : 0}%`;
@@ -123,11 +127,33 @@ async function viewDashboard() {
           <td>${j.progress != null ? Math.round(j.progress * 100) + "%" : ""}</td><td>${fmt.date(j.updated_at)}</td></tr>`).join("")}
       </tbody></table>` : `<p class="muted">Nothing running or queued.${d.queue.counts.failed ? ` ${fmt.n(d.queue.counts.failed)} failed job${d.queue.counts.failed === 1 ? "" : "s"} can be retried from the queue bar.` : ""}</p>`}
     </div>
+    <div class="panel" style="margin-bottom:var(--space-5)"><div class="panel__title"><span>Cloud sync (Supabase)</span>
+      ${cloudStatus ? (cloudStatus.configured ? `<button class="btn btn--sm" id="cloud-sync" title="Push local changes, pull remote changes and detect conflicts">Sync now</button>` : `<span class="muted mono" style="text-transform:none;letter-spacing:0">Set FLOW_SUPABASE_URL and FLOW_SUPABASE_KEY to enable</span>`) : ""}</div>
+      ${cloudStatus ? `<div class="mono muted dash-meta">${cloudStatus.configured ? "Configured" : "Not configured"} ? ${cloudStatus.device ? `Device: ${esc(cloudStatus.device.name)}` : "No device registered yet"} ? Last sync: ${cloudStatus.last_sync_at ? fmt.date(cloudStatus.last_sync_at) : "never"} ? Open conflicts: ${cloudStatus.pending_conflicts}</div>`
+        + ((cloudConf.conflicts || []).length ? (cloudConf.conflicts || []).map((c) => `<div class="dash-row" style="margin-top:8px"><div class="row" style="justify-content:space-between"><strong>${esc(c.table_name)} ? ${esc(c.record_id)}</strong><span class="mono muted">${esc(String(c.created_at).slice(0, 16).replace("T", " "))}</span></div><div class="mono muted dash-meta">Local: ${esc(JSON.stringify(c.local).slice(0, 160))}...<br>Remote: ${esc(JSON.stringify(c.remote).slice(0, 160))}...</div><div class="row"><button class="btn btn--sm" data-conflict-keep="local" data-id="${c.id}">Keep local</button><button class="btn btn--sm" data-conflict-keep="remote" data-id="${c.id}">Use remote</button></div></div>`).join("") : `<p class="muted" style="font-size:12.5px;margin:8px 0 0">No conflicts.</p>`) : `<p class="muted">Cloud status unavailable.</p>`}
+    </div>
     <div class="panel"><div class="panel__title">Recent imports</div>
       ${d.recent_imports.length ? `<table class="table"><thead><tr><th>Project</th><th>Folder</th><th>Status</th><th>Added</th><th>Duplicates</th><th>When</th></tr></thead><tbody>
         ${d.recent_imports.map((i) => `<tr><td><a href="#/cull/${i.project_id}" style="color:var(--cyan-ink)">${esc(i.project_name)}</a></td><td>${esc(i.source_path)}</td><td>${esc(i.status)}</td><td>${fmt.n(i.files_added)}</td><td>${fmt.n(i.duplicates)}</td><td>${fmt.date(i.created_at)}</td></tr>`).join("")}
       </tbody></table>` : `<p class="muted">Nothing imported yet. Create a project, then import a folder of RAW files.</p>`}
     </div>`;
+  const syncBtn = $("#cloud-sync");
+  if (syncBtn) syncBtn.onclick = async () => {
+    syncBtn.disabled = true; syncBtn.textContent = "Syncing...";
+    try {
+      const r = await api("/api/cloud/sync", { method: "POST", body: {} });
+      toast(`Sync done: ${r.pushed} pushed, ${r.pulled} pulled, ${r.conflicts} conflict${r.conflicts === 1 ? "" : "s"}.`);
+      viewDashboard();
+    } catch (err) { toast(err.message, true); syncBtn.disabled = false; syncBtn.textContent = "Sync now"; }
+  };
+  document.querySelectorAll("[data-conflict-keep]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try {
+      await api(`/api/cloud/conflicts/${b.dataset.id}/resolve`, { method: "POST", body: { choice: b.dataset.conflictKeep } });
+      toast(`Conflict resolved: ${b.dataset.conflictKeep} version kept.`);
+      viewDashboard();
+    } catch (err) { toast(err.message, true); b.disabled = false; }
+  }));
 }
 
 // ------------------------------------------------------------------ projects
@@ -2301,8 +2327,13 @@ async function viewDeliver(projectId, batchId) {
   };
 
   async function loadJobs() {
-    const list = await api(`/api/exports?project_id=${projectId}`).catch(() => []);
+    const [list, deliveryList] = await Promise.all([
+      api(`/api/exports?project_id=${projectId}`).catch(() => []),
+      api("/api/deliveries").catch(() => ({ deliveries: [] })),
+    ]);
     if (!$("#ex-jobs")) return;
+    const latestDelivery = {};
+    for (const dl of deliveryList.deliveries || []) if (!latestDelivery[dl.export_job_id]) latestDelivery[dl.export_job_id] = dl;
     $("#ex-jobs").innerHTML = list.length ? list.map((j) => {
       const done = j.counts.done || 0, failed = j.counts.failed || 0, pct = Math.round(((done + failed) / Math.max(1, j.total)) * 100);
       const live = j.status === "queued" || j.status === "running";
@@ -2313,14 +2344,24 @@ async function viewDeliver(projectId, batchId) {
         <div class="mono deliver-meta" title="Export folder">${esc(j.dest_dir)}</div>
         ${j.manifest_path ? `<div class="mono muted deliver-meta">Manifest: ${esc(j.manifest_path.split(/[\\/]/).pop())}</div>` : ""}
         ${j.errors.length ? `<div class="mono deliver-meta" style="color:var(--danger)">${esc(j.errors[0].filename)}: ${esc(j.errors[0].error)}</div>` : ""}
+        ${latestDelivery[j.id] ? (latestDelivery[j.id].status === "delivered" ? `<div class="mono deliver-meta">Delivered ? ${latestDelivery[j.id].url ? `<a href="${esc(latestDelivery[j.id].url)}" target="_blank" rel="noopener" style="color:var(--cyan-ink)">LuxSync gallery</a>` : ""}</div>` : `<div class="mono deliver-meta" style="color:var(--danger)">Delivery failed: ${esc((latestDelivery[j.id].details || {}).error || "")}</div>`) : ""}
         <div class="row">${live ? `<button class="btn btn--sm" data-cancel="${j.id}">Cancel</button>` : ""}${failed || j.counts.cancelled ? `<button class="btn btn--sm" data-retry="${j.id}">Retry the rest</button>` : ""}
-          ${!live && done ? `<button class="btn btn--sm" data-rename="${j.id}">Rename…</button>` : ""}
+          ${!live && done ? `<button class="btn btn--sm" data-rename="${j.id}">Rename…</button><button class="btn btn--sm" data-deliver="${j.id}" title="Upload to Google Drive, build the LuxSync link and notify Telegram if configured">Deliver...</button>` : ""}
           ${j.rename_undo ? `<button class="btn btn--sm" data-undo="${j.id}">Undo rename (${j.rename_undo.count})</button>` : ""}</div>
       </div>`;
     }).join("") : `<p class="muted">No exports for this project yet.</p>`;
     $("#ex-jobs").querySelectorAll("[data-cancel]").forEach((b) => (b.onclick = async () => { await api(`/api/exports/${b.dataset.cancel}/cancel`, { method: "POST" }); loadJobs(); }));
     $("#ex-jobs").querySelectorAll("[data-retry]").forEach((b) => (b.onclick = async () => { await api(`/api/exports/${b.dataset.retry}/retry`, { method: "POST" }); loadJobs(); }));
     $("#ex-jobs").querySelectorAll("[data-rename]").forEach((b) => (b.onclick = () => openRenameDialog(list.find((j) => j.id === b.dataset.rename))));
+    $("#ex-jobs").querySelectorAll("[data-deliver]").forEach((b) => (b.onclick = async () => {
+      if (!confirm("Upload this export to Google Drive, build the LuxSync gallery link and send the Telegram notification (when configured)?")) return;
+      b.disabled = true; b.textContent = "Delivering...";
+      try {
+        const rec = await api("/api/deliveries", { method: "POST", body: { export_job_id: b.dataset.deliver, notify: true, prepare: true } });
+        toast("Delivered. " + (rec.url || ""));
+        loadJobs();
+      } catch (err) { toast(err.message, true); b.disabled = false; b.textContent = "Deliver..."; loadJobs(); }
+    }));
     $("#ex-jobs").querySelectorAll("[data-undo]").forEach((b) => (b.onclick = async () => {
       if (!confirm("Rename these files back to the names before the last rename?")) return;
       try {

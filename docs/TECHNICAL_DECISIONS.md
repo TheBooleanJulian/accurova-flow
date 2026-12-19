@@ -279,6 +279,18 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Flow` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
 - **Verified:** built locally on Windows; launching `Accurova Flow.exe --mode none` answered `/api/health` with `app: Accurova Flow`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
 
+<a id="d38"></a>
+## D38. Phase 4 sync is offline-first against Supabase `accurova_flow.sync_records` (accepted, 2026-12-19)
+
+- Local SQLite stays authoritative; `cloud.py` uses PostgREST via stdlib urllib (injectable transport) with schema headers. Fixed allow-lists of syncable columns: clients, projects, batches, assets metadata (never `original_path`), edit_recipes. Assets are never fabricated locally from remote metadata (only existing local asset rows update); parents must exist.
+- `sync_records` (local migration 0016; remote `supabase/flow_schema.sql`) stores the last synced canonical JSON, remote version and timestamps. `sync()` fetches remote rows changed since the device watermark (bounded by sync start time), pushes local rows whose canonical JSON differs, pulls remote-only changes, and records a conflict when both changed since last sync. No deletions/tombstones yet. Conflicts resolve with local (force push, version = remote_version + 1) or remote (overwrite local). Every push appends `sync_versions`; devices are registered in `sync_devices`. Credentials come from `FLOW_SUPABASE_URL`/`FLOW_SUPABASE_KEY`; not configured in this workspace, so deployment/real sync is pending keys.
+
+<a id="d39"></a>
+## D39. Phase 5 delivery goes through a `DeliveryTarget` adapter with injectable HTTP transport (accepted, 2026-12-19)
+
+- `delivery.py` defines `DeliveryTarget` (available/publish/verify) and `GoogleDriveTarget`: OAuth refresh token -> access token, `ensure_path(["Accurova","Clients",client,project,"04_FINAL",batch])`, resumable upload sessions (`uploadType=resumable` + PUT), retries with backoff on 429/5xx, and per-file metadata/size verification before a delivery is marked verified. Folder/file names are sanitised.
+- `deliver_export` requires a finished (`done`) export, uploads its finished files, builds `https://luxsync-v3.accurova.com/?provider=drive&source=<folder>`, optionally calls LuxSync `/api/admin/prepare` per file with HTTP Basic admin auth (NDJSON done check), optionally sends a Telegram `sendMessage`, and stores a `deliveries` row (migration 0017) with full details and failure reason. Secrets come from env (`FLOW_GOOGLE_OAUTH_JSON`, `FLOW_DRIVE_ROOT_ID`, `FLOW_LUXSYNC_ADMIN_PASSWORD/USER`, `FLOW_TELEGRAM_*`); the LuxSync read-only OAuth token cannot upload, so Flow needs its own Drive-write OAuth JSON. No live credentials were present, so live delivery is untested; mocked transport tests cover upload, retry, verification, prepare, Telegram, failure recording and API routes.
+
 <a id="d37"></a>
 ## D37. Phase 3 first retouch pass uses existing YuNet boxes + OpenCV heuristics, gated by approval (accepted, 2026-12-19)
 

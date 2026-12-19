@@ -207,6 +207,20 @@ class GalleryFinalsIn(BaseModel):
     export_job_id: str | None = None
 
 
+class CloudSyncIn(BaseModel):
+    project_id: str | None = None
+
+
+class ConflictResolveIn(BaseModel):
+    choice: str
+
+
+class DeliveryIn(BaseModel):
+    export_job_id: str
+    notify: bool = True
+    prepare: bool = True
+
+
 class ContactSheetIn(BaseModel):
     project_id: str
     batch_id: str | None = None
@@ -1162,6 +1176,82 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
     def galleries_delete(gallery_id: str, conn: sqlite3.Connection = Conn):
         gallery_guard(gallery_mod.delete_gallery, conn, gallery_id)
         return {"ok": True}
+
+    # ------------------------------------------------------------------ cloud sync (Phase 4)
+    from . import cloud as cloud_mod
+
+    def cloud_client():
+        client = cloud_mod.from_env()
+        if client is None:
+            raise HTTPException(400, "Cloud sync is not configured. Set FLOW_SUPABASE_URL and FLOW_SUPABASE_KEY.")
+        return client
+
+    def cloud_guard(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except cloud_mod.CloudNotConfigured as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except cloud_mod.CloudError as exc:
+            status = 404 if exc.status == 404 or "not found" in str(exc).lower() else 502 if exc.status else 400
+            raise HTTPException(status, str(exc)) from exc
+
+    @app.get("/api/cloud/status")
+    def cloud_status(conn: sqlite3.Connection = Conn):
+        return cloud_mod.status(conn, cloud_mod.from_env())
+
+    @app.post("/api/cloud/sync")
+    def cloud_sync(body: CloudSyncIn, conn: sqlite3.Connection = Conn):
+        client = cloud_client()
+        if body.project_id:
+            guard(catalogue.get_project, conn, body.project_id)
+        return cloud_guard(cloud_mod.sync, conn, client, body.project_id)
+
+    @app.get("/api/cloud/conflicts")
+    def cloud_conflicts(include_resolved: bool = False, conn: sqlite3.Connection = Conn):
+        return {"conflicts": cloud_mod.list_conflicts(conn, include_resolved)}
+
+    @app.post("/api/cloud/conflicts/{conflict_id}/resolve")
+    def cloud_resolve(conflict_id: str, body: ConflictResolveIn, conn: sqlite3.Connection = Conn):
+        client = cloud_client()
+        return cloud_guard(cloud_mod.resolve_conflict, conn, client, conflict_id, body.choice)
+
+    @app.get("/api/cloud/devices")
+    def cloud_devices(conn: sqlite3.Connection = Conn):
+        return {"devices": cloud_mod.list_devices(conn)}
+
+    @app.get("/api/cloud/history/{table_name}/{record_id}")
+    def cloud_history(table_name: str, record_id: str):
+        client = cloud_client()
+        return {"versions": cloud_guard(cloud_mod.history, client, table_name, record_id)}
+
+    # ------------------------------------------------------------------ delivery automation (Phase 5)
+    from . import delivery as delivery_mod
+
+    def delivery_guard(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except delivery_mod.DeliveryError as exc:
+            status = 404 if "not found" in str(exc).lower() else 400
+            raise HTTPException(status, str(exc)) from exc
+        except export_mod.InvalidExport as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/api/delivery/targets")
+    def delivery_targets():
+        return delivery_mod.targets_status()
+
+    @app.post("/api/deliveries", status_code=201)
+    def deliveries_create(body: DeliveryIn, conn: sqlite3.Connection = Conn):
+        return delivery_guard(delivery_mod.deliver_export, conn, body.export_job_id,
+                              notify=body.notify, prepare=body.prepare)
+
+    @app.get("/api/deliveries")
+    def deliveries_list(export_job_id: str | None = None, conn: sqlite3.Connection = Conn):
+        return {"deliveries": delivery_mod.list_deliveries(conn, export_job_id)}
+
+    @app.get("/api/deliveries/{delivery_id}")
+    def deliveries_get(delivery_id: str, conn: sqlite3.Connection = Conn):
+        return delivery_guard(delivery_mod.get_delivery, conn, delivery_id)
 
     # ------------------------------------------------------------------ batches
 
