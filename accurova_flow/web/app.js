@@ -1981,6 +1981,12 @@ async function viewDeliver(projectId, batchId) {
           <label class="field"><span class="field__label label">Artist</span><input class="input" data-f="artist"></label>
           <label class="field"><span class="field__label label">Copyright</span><input class="input" data-f="copyright"></label>
         </div>
+        <div class="row">
+          <label class="field" style="flex:2"><span class="field__label label">Watermark text (optional)</span><input class="input" data-f="watermark_text" placeholder="e.g. © Accurova 2026 — preview"></label>
+          <label class="field"><span class="field__label label">Position</span><select class="input select" data-f="watermark_position"><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option><option value="top-right">Top right</option><option value="top-left">Top left</option><option value="bottom-center">Bottom centre</option></select></label>
+          <label class="field"><span class="field__label label">Opacity %</span><input class="input input--mono" data-f="watermark_opacity" type="number" min="0" max="100"></label>
+          <label class="field"><span class="field__label label">Size %</span><input class="input input--mono" data-f="watermark_size" type="number" min="1" max="20" step="0.5"></label>
+        </div>
         <label class="field"><span class="field__label label">People (optional add-on)</span>
           <span class="row" style="align-items:center;gap:var(--space-2);font-size:13px;line-height:18px">
             <input type="checkbox" data-f="include_people"> Include face groups for LuxSync (<span class="mono">_people.json</span>)</span>

@@ -58,9 +58,13 @@ DEFAULT_PROFILE: dict[str, Any] = {
     # Accurova names files after the camera file: 850_8885.NEF -> Accurova_850_8885.jpg.
     "template": "{prefix}_{original}", "prefix": "Accurova", "suffix": "", "seq_digits": 4, "seq_start": 1,
     "artist": "Accurova", "copyright": "Accurova",
+    # Optional visible watermark (Phase 2 preview/delivery).
+    "watermark_text": "", "watermark_position": "bottom-right",
+    "watermark_opacity": 70, "watermark_size": 4.0,
     # Optional LuxSync add-on: write _people.json with face groups (no extra photo copies).
     "include_people": False,
 }
+WATERMARK_POSITIONS = ("bottom-right", "bottom-left", "top-right", "top-left", "bottom-center")
 
 
 class InvalidExport(ValueError):
@@ -96,6 +100,11 @@ def normalize_profile(p: dict[str, Any] | None) -> dict[str, Any]:
     out["template"] = tpl
     for k in ("prefix", "suffix", "artist", "copyright"):
         out[k] = str(out[k] or "").strip()
+    out["watermark_text"] = str(out["watermark_text"] or "").strip()
+    if out["watermark_position"] not in WATERMARK_POSITIONS:
+        raise InvalidExport(f"Unknown watermark position {out['watermark_position']}.")
+    out["watermark_opacity"] = int(min(100, max(0, int(out["watermark_opacity"]))))
+    out["watermark_size"] = float(min(20.0, max(1.0, float(out["watermark_size"]))))
     people_value = out["include_people"]
     if isinstance(people_value, str):
         people_value = people_value.strip().lower() in ("1", "true", "yes", "on")
@@ -352,6 +361,44 @@ def _srgb_icc() -> bytes:
     return _SRGB_ICC
 
 
+def add_watermark(img: Image.Image, profile: dict) -> Image.Image:
+    """Draw the optional text watermark on the output-sized RGB image."""
+    text = profile.get("watermark_text") or ""
+    if not text:
+        return img
+    from PIL import ImageDraw, ImageFont
+
+    base = img.convert("RGB").copy()
+    w, h = base.size
+    size_px = max(10, int(max(w, h) * profile.get("watermark_size", 4.0) / 100.0))
+    try:
+        font = ImageFont.load_default(size=size_px)
+    except TypeError:  # very old Pillow fallback
+        font = ImageFont.load_default()
+    probe = ImageDraw.Draw(base)
+    bbox = probe.textbbox((0, 0), text, font=font)
+    tw, th = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
+    margin = max(8, int(max(w, h) * 0.025))
+    pos = profile.get("watermark_position", "bottom-right")
+    if pos == "bottom-right":
+        x, y = w - tw - margin, h - th - margin
+    elif pos == "bottom-left":
+        x, y = margin, h - th - margin
+    elif pos == "top-right":
+        x, y = w - tw - margin, margin
+    elif pos == "top-left":
+        x, y = margin, margin
+    else:  # bottom-center
+        x, y = (w - tw) // 2, h - th - margin
+    overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    alpha = int(round(255 * profile.get("watermark_opacity", 70) / 100.0))
+    off = max(1, size_px // 18)
+    draw.text((x + off, y + off), text, font=font, fill=(0, 0, 0, min(alpha, 150)))
+    draw.text((x, y), text, font=font, fill=(255, 255, 255, alpha))
+    return Image.alpha_composite(base.convert("RGBA"), overlay).convert("RGB")
+
+
 def encode(img: Image.Image, profile: dict, exif: Image.Exif) -> bytes:
     if profile["long_edge"] and max(img.size) > profile["long_edge"]:
         img = img.copy()
@@ -362,6 +409,8 @@ def encode(img: Image.Image, profile: dict, exif: Image.Exif) -> bytes:
         radius, percent, threshold = sharpen
         radius *= max(0.5, min(1.5, max(img.size) / 6000))
         img = img.filter(ImageFilter.UnsharpMask(radius=radius, percent=percent, threshold=threshold))
+    if profile.get("watermark_text"):
+        img = add_watermark(img, profile)
     buf = io.BytesIO()
     fmt = profile["format"]
     if fmt == "jpeg":
