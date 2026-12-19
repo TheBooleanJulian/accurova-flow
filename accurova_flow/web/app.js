@@ -1021,12 +1021,15 @@ async function viewDevelop(projectId, assetId) {
     return;
   }
   let idx = Math.max(0, assets.findIndex((a) => a.id === assetId));
-  const st = { settings: null, meta: null, before: false, inflight: false, dirty: false, alive: true, selected: new Set(), sliders: {} };
+  const st = { settings: null, meta: null, before: false, inflight: false, dirty: false, alive: true, selected: new Set(), sliders: {}, copyId: null };
 
   main.innerHTML = `
     <div class="cull-toolbar">
       <a class="btn btn--sm btn--ghost" href="#/cull/${projectId}" title="Back to the grid (G)">Grid</a>
       <span class="mono" id="dv-name" style="font-size:12px"></span>
+      <select class="input select" id="dv-copy-sel" title="Virtual copy" style="max-width:150px"></select>
+      <button class="btn btn--sm btn--ghost" id="dv-copy-new" title="Make a virtual copy of this photo (each copy exports separately)">+ Copy</button>
+      <button class="btn btn--sm btn--ghost" id="dv-copy-del" title="Delete this virtual copy">Delete copy</button>
       <span class="queuebar__spacer"></span>
       <label class="muted mono" style="font-size:11.5px"><input type="checkbox" id="dv-picks" ${showPicks ? "checked" : ""}> Picks only</label>
       <span class="sep"></span>
@@ -1423,8 +1426,9 @@ async function viewDevelop(projectId, assetId) {
 
   async function save(changes, label) {
     try {
-      const meta = await api(`/api/assets/${assets[idx].id}/recipe`, { method: "PUT", body: { changes, label } });
+      const meta = await api(`/api/assets/${assets[idx].id}/recipe`, { method: "PUT", body: { changes, label, copy_id: st.copyId } });
       applyMeta(meta);
+      syncCopyOptions();
       assets[idx].has_recipe = 1; assets[idx]._v = Date.now();
     } catch (err) { toast(err.message, true); }
   }
@@ -1432,7 +1436,23 @@ async function viewDevelop(projectId, assetId) {
   function applyMeta(meta) {
     st.meta = { ...st.meta, ...meta };
     st.settings = meta.settings;
+    if (meta.recipe_id !== undefined) st.copyId = meta.recipe_id;
     syncControls();
+  }
+
+  function syncCopyOptions() {
+    const sel = $("#dv-copy-sel"), del = $("#dv-copy-del");
+    if (!sel) return;
+    const copies = (st.meta && st.meta.copies) || [];
+    sel.innerHTML = copies.map((c) => `<option value="${c.id || ""}">${esc(c.name)}${c.edited ? " *" : ""}</option>`).join("") || `<option value="">Master</option>`;
+    sel.value = st.copyId || "";
+    if (del) del.disabled = !st.copyId || copies.length < 2;
+  }
+
+  async function refreshMeta() {
+    const meta = await api(`/api/assets/${assets[idx].id}/recipe${st.copyId ? `?copy_id=${encodeURIComponent(st.copyId)}` : ""}`);
+    applyMeta(meta);
+    syncCopyOptions();
   }
 
   async function open(i) {
@@ -1444,10 +1464,12 @@ async function viewDevelop(projectId, assetId) {
     renderStrip();
     $("#dv-status").textContent = a.file_format === "raw" ? "Decoding RAW…" : "Loading…";
     st.before = false; $("#dv-before").classList.remove("is-active");
+    st.copyId = null;
     st.meta = await api(`/api/assets/${a.id}/recipe`);
     st.settings = st.meta.settings;
     st.asShot = null; st.scope = null; setPicking(false);
     syncControls();
+    syncCopyOptions();
     rerender();
   }
 
@@ -1796,7 +1818,7 @@ async function viewDevelop(projectId, assetId) {
       const r = await api(`/api/presets/${b.dataset.id}/apply`, { method: "POST", body: { asset_ids: ids, intensity: amount() } });
       toast(r.changed ? `${b.textContent} applied to ${r.changed} photo${r.changed === 1 ? "" : "s"}.` : "Already applied.");
       ids.forEach((id) => { const a = assets.find((x) => x.id === id); if (a) { a.has_recipe = 1; a._v = Date.now(); } });
-      if (ids.includes(assets[idx].id)) { applyMeta(await api(`/api/assets/${assets[idx].id}/recipe`)); rerender(); }
+      if (ids.includes(assets[idx].id)) { await refreshMeta(); rerender(); syncCopyOptions(); }
       renderStrip();
     } catch (err) { toast(err.message, true); }
   });
@@ -1857,11 +1879,39 @@ async function viewDevelop(projectId, assetId) {
   };
 
   // ---- buttons and keys
-  const step = async (kind) => { applyMeta(await api(`/api/assets/${assets[idx].id}/${kind}`, { method: "POST" })); assets[idx]._v = Date.now(); rerender(); };
+  const copyQuery = () => (st.copyId ? `?copy_id=${encodeURIComponent(st.copyId)}` : "");
+  const step = async (kind) => { applyMeta(await api(`/api/assets/${assets[idx].id}/${kind}${copyQuery()}`, { method: "POST" })); syncCopyOptions(); assets[idx]._v = Date.now(); rerender(); };
   $("#dv-undo").onclick = () => step("undo");
   $("#dv-redo").onclick = () => step("redo");
   $("#dv-before").onclick = () => { st.before = !st.before; $("#dv-before").classList.toggle("is-active", st.before); rerender(); };
-  $("#dv-reset").onclick = async () => { applyMeta(await api(`/api/assets/${assets[idx].id}/reset`, { method: "POST", body: {} })); rerender(); };
+  $("#dv-reset").onclick = async () => { applyMeta(await api(`/api/assets/${assets[idx].id}/reset`, { method: "POST", body: { copy_id: st.copyId } })); syncCopyOptions(); rerender(); };
+  $("#dv-copy-sel").onchange = async (e) => {
+    st.copyId = e.target.value || null;
+    await refreshMeta();
+    rerender();
+  };
+  $("#dv-copy-new").onclick = async () => {
+    try {
+      const meta = await api(`/api/assets/${assets[idx].id}/copies`, { method: "POST", body: { from_recipe_id: st.meta.recipe_id || null } });
+      applyMeta(meta);
+      syncCopyOptions();
+      assets[idx].has_recipe = 1; assets[idx]._v = Date.now();
+      renderStrip();
+      toast(`Created ${meta.copy_name}. Each virtual copy exports separately.`);
+      rerender();
+    } catch (err) { toast(err.message, true); }
+  };
+  $("#dv-copy-del").onclick = async () => {
+    if (!st.copyId || !confirm(`Delete ${st.meta.copy_name || "this virtual copy"}? The original photo is not touched.`)) return;
+    try {
+      const meta = await api(`/api/assets/${assets[idx].id}/copies/${encodeURIComponent(st.copyId)}`, { method: "DELETE" });
+      st.copyId = null;
+      applyMeta(meta);
+      syncCopyOptions();
+      toast("Virtual copy deleted.");
+      rerender();
+    } catch (err) { toast(err.message, true); }
+  };
   const copy = () => {
     const { process, rotate, ...rest } = st.settings;  // geometry is per photo, like crops
     clipboard = rest;
@@ -1876,7 +1926,7 @@ async function viewDevelop(projectId, assetId) {
       const r = await api("/api/recipes/paste", { method: "POST", body: { asset_ids: ids, settings: clipboard } });
       toast(`Pasted to ${r.changed} photo${r.changed === 1 ? "" : "s"}.`);
       ids.forEach((id) => { const a = assets.find((x) => x.id === id); if (a) { a.has_recipe = 1; a._v = Date.now(); } });
-      if (ids.includes(assets[idx].id)) { applyMeta(await api(`/api/assets/${assets[idx].id}/recipe`)); rerender(); }
+      if (ids.includes(assets[idx].id)) { await refreshMeta(); rerender(); syncCopyOptions(); }
       renderStrip();
     } catch (err) { toast(err.message, true); }
   };

@@ -149,6 +149,39 @@ def plan_filenames(profile: dict, project: dict, batch_name: str | None, assets:
     return names
 
 
+def plan_items(profile: dict, project: dict, batch_name: str | None, assets: list[dict],
+               dest: Path | None, conn: sqlite3.Connection) -> list[dict]:
+    """One export item per virtual copy (or per asset when it has no explicit recipes).
+
+    Extra copies share the planned base name plus `_copyN` so every copy exports separately
+    and the primary copy keeps the ordinary filename.
+    """
+    names = plan_filenames(profile, project, batch_name, assets, dest)
+    taken = {n.lower() for n in names}
+    if dest and dest.is_dir():
+        taken |= {p.name.lower() for p in dest.iterdir()}
+    ext = FORMATS[profile["format"]]
+    out: list[dict] = []
+    for a, base in zip(assets, names):
+        copies = edits.copies_for_export(conn, a["id"])
+        if not copies:
+            out.append({"asset": a, "recipe_id": None, "filename": base})
+            continue
+        stem = base[:-len(ext)] if base.lower().endswith(ext) else base
+        for i, c in enumerate(copies):
+            if i == 0:
+                filename = base
+            else:
+                filename = f"{stem}_copy{i + 1}{ext}"
+                n = i + 1
+                while filename.lower() in taken:
+                    n += 1
+                    filename = f"{stem}_copy{n}{ext}"
+                taken.add(filename.lower())
+            out.append({"asset": a, "recipe_id": c["id"], "filename": filename})
+    return out
+
+
 def suggest_dest(assets: list[dict], label: str) -> str:
     """Beside the shoot: if originals live in .../<shoot>/RAW/..., suggest .../<shoot>/Export/<label>."""
     paths = [Path(a["original_path"]).parent for a in assets if a.get("original_path")]
@@ -214,18 +247,19 @@ def create(conn: sqlite3.Connection, project_id: str, profile: dict | None, dest
     dest = Path(paths.clean(dest_dir)).expanduser() if paths.clean(dest_dir) else Path(suggest_dest(assets, label))
     if not dest.is_absolute():
         raise InvalidExport("Choose a full folder path for the export.")
-    names = plan_filenames(profile, project, batch_name, assets, dest)
+    planned = plan_items(profile, project, batch_name, assets, dest, conn)
     job_id, now = db.new_id(), db.now_iso()
     conn.execute("BEGIN IMMEDIATE")
     try:
         db.insert(conn, "export_jobs", {
             "id": job_id, "project_id": project_id, "batch_id": batch_id,
             "name": f"{project['name']} · {label}", "dest_dir": str(dest), "profile_json": db.dumps(profile),
-            "status": "queued", "total": len(assets), "manifest_path": None, "created_at": now, "updated_at": now})
-        for i, (a, name) in enumerate(zip(assets, names)):
+            "status": "queued", "total": len(planned), "manifest_path": None, "created_at": now, "updated_at": now})
+        for i, plan in enumerate(planned):
             item_id = db.new_id()
             db.insert(conn, "export_items", {
-                "id": item_id, "export_job_id": job_id, "asset_id": a["id"], "seq": i + 1, "filename": name,
+                "id": item_id, "export_job_id": job_id, "asset_id": plan["asset"]["id"],
+                "recipe_id": plan["recipe_id"], "seq": i + 1, "filename": plan["filename"],
                 "status": "pending", "created_at": now, "updated_at": now})
             jobs.enqueue(conn, "export_item", {"item_id": item_id}, project_id, priority=60)
         conn.execute("COMMIT")
@@ -450,7 +484,7 @@ def export_item(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, runn
                 n += 1
             target = dest / f"{stem}-{n}{ext}"
             conn.execute("UPDATE export_items SET filename = ? WHERE id = ?", (target.name, item["id"]))
-        settings = edits.recipe_for_render(conn, asset["id"])
+        settings = edits.settings_for_recipe(conn, item["recipe_id"], asset["id"])
         proxy = proxy_cache(ctx.settings.cache_dir).get(asset["id"], original)
         proxy = dataclasses.replace(proxy, camera_make=asset["camera_make"], camera_model=asset["camera_model"],
                                     lens=asset["lens"], focal_length=asset["focal_length"], aperture=asset["aperture"])
@@ -515,7 +549,8 @@ def _finish_if_complete(conn: sqlite3.Connection, job_id: str) -> None:
         return
     job = conn.execute("SELECT * FROM export_jobs WHERE id = ?", (job_id,)).fetchone()
     items = [dict(r) for r in conn.execute(
-        "SELECT i.*, a.original_filename, a.original_path FROM export_items i JOIN assets a ON a.id = i.asset_id"
+        "SELECT i.*, a.original_filename, a.original_path, er.name AS copy_name FROM export_items i"
+        " JOIN assets a ON a.id = i.asset_id LEFT JOIN edit_recipes er ON er.id = i.recipe_id"
         " WHERE i.export_job_id = ? ORDER BY i.seq", (job_id,))]
     statuses = {i["status"] for i in items}
     status = "done" if statuses <= {"done"} else "cancelled" if "cancelled" in statuses and "failed" not in statuses \
@@ -548,6 +583,7 @@ def write_manifest(job: sqlite3.Row, items: list[dict]) -> str:
     stamp = job["id"][:8]
     json_path, csv_path = dest / f"_manifest_{stamp}.json", dest / f"_manifest_{stamp}.csv"
     rows = [{"seq": i["seq"], "file": i["filename"], "status": i["status"], "original": i["original_filename"],
+             "copy": i.get("copy_name") or "Master",
              "asset_id": i["asset_id"], "width": i["width"], "height": i["height"], "bytes": i["bytes"],
              "sha256": i["sha256"], "error": i["error"]} for i in items]
     doc = {"app": f"Accurova Flow {__version__}", "export_id": job["id"], "name": job["name"],
