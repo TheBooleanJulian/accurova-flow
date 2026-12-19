@@ -29,10 +29,14 @@ from . import edits
 from . import recipe as R
 
 NON_SYNCED = ("rotate", "crop", "perspective_vertical", "perspective_horizontal",
-              "lens_distortion", "lens_ca", "lens_vignette")  # per-photo geometry/lens never synced unless selected
+              "lens_distortion", "lens_ca", "lens_vignette",
+              "retouch_skin", "retouch_blemish", "retouch_teeth", "retouch_eyes",
+              "retouch_person", "retouch_approved")  # per-photo geometry/lens/retouch never synced unless selected
 ADAPTIVE_KEEP = ("exposure", "kelvin", "temperature", "tint", "rotate", "crop",
                  "perspective_vertical", "perspective_horizontal",
-                 "lens_distortion", "lens_ca", "lens_vignette")
+                 "lens_distortion", "lens_ca", "lens_vignette",
+                 "retouch_skin", "retouch_blemish", "retouch_teeth", "retouch_eyes",
+                 "retouch_person", "retouch_approved")
 
 
 class InvalidPreset(ValueError):

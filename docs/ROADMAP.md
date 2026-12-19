@@ -69,11 +69,11 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 
 **Acceptance:** deliver one batch while another is unfinished.
 
-Watermark renderer ? (v0.26.0, text watermark on exports); Contact sheets (PDF and web, numbered thumbnails, filenames, ratings, quality markers, QR codes); `DeliveryTarget` interface; `apps/gallery` on Workers + Supabase + R2 with Preview and Proofing modes, passwords, expiry, favourites, comments and selection limits; staged publishing per batch; replacing previews with finals while keeping item identity; LuxSync delivery link for finals.
+Watermark renderer ? (v0.26.0); Contact sheets ? (v0.29.0); `apps/gallery` vanilla-JS frontend + Worker/R2/Supabase backend + Flow gallery publishing/finals ? (v0.30.0); `DeliveryTarget` interface (Phase 5) and LuxSync delivery link for finals (Phase 5) still to wire.
 
 ## Phase 3: AI retouching
 
-**Acceptance:** select a person, apply a retouch, review it; the original is unchanged.
+**Acceptance:** select a person, apply a retouch, review it; the original is unchanged. **Heuristic portrait retouch ? (v0.31.0):** per-person/all-faces skin smoothing, blemish removal (inpainting), teeth whitening, eye clarity with approval queue and export guard. Remaining: model-based masks (MediaPipe Face Landmarker/Selfie Multiclass as chosen in D11, optional LaMa), face-based culling signals, dewrinkle/clothing/object removal.
 
 **People (Google Photos-like) ✅ (v0.18.0):**
 - Face detection and embeddings locally (OpenCV YuNet MIT + SFace Apache-2.0, D28): background `face_scan` job, people groups with covers, rename, merge, hide, remove photo from a group, rescans only new photos.

@@ -1,0 +1,27 @@
+name = "accurova-gallery"
+main = "src/index.js"
+compatibility_date = "2026-12-19"
+
+# Static vanilla-JS app (D9) served by Workers Assets; the Worker handles /api/* and /g/*.
+[assets]
+directory = "../public"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/g/*"]
+
+# R2 bucket holding galleries/<slug>.json, previews/*, finals/* and state/<slug>/*.json
+# (the JSON state fallback when Supabase is not configured).
+[[r2_buckets]]
+binding = "GALLERY"
+bucket_name = "accurova-gallery"
+
+# Secrets to set before deploying:
+#   npx wrangler secret put GALLERY_TOKEN_SECRET      # random 32+ byte string for unlock tokens
+# Optional Supabase (PostgREST) - when set, gallery records and client state live in Supabase
+# (see ../supabase/schema.sql); otherwise both are stored as JSON in R2:
+#   npx wrangler secret put SUPABASE_URL
+#   npx wrangler secret put SUPABASE_SERVICE_KEY
+[vars]
+GALLERY_TOKEN_HOURS = "12"
+
+# Example custom domain route (uncomment and adjust after the zone is on the account):
+# routes = [{ pattern = "gallery.accurova.com", custom_domain = true }]

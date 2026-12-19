@@ -279,6 +279,28 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Flow` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
 - **Verified:** built locally on Windows; launching `Accurova Flow.exe --mode none` answered `/api/health` with `app: Accurova Flow`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
 
+<a id="d37"></a>
+## D37. Phase 3 first retouch pass uses existing YuNet boxes + OpenCV heuristics, gated by approval (accepted, 2026-12-19)
+
+- To ship portrait retouch without adding unapproved runtime dependencies/weights, the first pass uses face boxes already stored by the People scanner (`faces` table), attached to `Source.faces` for previews, thumbnails and exports, and deterministic commercial-safe OpenCV operations in `develop/retouch.py`: bilateral skin smoothing inside a YCrCb skin ? face-ellipse mask, tiny dark-spot inpainting (Telea), HSV whitening of bright low-saturation teeth in the lower-mouth ellipse, and unsharp/contrast on the eye ellipses. No non-commercial weights (no CelebAMask-HQ/InsightFace).
+- Recipe keys: `retouch_skin`, `retouch_blemish`, `retouch_teeth`, `retouch_eyes` (0?100), `retouch_person` (person id or face id; None = all detected faces), `retouch_approved` (bool). Retouch runs at the start of `finish_frame` (before lens/geometry), is excluded from preset/sync groups (`NON_SYNCED`/`ADAPTIVE_KEEP`), and any non-zero retouch with `retouch_approved = false` blocks export with a clear error. The Develop panel has an Approve button and `GET /api/projects/{id}/retouch-pending` lists unapproved photos.
+- MediaPipe Face Landmarker/Selfie Multiclass masks and LaMa inpainting from D11 remain the planned upgrade for dewrinkle/clothing/object work when those dependencies and weights are approved; face-based culling signals are still to do. 1:1 zoom skips retouch (like lens/perspective).
+
+<a id="d36"></a>
+## D36. Phase 2 galleries: static vanilla-JS app + Worker/R2/Supabase API, Flow owns item ids (accepted, 2026-12-19)
+
+- `apps/gallery/public` is the D9 vanilla-JS client (no build step). Local mode uses `window.ACCUROVA_GALLERY` written as `gallery.js` plus `gallery.json` and relative previews/finals; hosted mode is served at `/g/<slug>` by the Worker and calls `/api/gallery/<slug>`.
+- `accurova_flow/gallery.py` owns galleries and items (migration 0015). `create_gallery` writes previews (edited cached previews, optional watermark), config and app files; `publish_previews` keeps item ids for assets that remain; `publish_finals` copies a finished export into `finals/<item-id>.jpg` and adds `final` paths while keeping ids and store status `finals`. Item ids are never reused.
+- `apps/gallery/worker/src/index.js` serves config (stripping `password_hash`), unlock (SHA-256 compare + HMAC token), state get/put (sanitised, selection limit enforced server-side) and preview/final bytes from R2. Optional Supabase PostgREST storage (`accurova_flow.galleries` / `gallery_state`, schema in `apps/gallery/supabase/schema.sql`) is used when `SUPABASE_URL` + `SUPABASE_SERVICE_KEY` are configured; otherwise config and state are JSON in R2. Tests run with Node's built-in test runner and a mock R2 bucket (`node --test apps/gallery/worker/test/worker.test.mjs`).
+- Deployment requires Cloudflare R2 bucket/Wrangler credentials and optional Supabase project keys; these were not present in this workspace, so the Worker/app code is built and tested but not deployed to production. Flow still ships the local folder directly.
+
+<a id="d35"></a>
+## D35. Contact sheets are generated synchronously from cached previews (accepted, 2026-12-19)
+
+- `contact_sheet.py` selects assets like exports (batch/picks/selection; rejects skipped), reads cached previews (so Develop edits show), and writes a unique `contact_sheet.pdf` + `contact_sheet.html` into the chosen export folder (or beside the shoot). Files are written atomically and never overwrite earlier sheets (`-2`, `-3`, ?). A row in `contact_sheets` (migration 0014) stores paths for serving through `/api/contact-sheets/{id}/pdf|html`.
+- PDF: Pillow multi-page A4 landscape at 140 dpi, 4x3 cards per page, numbered badges, truncated original filename, rating, PICK flag, quality markers (soft = bottom 10% sharpness like Cull when >=10 scored photos, clipping > 0.5%). HTML: self-contained dark Unified-UI page with embedded JPEG previews and PNG QR codes plus print CSS.
+- QR codes use OpenCV's `QRCodeEncoder` (already a dependency via opencv-python-headless), so no new package is needed. Default template is `https://accurova.com/gallery/{project_id}?photo={asset_id}`; tokens `{project_id} {asset_id} {filename}`; only http/https URLs are accepted and the sheet API validates before writing.
+
 <a id="d34"></a>
 ## D34. LUTs are stored separately from presets and applied in display space (accepted, 2026-12-19)
 

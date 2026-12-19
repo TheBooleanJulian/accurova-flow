@@ -52,6 +52,8 @@ class Source:
     lens: str | None = None
     focal_length: float | None = None
     aperture: float | None = None
+    # Detected faces (fractions of the frame) for portrait retouch (Phase 3).
+    faces: list[dict] | None = None
 
 
 def srgb_to_linear(a: np.ndarray) -> np.ndarray:

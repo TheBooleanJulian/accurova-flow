@@ -418,8 +418,10 @@ def asset_previews(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, r
         if settings is not None:
             # Edited: thumbnails show the develop render, like Lightroom's grid.
             src = proxy_cache(ctx.settings.cache_dir).get(asset["id"], path)
+            from .develop import retouch
             src = dataclasses.replace(src, camera_make=asset["camera_make"], camera_model=asset["camera_model"],
-                                      lens=asset["lens"], focal_length=asset["focal_length"], aperture=asset["aperture"])
+                                      lens=asset["lens"], focal_length=asset["focal_length"], aperture=asset["aperture"],
+                                      faces=retouch.faces_for(conn, asset["id"]))
             img = Image.fromarray(render.render(src, settings))
         else:
             img = imaging.open_display_image(

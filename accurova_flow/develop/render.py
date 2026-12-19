@@ -167,11 +167,12 @@ def apply_perspective(img: np.ndarray, r: dict[str, Any]) -> np.ndarray:
 
 
 def finish_frame(img: np.ndarray, recipe: dict[str, Any], source=None) -> np.ndarray:
-    """Steps 12-15 on a whole rendered frame: lens correction, perspective, straighten, crop, vignette/grain."""
+    """Steps 12-16 on a whole rendered frame: portrait retouch, lens correction, perspective, straighten, crop, effects, LUT."""
     r = normalize(recipe)
     if source is not None:
-        from . import lens
+        from . import lens, retouch
 
+        img = retouch.apply(img, r, getattr(source, "faces", None))
         img = lens.apply(img, r, source)
     if r["perspective_vertical"] or r["perspective_horizontal"]:
         img = apply_perspective(img, r)

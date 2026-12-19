@@ -991,6 +991,7 @@ const SLIDER_GROUPS = [
   ["Geometry", [["rotate", "Angle"], ["perspective_vertical", "Perspective ↕"], ["perspective_horizontal", "Perspective ↔"]]],
   ["Lens", [["lens_distortion", "Distortion"], ["lens_ca", "Chromatic aberration"], ["lens_vignette", "Vignetting"]]],
   ["LUT", [["lut_amount", "Amount"]]],
+  ["AI retouch", [["retouch_skin", "Skin smoothing"], ["retouch_blemish", "Blemish removal"], ["retouch_teeth", "Teeth whitening"], ["retouch_eyes", "Eye clarity"]]],
 ];
 const LABEL = {
   ...Object.fromEntries(SLIDER_GROUPS.flatMap(([, s]) => s)), kelvin: "Temp (K)", warp: "Colour warper", curve: "Tone curve",
@@ -1078,7 +1079,7 @@ async function viewDevelop(projectId, assetId) {
 
   // ---- sliders
   let collapsed = {};
-  try { collapsed = JSON.parse(localStorage.getItem("flow_dev_collapsed") || "null") || { HSL: true, "Colour grading": true, Detail: true, Effects: true, Lens: true, LUT: true }; } catch (e) {}
+  try { collapsed = JSON.parse(localStorage.getItem("flow_dev_collapsed") || "null") || { HSL: true, "Colour grading": true, Detail: true, Effects: true, Lens: true, LUT: true, "AI retouch": true }; } catch (e) {}
   $("#dv-sliders").innerHTML = SLIDER_GROUPS.map(([title, list]) => `<h3 data-group="${title}">${title}</h3>
     <div class="dev-group ${collapsed[title] ? "is-collapsed" : ""}" data-group="${title}">${list.map(([key, label]) => `
     <div class="dev-slider" data-key="${key}" id="row-${key}">
@@ -1115,12 +1116,13 @@ async function viewDevelop(projectId, assetId) {
       const keys = SLIDER_GROUPS.find(([t]) => t === title)[1].map(([k]) => k);
       const changes = Object.fromEntries(keys.map((k) => [k, st.meta.sliders[k].default]));
       if (title === "LUT") changes.lut = null;
+      if (title === "AI retouch") { changes.retouch_person = null; changes.retouch_approved = false; }
       st.settings = { ...st.settings, ...changes };
       save(changes, title);
       syncControls();
       rerender();
     };
-    for (const g of ["Presence", "HSL", "Colour grading", "Detail", "Effects", "LUT"]) {
+    for (const g of ["Presence", "HSL", "Colour grading", "Detail", "Effects", "LUT", "AI retouch"]) {
       head(g).insertAdjacentHTML("beforeend", `<span><button class="btn btn--sm btn--ghost" data-reset-group="${g}" title="Reset ${g}">Reset</button></span>`);
     }
     panel.querySelectorAll("[data-reset-group]").forEach((b) => (b.onclick = () => resetGroup(b.dataset.resetGroup)));
@@ -1128,6 +1130,24 @@ async function viewDevelop(projectId, assetId) {
       `<p class="muted dev-note">Sharpening and noise reduction work at full resolution; this preview shows them scaled down. Judge them in a full-size export until 1:1 zoom arrives.</p>`);
     panel.querySelector('.dev-group[data-group="Lens"]').insertAdjacentHTML("afterbegin",
       `<p class="muted dev-note" id="dv-lens-note">Lensfun profile is matched from this photo's camera and lens metadata.</p>`);
+    panel.querySelector('.dev-group[data-group="AI retouch"]').insertAdjacentHTML("afterbegin",
+      `<div class="row" style="align-items:center;gap:var(--space-2);margin-bottom:var(--space-2)">
+        <select class="input select" id="dv-retouch-person" title="Which person to retouch" style="flex:1"><option value="">All detected faces</option></select>
+        <button class="btn btn--sm btn--primary" id="dv-retouch-approve" title="Approve this portrait retouch for export">Approve retouch</button>
+      </div>
+      <p class="muted dev-note" id="dv-retouch-note">Portrait retouch uses the local face boxes; nothing is baked into the original and exports wait for approval.</p>`);
+    $("#dv-retouch-person").onchange = (e) => {
+      const val = e.target.value || null;
+      st.settings = { ...st.settings, retouch_person: val, retouch_approved: false };
+      save({ retouch_person: val, retouch_approved: false }, val ? "Retouch person" : "Retouch all faces");
+      rerender();
+    };
+    $("#dv-retouch-approve").onclick = async () => {
+      st.settings = { ...st.settings, retouch_approved: true };
+      await save({ retouch_approved: true }, "Approve AI retouch");
+      toast("Portrait retouch approved for export.");
+      rerender();
+    };
     panel.querySelector('.dev-group[data-group="LUT"]').insertAdjacentHTML("afterbegin",
       `<div class="row" style="align-items:center;gap:var(--space-2);margin-bottom:var(--space-2)">
         <select class="input select" id="dv-lut" title="3D LUT" style="flex:1"><option value="">None</option></select>
@@ -1387,6 +1407,7 @@ async function viewDevelop(projectId, assetId) {
       $("#dv-lut").value = st.settings.lut || "";
       $("#dv-lut-del").disabled = !st.settings.lut;
     }
+    syncRetouchUI();
     if ($("#dv-lens-note") && st.meta.lens_profile) {
       const lp = st.meta.lens_profile;
       $("#dv-lens-note").textContent = lp.available
@@ -1514,6 +1535,7 @@ async function viewDevelop(projectId, assetId) {
     st.meta = await api(`/api/assets/${a.id}/recipe`);
     st.settings = st.meta.settings;
     st.asShot = null; st.scope = null; setPicking(false);
+    await loadFaces();
     syncControls();
     syncCopyOptions();
     rerender();
@@ -1547,7 +1569,12 @@ async function viewDevelop(projectId, assetId) {
     }
     const value = Number(e.target.value);
     if (Number.isNaN(value)) { syncControls(); return; }
-    save({ [key]: value }, key);
+    const changes = { [key]: value };
+    if (key.startsWith("retouch_") && key !== "retouch_approved") {
+      st.settings = { ...st.settings, [key]: value, retouch_approved: false };
+      changes.retouch_approved = false;
+    }
+    save(changes, key);
     if (e.target.type !== "range") { st.settings = { ...st.settings, [key]: value }; rerender(); }
   });
   $("#dv-sliders").addEventListener("dblclick", (e) => {
@@ -1555,8 +1582,10 @@ async function viewDevelop(projectId, assetId) {
     if (!row) return;
     const key = row.dataset.key;
     const dflt = key === "kelvin" ? null : st.meta.sliders[key].default;
+    const changes = { [key]: dflt };
+    if (key.startsWith("retouch_") && key !== "retouch_approved") { changes.retouch_approved = false; st.settings = { ...st.settings, retouch_approved: false }; }
     st.settings = { ...st.settings, [key]: dflt };
-    save({ [key]: dflt }, key);
+    save(changes, key);
     rerender();
   });
 
@@ -1831,7 +1860,35 @@ async function viewDevelop(projectId, assetId) {
   }
 
   // ---- presets: hover to preview on this photo, click to apply (to Ctrl+clicked photos too)
-  let presetList = [], lutList = [];
+  let presetList = [], lutList = [], faceList = [];
+  async function loadFaces() {
+    try { faceList = (await api(`/api/assets/${assets[idx].id}/faces`)).faces || []; } catch (e) { faceList = []; }
+    const sel = $("#dv-retouch-person");
+    if (!sel) return;
+    const opts = faceList.map((f, i) => {
+      const val = f.person_id || f.id;
+      const label = f.person_id ? (f.person_name || `Person ${i + 1}`) : `Face ${i + 1}`;
+      return [val, label];
+    });
+    const seen = new Set();
+    const unique = opts.filter(([val]) => !seen.has(val) && seen.add(val));
+    sel.innerHTML = `<option value="">All detected faces${faceList.length ? ` (${faceList.length})` : ""}</option>` +
+      unique.map(([val, label]) => `<option value="${esc(val)}">${esc(label)}</option>`).join("");
+    sel.value = unique.some(([val]) => val === st.settings.retouch_person) ? st.settings.retouch_person : "";
+  }
+  function syncRetouchUI() {
+    const sel = $("#dv-retouch-person"), btn = $("#dv-retouch-approve"), note = $("#dv-retouch-note");
+    if (!sel || !st.settings) return;
+    sel.value = (st.settings.retouch_person && [...sel.options].some((o) => o.value === st.settings.retouch_person)) ? st.settings.retouch_person : "";
+    const active = ["retouch_skin", "retouch_blemish", "retouch_teeth", "retouch_eyes"].some((k) => Number(st.settings[k] || 0) > 0);
+    const approved = !!st.settings.retouch_approved;
+    btn.disabled = !active || approved || faceList.length === 0;
+    btn.textContent = approved ? "Approved ?" : "Approve retouch";
+    if (!faceList.length) note.textContent = "No faces detected for this photo yet. Scan faces in People first; retouch is a no-op without face boxes.";
+    else if (active && !approved) note.textContent = `${faceList.length} face${faceList.length === 1 ? "" : "s"} detected ? preview shows the retouch ? approval is required before export.`;
+    else if (active && approved) note.textContent = `${faceList.length} face${faceList.length === 1 ? "" : "s"} detected ? retouch approved for export.`;
+    else note.textContent = `${faceList.length} face${faceList.length === 1 ? "" : "s"} detected. Raise a slider to retouch non-destructively; approve before exporting.`;
+  }
   let hoverTimer = null;
   async function loadLuts(selectId) {
     try { lutList = (await api("/api/luts")).luts || []; } catch (e) { lutList = []; }
@@ -2100,6 +2157,37 @@ async function viewDeliver(projectId, batchId) {
           <div class="row"><input class="input input--mono" id="ex-dest" style="flex:1"><button class="btn btn--sm" id="ex-browse" type="button">Browse…</button></div></label>
         <div class="deliver-preview mono" id="ex-preview"></div>
         <div class="row"><button class="btn btn--primary" id="ex-start" type="button">Export</button></div>
+        <div style="border-top:1px solid var(--line);margin:var(--space-4) 0 var(--space-2);padding-top:var(--space-3)">
+          <div class="panel__title" style="margin:0 0 4px">Contact sheet</div>
+          <p class="muted" style="margin:0 0 8px;font-size:12.5px">Numbered PDF and self-contained web sheet with filenames, ratings, quality markers and optional QR codes. Writes to the export folder above (or beside the shoot).</p>
+          <div class="row" style="gap:var(--space-3);align-items:center;margin-bottom:8px">
+            <label class="muted mono" style="font-size:11.5px"><input type="checkbox" id="cs-qr" checked> QR codes</label>
+            <label class="muted mono" style="font-size:11.5px"><input type="checkbox" id="cs-ratings" checked> Ratings</label>
+            <label class="muted mono" style="font-size:11.5px"><input type="checkbox" id="cs-markers" checked> Quality markers</label>
+          </div>
+          <div class="row">
+            <label class="field" style="flex:2"><span class="field__label label">QR URL template</span><input class="input input--mono" id="cs-qr-url" value="https://accurova.com/gallery/{project_id}?photo={asset_id}" title="Tokens: {project_id} {asset_id} {filename}"></label>
+            <label class="field" style="flex:1"><span class="field__label label">Title (optional)</span><input class="input" id="cs-title"></label>
+          </div>
+          <div class="row" style="align-items:center"><button class="btn" id="cs-build" type="button">Build contact sheet</button><span id="cs-result" class="mono muted" style="font-size:12px"></span></div>
+        </div>
+        <div style="border-top:1px solid var(--line);margin:var(--space-4) 0 var(--space-2);padding-top:var(--space-3)">
+          <div class="panel__title" style="margin:0 0 4px">Client gallery</div>
+          <p class="muted" style="margin:0 0 8px;font-size:12.5px">Publish a vanilla-JS preview/proofing gallery folder (opens locally, or deploy with <span class="mono">apps/gallery/worker</span>). Clients can favourite, comment and select within the limit; finals later replace previews without losing item ids.</p>
+          <div class="row">
+            <label class="field"><span class="field__label label">Mode</span><select class="input select" id="gal-mode"><option value="proofing">Proofing (select + comments)</option><option value="preview">Preview only</option></select></label>
+            <label class="field" style="flex:2"><span class="field__label label">Gallery title (optional)</span><input class="input" id="gal-title"></label>
+            <label class="field"><span class="field__label label">Selection limit</span><input class="input input--mono" id="gal-limit" type="number" min="0" max="5000" value="0" title="0 = no limit"></label>
+          </div>
+          <div class="row">
+            <label class="field"><span class="field__label label">Password (optional)</span><input class="input" id="gal-password" type="text" autocomplete="off" placeholder="no password"></label>
+            <label class="field"><span class="field__label label">Expires (optional)</span><input class="input input--mono" id="gal-expires" type="date"></label>
+            <label class="muted mono" style="font-size:11.5px;display:flex;align-items:center;gap:6px"><input type="checkbox" id="gal-comments" checked> Comments</label>
+            <label class="muted mono" style="font-size:11.5px;display:flex;align-items:center;gap:6px"><input type="checkbox" id="gal-favs" checked> Favourites</label>
+          </div>
+          <div class="row" style="align-items:center"><button class="btn" id="gal-build" type="button">Publish gallery</button><span id="gal-result" class="mono muted" style="font-size:12px"></span></div>
+          <div id="gal-list" class="muted" style="font-size:12px;margin-top:8px"></div>
+        </div>
       </div>
       <div class="panel deliver-jobs"><div class="panel__title">Exports</div><div id="ex-jobs"></div></div>
     </div>`;
@@ -2156,6 +2244,60 @@ async function viewDeliver(projectId, batchId) {
       toast("Export started. It carries on in the background, and resumes if Flow is closed.");
       loadJobs(); preview();
     } catch (err) { toast(err.message, true); $("#ex-start").disabled = false; }
+  };
+  $("#cs-build").onclick = async () => {
+    const btn = $("#cs-build"); btn.disabled = true; btn.textContent = "Building?";
+    try {
+      const sheet = await api("/api/contact-sheets", { method: "POST", body: {
+        project_id: projectId, ...selection(),
+        include_qr: $("#cs-qr").checked, include_ratings: $("#cs-ratings").checked,
+        include_markers: $("#cs-markers").checked,
+        qr_base_url: $("#cs-qr-url").value.trim() || null,
+        title: $("#cs-title").value.trim() || null,
+        dest_dir: $("#ex-dest").value.trim() || null,
+      } });
+      $("#cs-result").innerHTML = `${sheet.count} photo${sheet.count === 1 ? "" : "s"} ? ${sheet.page_count} page${sheet.page_count === 1 ? "" : "s"} ? <a href="${sheet.html_url}" target="_blank" rel="noopener" style="color:var(--cyan-ink)">Open web sheet</a> ? <a href="${sheet.pdf_url}" target="_blank" rel="noopener" style="color:var(--cyan-ink)">Open PDF</a> ? saved to ${esc(sheet.dest_dir)}`;
+      toast("Contact sheet built.");
+    } catch (err) { toast(err.message, true); $("#cs-result").textContent = err.message; }
+    btn.disabled = false; btn.textContent = "Build contact sheet";
+  };
+  async function loadGalleries() {
+    if (!$("#gal-list")) return;
+    let list = [];
+    try { list = (await api(`/api/galleries?project_id=${projectId}`)).galleries || []; } catch (e) {}
+    $("#gal-list").innerHTML = list.length ? list.map((g) =>
+      `<div class="row" style="justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding:6px 0">
+        <span><strong>${esc(g.title)}</strong> ? ${esc(g.mode)} ? ${g.count} photo${g.count === 1 ? "" : "s"} ? ${esc(g.status)}${g.password ? " ? password" : ""}${g.expires_at ? ` ? expires ${esc(String(g.expires_at).slice(0, 10))}` : ""}<br><span class="muted mono">${esc(g.dest_dir)}</span></span>
+        <span class="row" style="gap:6px;flex:none"><a class="btn btn--sm btn--ghost" href="${esc(g.local_url)}" target="_blank" rel="noopener">Open</a>
+        ${g.status !== "finals" ? `<button class="btn btn--sm" data-gal-finals="${g.id}" title="Copy the latest finished export into this gallery as finals; item ids stay the same">Publish finals</button>` : ""}</span></div>`).join("")
+      : "";
+    $("#gal-list").querySelectorAll("[data-gal-finals]").forEach((b) => (b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await api(`/api/galleries/${b.dataset.galFinals}/finals`, { method: "POST", body: {} });
+        toast("Finals published to the gallery; item ids and client choices are unchanged.");
+        loadGalleries();
+      } catch (err) { toast(err.message, true); b.disabled = false; }
+    }));
+  }
+  $("#gal-build").onclick = async () => {
+    const btn = $("#gal-build"); btn.disabled = true; btn.textContent = "Publishing?";
+    try {
+      const prof = readForm();
+      const g = await api("/api/galleries", { method: "POST", body: {
+        project_id: projectId, ...selection(), mode: $("#gal-mode").value,
+        title: $("#gal-title").value.trim() || null, selection_limit: Number($("#gal-limit").value || 0),
+        password: $("#gal-password").value || null, expires_at: $("#gal-expires").value || null,
+        allow_comments: $("#gal-comments").checked, allow_favourites: $("#gal-favs").checked,
+        dest_dir: null, watermark_text: prof.watermark_text || null,
+        watermark_position: prof.watermark_position, watermark_opacity: prof.watermark_opacity,
+        watermark_size: prof.watermark_size,
+      } });
+      $("#gal-result").innerHTML = `${esc(g.title)} ? <a href="${esc(g.local_url)}" target="_blank" rel="noopener" style="color:var(--cyan-ink)">Open gallery</a> ? <span class="mono">${esc(g.dest_dir)}</span>`;
+      toast("Gallery published.");
+      loadGalleries();
+    } catch (err) { toast(err.message, true); $("#gal-result").textContent = err.message; }
+    btn.disabled = false; btn.textContent = "Publish gallery";
   };
 
   async function loadJobs() {
@@ -2264,7 +2406,7 @@ async function viewDeliver(projectId, batchId) {
     dlg.showModal();
     check();
   }
-  await Promise.all([preview(), loadJobs()]);
+  await Promise.all([preview(), loadJobs(), loadGalleries()]);
   const poll = setInterval(loadJobs, 2000);
   teardown = () => clearInterval(poll);
 }
