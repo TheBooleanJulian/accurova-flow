@@ -183,6 +183,19 @@ class ExportIn(BaseModel):
     dest_dir: str | None = None
 
 
+class ContactSheetIn(BaseModel):
+    project_id: str
+    batch_id: str | None = None
+    asset_ids: list[str] | None = None
+    only_picks: bool = False
+    include_qr: bool = True
+    include_ratings: bool = True
+    include_markers: bool = True
+    qr_base_url: str | None = None
+    title: str | None = None
+    dest_dir: str | None = None
+
+
 class RenameIn(BaseModel):
     find_text: str = ""
     replace_text: str = ""
@@ -1022,6 +1035,44 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
     @app.post("/api/exports/{job_id}/rename/undo")
     def export_rename_undo(job_id: str, conn: sqlite3.Connection = Conn):
         return rename_guard(rename_mod.undo, conn, job_id)
+
+    # ------------------------------------------------------------------ contact sheets (Phase 2)
+    from . import contact_sheet as contact_mod
+
+    def contact_guard(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except contact_mod.InvalidContactSheet as exc:
+            status = 404 if "not found" in str(exc).lower() else 400
+            raise HTTPException(status, str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(400, f"Cannot use that folder: {exc}") from exc
+
+    @app.get("/api/contact-sheets")
+    def contact_sheets_list(project_id: str | None = None, conn: sqlite3.Connection = Conn):
+        return {"sheets": contact_mod.list_sheets(conn, project_id)}
+
+    @app.post("/api/contact-sheets", status_code=201)
+    def contact_sheet_create(body: ContactSheetIn, conn: sqlite3.Connection = Conn):
+        options = body.model_dump(exclude={"project_id", "batch_id", "asset_ids", "only_picks"})
+        return contact_guard(contact_mod.build, conn, settings, body.project_id, batch_id=body.batch_id,
+                             asset_ids=body.asset_ids, only_picks=body.only_picks, options=options)
+
+    @app.get("/api/contact-sheets/{sheet_id}/pdf")
+    def contact_sheet_pdf(sheet_id: str, conn: sqlite3.Connection = Conn):
+        sheet = contact_guard(contact_mod.get, conn, sheet_id)
+        path = Path(sheet["pdf_path"])
+        if not path.is_file():
+            raise HTTPException(404, "Contact sheet PDF is no longer on disk.")
+        return FileResponse(path, media_type="application/pdf", filename=path.name)
+
+    @app.get("/api/contact-sheets/{sheet_id}/html")
+    def contact_sheet_html(sheet_id: str, conn: sqlite3.Connection = Conn):
+        sheet = contact_guard(contact_mod.get, conn, sheet_id)
+        path = Path(sheet["html_path"])
+        if not path.is_file():
+            raise HTTPException(404, "Contact sheet HTML is no longer on disk.")
+        return FileResponse(path, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
     # ------------------------------------------------------------------ batches
 

@@ -4,7 +4,7 @@
 
 **Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
 
-![Version](https://img.shields.io/badge/version-0.28.0-00E5FF)
+![Version](https://img.shields.io/badge/version-0.29.0-00E5FF)
 ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/-FastAPI-009688?logo=fastapi&logoColor=white)
 ![LibRaw](https://img.shields.io/badge/RAW-LibRaw%200.22-00E5FF)
@@ -22,7 +22,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## Status
 
-**Phase 0 done, Phase 1 under way (v0.28.0).** What works today and what doesn't:
+**Phase 0 done, Phase 1 under way (v0.29.0).** What works today and what doesn't:
 
 | Works | Not yet |
 |---|---|
@@ -41,7 +41,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 | Job queue: progress, pause, resume, retry, cancel, recovery after restart | |
 | **LUTs (.cube):** import 3D .cube LUTs in Develop, stack them with presets, scale with Amount, preview and export identically, delete unused LUTs. **Presets:** six starters plus your own, before/after view on your photos, spin off your own version of any preset, Amount slider, hover to preview in Develop, favourites, import/export. **Batch sync:** adaptive (keeps each photo's exposure and white balance, optional brightness matching), full or selective | |
 | **Deliver:** export a batch, the picks or the shoot at full size or resized, as JPEG/TIFF/PNG with optional text watermark named after the camera file; **virtual copies** in Develop each export separately (`850_8885.NEF` → `Accurova_850_8885.jpg`) or any template, sRGB, capture metadata and copyright; never overwrites; manifest with SHA-256; resumes after a restart | |
-| **Batch rename exports:** Exifinator's rules including the event preset, live preview, never renames originals, never overwrites, rewrites the manifest, undo last batch | |
+| **Contact sheets (Phase 2):** numbered PDF and self-contained web sheet per batch/picks/all, with filenames, ratings, quality markers and QR codes per photo (configurable URL template); built from Deliver. **Contact sheets (Phase 2):** numbered PDF and self-contained web sheet per batch/picks/all, with filenames, ratings, quality markers and QR codes per photo (configurable URL template); built from Deliver. **Batch rename exports:** Exifinator's rules including the event preset, live preview, never renames originals, never overwrites, rewrites the manifest, undo last batch | |
 | **People (local faces):** scan a project, group photos by person, name/merge/hide/remove photos; optional `_people.json` in a single export folder for LuxSync's People filter (named or unnamed groups, no duplicate photos) | Face-based culling and AI retouching (Phase 3) |
 | **Develop:** HSL for eight colours, colour grading wheels, texture, clarity, dehaze, sharpening, noise reduction, crop with aspect presets, post-crop vignette and grain, lens correction with lensfun (distortion, CA, vignetting), 1:1 zoom rendered from the full-size file; white balance in Kelvin for RAW with an eyedropper, colour warper over a vectorscope with a skin-tone line, auto exposure, auto straighten (vertical lines near the centre first), exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation, tone curve, histogram with clipping, before/after, undo/redo history, copy/paste to many photos; edited thumbnails in the grid | |
 

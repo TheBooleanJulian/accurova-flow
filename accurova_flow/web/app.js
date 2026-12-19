@@ -2100,6 +2100,20 @@ async function viewDeliver(projectId, batchId) {
           <div class="row"><input class="input input--mono" id="ex-dest" style="flex:1"><button class="btn btn--sm" id="ex-browse" type="button">Browse…</button></div></label>
         <div class="deliver-preview mono" id="ex-preview"></div>
         <div class="row"><button class="btn btn--primary" id="ex-start" type="button">Export</button></div>
+        <div style="border-top:1px solid var(--line);margin:var(--space-4) 0 var(--space-2);padding-top:var(--space-3)">
+          <div class="panel__title" style="margin:0 0 4px">Contact sheet</div>
+          <p class="muted" style="margin:0 0 8px;font-size:12.5px">Numbered PDF and self-contained web sheet with filenames, ratings, quality markers and optional QR codes. Writes to the export folder above (or beside the shoot).</p>
+          <div class="row" style="gap:var(--space-3);align-items:center;margin-bottom:8px">
+            <label class="muted mono" style="font-size:11.5px"><input type="checkbox" id="cs-qr" checked> QR codes</label>
+            <label class="muted mono" style="font-size:11.5px"><input type="checkbox" id="cs-ratings" checked> Ratings</label>
+            <label class="muted mono" style="font-size:11.5px"><input type="checkbox" id="cs-markers" checked> Quality markers</label>
+          </div>
+          <div class="row">
+            <label class="field" style="flex:2"><span class="field__label label">QR URL template</span><input class="input input--mono" id="cs-qr-url" value="https://accurova.com/gallery/{project_id}?photo={asset_id}" title="Tokens: {project_id} {asset_id} {filename}"></label>
+            <label class="field" style="flex:1"><span class="field__label label">Title (optional)</span><input class="input" id="cs-title"></label>
+          </div>
+          <div class="row" style="align-items:center"><button class="btn" id="cs-build" type="button">Build contact sheet</button><span id="cs-result" class="mono muted" style="font-size:12px"></span></div>
+        </div>
       </div>
       <div class="panel deliver-jobs"><div class="panel__title">Exports</div><div id="ex-jobs"></div></div>
     </div>`;
@@ -2156,6 +2170,22 @@ async function viewDeliver(projectId, batchId) {
       toast("Export started. It carries on in the background, and resumes if Flow is closed.");
       loadJobs(); preview();
     } catch (err) { toast(err.message, true); $("#ex-start").disabled = false; }
+  };
+  $("#cs-build").onclick = async () => {
+    const btn = $("#cs-build"); btn.disabled = true; btn.textContent = "Building?";
+    try {
+      const sheet = await api("/api/contact-sheets", { method: "POST", body: {
+        project_id: projectId, ...selection(),
+        include_qr: $("#cs-qr").checked, include_ratings: $("#cs-ratings").checked,
+        include_markers: $("#cs-markers").checked,
+        qr_base_url: $("#cs-qr-url").value.trim() || null,
+        title: $("#cs-title").value.trim() || null,
+        dest_dir: $("#ex-dest").value.trim() || null,
+      } });
+      $("#cs-result").innerHTML = `${sheet.count} photo${sheet.count === 1 ? "" : "s"} ? ${sheet.page_count} page${sheet.page_count === 1 ? "" : "s"} ? <a href="${sheet.html_url}" target="_blank" rel="noopener" style="color:var(--cyan-ink)">Open web sheet</a> ? <a href="${sheet.pdf_url}" target="_blank" rel="noopener" style="color:var(--cyan-ink)">Open PDF</a> ? saved to ${esc(sheet.dest_dir)}`;
+      toast("Contact sheet built.");
+    } catch (err) { toast(err.message, true); $("#cs-result").textContent = err.message; }
+    btn.disabled = false; btn.textContent = "Build contact sheet";
   };
 
   async function loadJobs() {
