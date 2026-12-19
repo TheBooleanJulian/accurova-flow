@@ -587,6 +587,8 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
             src = proxy_cache(settings.cache_dir).get(asset_id, path)
         except imaging.DecodeError as exc:
             raise HTTPException(422, str(exc)) from exc
+        src.camera_make, src.camera_model, src.lens = asset["camera_make"], asset["camera_model"], asset["lens"]
+        src.focal_length, src.aperture = asset["focal_length"], asset["aperture"]
         bucket = min(max(src.rgb.shape[:2]), -(-width // 256) * 256)  # round up to 256 px steps
         if bucket >= max(src.rgb.shape[:2]):
             return src
@@ -605,6 +607,12 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
     @app.get("/api/assets/{asset_id}/recipe")
     def get_recipe(asset_id: str, conn: sqlite3.Connection = Conn):
         out = develop_guard(edits.get, conn, asset_id)
+        asset = catalogue.get_asset(conn, asset_id)
+        from .develop import lens as lens_mod
+        out["lens_profile"] = {
+            "available": lens_mod.resolve(asset.get("camera_make"), asset.get("camera_model"), asset.get("lens")) is not None,
+            "camera": asset.get("camera_model"), "lens": asset.get("lens"),
+        }
         out["sliders"] = {k: {"default": d, "min": lo, "max": hi} for k, (d, lo, hi) in recipe_mod.SLIDERS.items()}
         out["groups"] = recipe_mod.GROUPS
         out["kelvin_range"] = [wb_mod.KELVIN_MIN, wb_mod.KELVIN_MAX]

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.0 (2026-12-19)
+
+- **Lens correction with lensfun** (P1-12b, D23 approved): new **Lens** panel with Distortion, Chromatic aberration and Vignetting sliders (0–100). Flow matches the photo's EXIF camera, lens, focal length and aperture to the lensfun database and applies distortion, lateral CA and vignetting correction before rotate/crop; neutral values render exactly as before. Unknown lenses are a safe no-op and the panel says whether a profile matched. `lensfunpy==1.18.0` added to requirements (lensfun LGPL + CC BY-SA database).
+
 ## 0.23.0 (2026-12-19)
 
 - **Write ratings back to Lightroom XMP** (P1-22 write side, D25 approved by Julian): Cull gets **Save to XMP** (`POST /api/projects/{id}/xmp/write`). Flow writes/merges its stars, rejects (`Rating=-1`), colour labels and keywords into `.xmp` sidecars next to RAW originals. Existing sidecars keep all other Lightroom/Adobe fields (develop settings, copyright, creator tool…); only `xmp:Rating`, `xmp:Label` and `dc:subject` are updated. RAW and other original files are never opened for writing. JPEG/TIFF/DNG are skipped because Lightroom keeps their metadata embedded. Writes are atomic and `xmp_mtime` is updated so Flow does not report its own changes.

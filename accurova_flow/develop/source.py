@@ -46,6 +46,12 @@ class Source:
     full_size: tuple[int, int]
     shot_xy: tuple[float, float] | None = None  # as-shot illuminant (RAW only), for Kelvin white balance
     raw: bool = False  # RAW sources get process 1's base look; JPEG/TIFF already have one, so they render 1:1
+    # Lens metadata (attached by callers from the asset row) for lens correction (D23).
+    camera_make: str | None = None
+    camera_model: str | None = None
+    lens: str | None = None
+    focal_length: float | None = None
+    aperture: float | None = None
 
 
 def srgb_to_linear(a: np.ndarray) -> np.ndarray:
