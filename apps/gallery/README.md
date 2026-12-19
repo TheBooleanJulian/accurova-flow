@@ -48,12 +48,17 @@ The Worker expects gallery files in R2 (or a `galleries` row in Supabase):
 | `finals/<item-id>.jpg` | final bytes |
 | `state/<slug>/<client-id>.json` | fallback client state (favourites, selected, comments) |
 
-To publish a Flow gallery folder to R2 (from `apps/gallery/worker`; always pass `--remote`, otherwise Wrangler writes to the local simulation):
+To publish a Flow gallery folder to R2, use the one-command tool from the repo root (it runs Wrangler from `apps/gallery/worker` so the pinned account is used, always passes `--remote`, uploads the config plus every preview/final, and keeps item ids):
 
 ```powershell
-# Gallery config (keep the slug from gallery.json)
+.venv\Scripts\python.exe scripts\publish_gallery.py "<gallery-folder>"
+.venv\Scripts\python.exe scripts\publish_gallery.py "<gallery-folder>" --dry-run   # preview the plan only
+```
+
+Manual equivalent (from `apps/gallery/worker`; always pass `--remote`, otherwise Wrangler writes to the local simulation):
+
+```powershell
 npx wrangler r2 object put --remote accurova-gallery/galleries/<slug>.json --file "../../../<gallery-folder>/gallery.json"
-# Images
 Get-ChildItem "<gallery-folder>\previews" | ForEach-Object { npx wrangler r2 object put --remote "accurova-gallery/previews/$($_.Name)" --file $_.FullName }
 Get-ChildItem "<gallery-folder>\finals" -ErrorAction SilentlyContinue | ForEach-Object { npx wrangler r2 object put --remote "accurova-gallery/finals/$($_.Name)" --file $_.FullName }
 ```
@@ -74,4 +79,4 @@ never expose that key to the browser.
 node --test apps/gallery/worker/test/worker.test.mjs
 ```
 
-Node 18+ is only needed for this test (no npm packages); the app itself has no build step.
+Node 18+ is needed for Wrangler and for this test (no npm packages in the app); the app itself has no build step. The publish script is covered by `tests/test_gallery_publish.py` and was smoke-tested against the live bucket with a disposable gallery (then deleted).
