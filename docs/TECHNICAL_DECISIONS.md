@@ -279,6 +279,13 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Flow` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
 - **Verified:** built locally on Windows; launching `Accurova Flow.exe --mode none` answered `/api/health` with `app: Accurova Flow`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
 
+<a id="d33"></a>
+## D33. Virtual copies are independent recipes; exports produce one item per copy (accepted, 2026-12-19)
+
+- Migration 0012 drops the unique index on `edit_recipes(asset_id)` and adds `name` and `is_copy`. Existing recipes become the primary ("Master") copy. A copy starts with the source's current settings and its own history; edits never affect another copy. Deleting the primary is refused.
+- `edits.get/apply/undo/redo/reset` take an optional `recipe_id` (the copy id). The primary copy remains the default for presets, sync, paste, grid thumbnails and all existing callers.
+- `export_items` now carries `recipe_id`; migration 0012 rebuilds the table preserving rows to drop `UNIQUE(export_job_id, asset_id)` while keeping filename uniqueness. Planning creates one item per recipe; extra copies get `_copy2`, `_copy3`, ? and every manifest row includes `copy`.
+
 <a id="d32"></a>
 ## D32. Perspective upright uses a homography in finish_frame (accepted, 2026-12-19)
 

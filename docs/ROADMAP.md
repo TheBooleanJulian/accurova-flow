@@ -54,7 +54,7 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-12d ✅ | Auto exposure, auto straighten (rotation) ✅; perspective "upright" correction of converging verticals/horizontals ✅ (v0.25.0) | Straighten within 0.15° on test scenes ✅ | M |
 | P1-13b ✅ | Develop zoom/pan with 1:1 tiles from the full-size decode | 1:1 view in under 2 s on a D850 file (sandbox, 12 MP NEF: 1.5 s first view, 0.7 s after; D850 timing with P1-20) | M |
 | P1-14 ✅ | Recipes and history tables (migration 0002), undo/redo | History survives restart | M |
-| P1-14b | Virtual copies (several recipes per photo) | Each copy exports separately | S |
+| P1-14b ? | Virtual copies (several independent recipes per photo, copies export separately as `_copyN` files, manifest copy names) ? (v0.27.0) | Each copy exports separately ? | S |
 | P1-12b ✅ | Develop engine v2. Part 1 ✅ (v0.10.0): HSL, colour grading wheels, clarity, texture, dehaze, vignette, grain. Part 2 ✅ (v0.11.0): crop, sharpening, noise reduction. Lens correction ✅ (v0.24.0, lensfun D23) | Golden-image tests; strip render = whole render | L |
 | P1-15 ✅ (presets; LUTs are P1-15b) | Presets and LUTs: create, categories, favourites, previews, intensity, stacking, import/export, .cube support; starter presets | Preset ≠ LUT in the data model; LUT maths tested | M |
 | P1-16 ✅ | Batch sync: Full, Selective, Adaptive (keep per-photo exposure and WB) | Crops, masks and retouches never sync unless selected | M |

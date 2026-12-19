@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.0 (2026-12-19)
+
+- **Virtual copies (P1-14b):** a photo can hold several independent recipes (Master + copies) with their own settings, undo/redo history and names. Develop gains a copy selector, **+ Copy** and **Delete copy**; the primary recipe cannot be deleted. Exports write every virtual copy separately (primary keeps the normal filename, extra copies get `_copy2`, `_copy3`, ?) and the manifest records the copy name. Existing single-recipe assets behave exactly as before.
+
 ## 0.26.0 (2026-12-19)
 
 - **Watermark renderer (Phase 2):** optional text watermark on exports and preview deliverables. Deliver gains Watermark text, Position (5 corners/edge), Opacity % and Size %; drawn after resize/sharpen with a subtle shadow, never touches originals, and neutral by default.

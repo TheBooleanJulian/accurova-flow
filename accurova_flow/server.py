@@ -126,6 +126,7 @@ class PauseIn(BaseModel):
 
 class RenderIn(BaseModel):
     settings: dict[str, Any] | None = None   # None = the saved recipe
+    copy_id: str | None = None               # saved recipe when settings is None
     width: int = Field(default=1600, ge=200, le=4096)
     before: bool = False                     # render the default recipe instead
 
@@ -133,10 +134,21 @@ class RenderIn(BaseModel):
 class RecipeIn(BaseModel):
     changes: dict[str, Any]
     label: str | None = None
+    copy_id: str | None = None
+
+
+class CopyIn(BaseModel):
+    from_recipe_id: str | None = None
+    name: str | None = None
+
+
+class CopyPatch(BaseModel):
+    name: str
 
 
 class ZoomIn(BaseModel):
     settings: dict[str, Any] | None = None   # None = the saved recipe
+    copy_id: str | None = None
     cx: float = Field(default=0.5, ge=0, le=1)       # view centre, fractions of the finished frame
     cy: float = Field(default=0.5, ge=0, le=1)
     scale: float = Field(default=1.0, gt=0, le=4)    # output pixels per full-resolution pixel
@@ -153,6 +165,7 @@ class PickIn(BaseModel):
 class AutoIn(BaseModel):
     tool: str                                 # "exposure" or "straighten"
     settings: dict[str, Any] | None = None    # unsaved settings from the UI; None = the saved recipe
+    copy_id: str | None = None
 
 
 class ExportIn(BaseModel):
@@ -230,6 +243,7 @@ class SyncIn(BaseModel):
 
 class ResetIn(BaseModel):
     keys: list[str] | None = None
+    copy_id: str | None = None
 
 
 class PasteIn(BaseModel):
@@ -605,8 +619,8 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         return small
 
     @app.get("/api/assets/{asset_id}/recipe")
-    def get_recipe(asset_id: str, conn: sqlite3.Connection = Conn):
-        out = develop_guard(edits.get, conn, asset_id)
+    def get_recipe(asset_id: str, copy_id: str | None = None, conn: sqlite3.Connection = Conn):
+        out = develop_guard(edits.get, conn, asset_id, copy_id)
         asset = catalogue.get_asset(conn, asset_id)
         from .develop import lens as lens_mod
         out["lens_profile"] = {
@@ -628,7 +642,7 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
 
         src = source_for(conn, asset_id, 4096)
         current = develop_guard(recipe_mod.normalize, body.settings) if body.settings is not None \
-            else edits.get(conn, asset_id)["settings"]
+            else edits.get(conn, asset_id, body.copy_id)["settings"]
         if body.tool == "exposure":
             return auto_mod.auto_exposure(src, current)
         if body.tool == "straighten":
@@ -657,7 +671,7 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         if not path.is_file():
             raise HTTPException(409, "The original is not reachable. Reconnect the drive.")
         settings_ = (develop_guard(recipe_mod.normalize, body.settings) if body.settings is not None
-                     else edits.get(conn, asset_id)["settings"])
+                     else edits.get(conn, asset_id, body.copy_id)["settings"])
         t = time.perf_counter()
         try:
             proxy = proxy_cache(settings.cache_dir).get(asset_id, path)
@@ -697,19 +711,31 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
 
     @app.put("/api/assets/{asset_id}/recipe")
     def put_recipe(asset_id: str, body: RecipeIn, conn: sqlite3.Connection = Conn):
-        return develop_guard(edits.apply, conn, asset_id, body.changes, body.label)
+        return develop_guard(edits.apply, conn, asset_id, body.changes, body.label, body.copy_id)
+
+    @app.post("/api/assets/{asset_id}/copies", status_code=201)
+    def create_copy(asset_id: str, body: CopyIn, conn: sqlite3.Connection = Conn):
+        return develop_guard(edits.create_copy, conn, asset_id, body.from_recipe_id, body.name)
+
+    @app.patch("/api/assets/{asset_id}/copies/{copy_id}")
+    def rename_copy(asset_id: str, copy_id: str, body: CopyPatch, conn: sqlite3.Connection = Conn):
+        return develop_guard(edits.rename_copy, conn, asset_id, copy_id, body.name)
+
+    @app.delete("/api/assets/{asset_id}/copies/{copy_id}")
+    def delete_copy(asset_id: str, copy_id: str, conn: sqlite3.Connection = Conn):
+        return develop_guard(edits.delete_copy, conn, asset_id, copy_id)
 
     @app.post("/api/assets/{asset_id}/undo")
-    def undo(asset_id: str, conn: sqlite3.Connection = Conn):
-        return develop_guard(edits.undo, conn, asset_id)
+    def undo(asset_id: str, copy_id: str | None = None, conn: sqlite3.Connection = Conn):
+        return develop_guard(edits.undo, conn, asset_id, copy_id)
 
     @app.post("/api/assets/{asset_id}/redo")
-    def redo(asset_id: str, conn: sqlite3.Connection = Conn):
-        return develop_guard(edits.redo, conn, asset_id)
+    def redo(asset_id: str, copy_id: str | None = None, conn: sqlite3.Connection = Conn):
+        return develop_guard(edits.redo, conn, asset_id, copy_id)
 
     @app.post("/api/assets/{asset_id}/reset")
     def reset(asset_id: str, body: ResetIn, conn: sqlite3.Connection = Conn):
-        return develop_guard(edits.reset, conn, asset_id, body.keys)
+        return develop_guard(edits.reset, conn, asset_id, body.keys, body.copy_id)
 
     @app.post("/api/recipes/paste")
     def paste(body: PasteIn, conn: sqlite3.Connection = Conn):
@@ -731,7 +757,7 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         elif body.settings is not None:
             settings_ = develop_guard(recipe_mod.normalize, body.settings)
         else:
-            settings_ = edits.get(conn, asset_id)["settings"]
+            settings_ = edits.get(conn, asset_id, body.copy_id)["settings"]
         t = time.perf_counter()
         img = render_mod.render(src, settings_)
         ms = (time.perf_counter() - t) * 1000
@@ -923,8 +949,8 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
             assets = export_mod.select_assets(conn, body.project_id, body.batch_id, body.asset_ids, body.only_picks)
             label = batch_name or ("Picks" if body.only_picks else "Selection" if body.asset_ids else "All")
             dest = body.dest_dir or (export_mod.suggest_dest(assets, label) if assets else "")
-            names = export_mod.plan_filenames(profile, project, batch_name, assets[:6], Path(dest) if dest else None)
-            return {"count": len(assets), "filenames": names, "dest_dir": dest}
+            plans = export_mod.plan_items(profile, project, batch_name, assets, Path(dest) if dest else None, conn)
+            return {"count": len(plans), "filenames": [x["filename"] for x in plans[:6]], "dest_dir": dest}
         return export_guard(run)
 
     @app.post("/api/exports", status_code=201)
