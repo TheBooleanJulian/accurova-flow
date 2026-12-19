@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.33.0 (2026-12-19)
+
+- **Gallery publish tooling:** `scripts/publish_gallery.py <gallery-folder>` publishes a Flow gallery folder to the live R2 bucket in one command (config + previews/finals, always `--remote`, correct pinned account, `--dry-run`/`--no-finals` options). Smoke-tested end-to-end against the deployed Worker with a disposable gallery (verified config/preview serving, then deleted).
+
 ## 0.32.1 (2026-12-19)
 
 - **Gallery Worker deployed:** created R2 bucket `accurova-gallery`, set `GALLERY_TOKEN_SECRET`, pinned the Accurova account in `wrangler.toml`, disabled preview URLs, and deployed `accurova-gallery` to `https://accurova-gallery.juliancheung.workers.dev`. Verified `/api/health`, static app assets, `/g/<slug>` shell and a disposable remote smoke gallery (locked config, wrong/correct unlock, token config, preview image, state save), then deleted the smoke objects. Custom domain not bound yet.
