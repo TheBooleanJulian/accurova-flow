@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.0 (2026-12-19)
+
+- **Watermark renderer (Phase 2):** optional text watermark on exports and preview deliverables. Deliver gains Watermark text, Position (5 corners/edge), Opacity % and Size %; drawn after resize/sharpen with a subtle shadow, never touches originals, and neutral by default.
+
 ## 0.25.0 (2026-12-19)
 
 - **Perspective upright (P1-12d):** Geometry panel gains **Perspective ↕** and **Perspective ↔** sliders (-100..100) correcting converging verticals and horizontals with a homography; the source quad stays inside the photo (slight zoom, no empty corners). Applied before straighten/crop in preview, thumbnails and exports; neutral = untouched. Per-photo geometry is never synced by presets/Adaptive/Full.

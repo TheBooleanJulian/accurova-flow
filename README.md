@@ -4,7 +4,7 @@
 
 **Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
 
-![Version](https://img.shields.io/badge/version-0.25.0-00E5FF)
+![Version](https://img.shields.io/badge/version-0.26.0-00E5FF)
 ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/-FastAPI-009688?logo=fastapi&logoColor=white)
 ![LibRaw](https://img.shields.io/badge/RAW-LibRaw%200.22-00E5FF)
@@ -22,25 +22,25 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## Status
 
-**Phase 0 done, Phase 1 under way (v0.25.0).** What works today and what doesn't:
+**Phase 0 done, Phase 1 under way (v0.26.0).** What works today and what doesn't:
 
 | Works | Not yet |
 |---|---|
-| **Ingest a memory card** (VaultFlow's engine): dry run, shoots split by time with thumbnails, dated vault folders, duplicates skipped, copyright written, verified, "safe to format" only when all files check out, then imported into new or existing projects | Develop: lens correction (needs a licence decision, see D23) |
+| **Ingest a memory card** (VaultFlow's engine): dry run, shoots split by time with thumbnails, dated vault folders, duplicates skipped, copyright written, verified, "safe to format" only when all files check out, then imported into new or existing projects |
 | **Lightroom XMP read + write:** reads stars, rejects, colour labels and keywords from sidecars and embedded XMP on import/on demand; **Save to XMP** writes/merges them into RAW sidecars (`xmp:Rating`, `xmp:Label`, `dc:subject`), preserving Lightroom develop fields and never touching RAW bytes (JPEG/TIFF/DNG skipped) | Embedded metadata write-back for JPEG/TIFF/DNG (D25 keeps originals read-only) |
 | **Relink moved originals:** pick the folder they moved to in Cull → Relink…; files are matched by fingerprint (renamed files recover too), and nothing is moved or written | |
 | Projects and clients, editable in the Projects page; a cover photo per project (chosen automatically or set in Cull); `python -m accurova_flow.seed` ensures starter presets and export profiles | |
 | **Dashboard:** per-batch progress (picks, edited, exported), recent exports, active jobs and recent imports | |
 | Import a folder (RAW, JPEG, TIFF) by reference, with subfolders and external drives | Card ingest on a real D850 card and slow USB reader: not yet tried |
 | Resumable imports, duplicate detection, full-file hashes in the background | LUT (.cube) files: P1-15b |
-| EXIF: camera, lens (falling back to ExifTool maker notes when `LensModel` is empty), exposure, capture time (UTC when the offset is known) | Watermarks and galleries (Phase 2) |
+| EXIF: camera, lens (falling back to ExifTool maker notes when `LensModel` is empty), exposure, capture time (UTC when the offset is known) | Galleries and proofing (Phase 2) |
 | Thumbnails and 2048 px previews from the RAW's embedded JPEG (LibRaw fallback) | Face-based culling: Phase 3 |
 | Cull grid and loupe: stars, pick/reject, colour labels, multi-select, Lightroom-style keys | Galleries, proofing, delivery: Phase 2 |
 | Sharpness and clipping scores, "soft" marker, softest-first sort; burst stacks (K) with the sharpest frame on top and "Pick best"; **culling profiles per genre** with editable sharpness / clipping / brightness weights, **Best first** profile ranking (Cull → Profile…) | AI retouching: Phase 3 |
 | Batches: a photo can be in several | Cloud sync: Phase 4 |
 | Job queue: progress, pause, resume, retry, cancel, recovery after restart | |
 | **Presets:** six starters plus your own, before/after view on your photos, spin off your own version of any preset, Amount slider, hover to preview in Develop, favourites, import/export. **Batch sync:** adaptive (keeps each photo's exposure and white balance, optional brightness matching), full or selective | |
-| **Deliver:** export a batch, the picks or the shoot at full size or resized, as JPEG/TIFF/PNG named after the camera file (`850_8885.NEF` → `Accurova_850_8885.jpg`) or any template, sRGB, capture metadata and copyright; never overwrites; manifest with SHA-256; resumes after a restart | |
+| **Deliver:** export a batch, the picks or the shoot at full size or resized, as JPEG/TIFF/PNG with optional text watermark named after the camera file (`850_8885.NEF` → `Accurova_850_8885.jpg`) or any template, sRGB, capture metadata and copyright; never overwrites; manifest with SHA-256; resumes after a restart | |
 | **Batch rename exports:** Exifinator's rules including the event preset, live preview, never renames originals, never overwrites, rewrites the manifest, undo last batch | |
 | **People (local faces):** scan a project, group photos by person, name/merge/hide/remove photos; optional `_people.json` in a single export folder for LuxSync's People filter (named or unnamed groups, no duplicate photos) | Face-based culling and AI retouching (Phase 3) |
 | **Develop:** HSL for eight colours, colour grading wheels, texture, clarity, dehaze, sharpening, noise reduction, crop with aspect presets, post-crop vignette and grain, lens correction with lensfun (distortion, CA, vignetting), 1:1 zoom rendered from the full-size file; white balance in Kelvin for RAW with an eyedropper, colour warper over a vectorscope with a skin-tone line, auto exposure, auto straighten (vertical lines near the centre first), exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation, tone curve, histogram with clipping, before/after, undo/redo history, copy/paste to many photos; edited thumbnails in the grid | |

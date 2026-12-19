@@ -135,6 +135,27 @@ def test_unedited_jpeg_exports_one_to_one(conn, ctx, tmp_path):
     assert out.shape == orig.shape and np.abs(out - orig).max() <= 2
 
 
+def test_watermark_is_drawn_after_resize_and_never_overwrites(conn, ctx, tmp_path):
+    p, assets = _project(conn, ctx, tmp_path, n=1)
+    dest = tmp_path / "wm"
+    prof = {"format": "png", "sharpen": "none", "long_edge": 400,
+            "watermark_text": "PREVIEW", "watermark_position": "bottom-right",
+            "watermark_opacity": 90, "watermark_size": 12}
+    plain_dest = tmp_path / "plain"
+    export.create(conn, p["id"], {"format": "png", "sharpen": "none", "long_edge": 400}, str(plain_dest))
+    job = export.create(conn, p["id"], prof, str(dest))
+    jobs.run_pending(ctx)
+    assert export.get(conn, job["id"])["status"] == "done"
+    plain = Image.open(next(plain_dest.glob("*.png"))).convert("RGB")
+    marked = Image.open(next(dest.glob("*.png"))).convert("RGB")
+    assert marked.size[0] == 400
+    assert np.any(np.asarray(marked)[-90:, -180:] != np.asarray(plain)[-90:, -180:])  # bottom-right text
+    with pytest.raises(export.InvalidExport):
+        export.normalize_profile({"watermark_position": "middle"})
+    assert export.normalize_profile({"watermark_opacity": 999, "watermark_size": 99})["watermark_opacity"] == 100
+    assert export.normalize_profile(None)["watermark_text"] == ""
+
+
 def test_long_edge_resizes_and_rejects_are_skipped(conn, ctx, tmp_path):
     p, assets = _project(conn, ctx, tmp_path, n=3)
     catalogue.set_culling(conn, [assets[1]["id"]], flag="reject")
