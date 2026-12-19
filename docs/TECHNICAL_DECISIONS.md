@@ -279,6 +279,13 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Flow` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
 - **Verified:** built locally on Windows; launching `Accurova Flow.exe --mode none` answered `/api/health` with `app: Accurova Flow`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
 
+<a id="d35"></a>
+## D35. Contact sheets are generated synchronously from cached previews (accepted, 2026-12-19)
+
+- `contact_sheet.py` selects assets like exports (batch/picks/selection; rejects skipped), reads cached previews (so Develop edits show), and writes a unique `contact_sheet.pdf` + `contact_sheet.html` into the chosen export folder (or beside the shoot). Files are written atomically and never overwrite earlier sheets (`-2`, `-3`, ?). A row in `contact_sheets` (migration 0014) stores paths for serving through `/api/contact-sheets/{id}/pdf|html`.
+- PDF: Pillow multi-page A4 landscape at 140 dpi, 4x3 cards per page, numbered badges, truncated original filename, rating, PICK flag, quality markers (soft = bottom 10% sharpness like Cull when >=10 scored photos, clipping > 0.5%). HTML: self-contained dark Unified-UI page with embedded JPEG previews and PNG QR codes plus print CSS.
+- QR codes use OpenCV's `QRCodeEncoder` (already a dependency via opencv-python-headless), so no new package is needed. Default template is `https://accurova.com/gallery/{project_id}?photo={asset_id}`; tokens `{project_id} {asset_id} {filename}`; only http/https URLs are accepted and the sheet API validates before writing.
+
 <a id="d34"></a>
 ## D34. LUTs are stored separately from presets and applied in display space (accepted, 2026-12-19)
 

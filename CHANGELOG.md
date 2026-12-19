@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.0 (2026-12-19)
+
+- **Contact sheets (Phase 2):** Deliver gains **Build contact sheet** ? creates a paged A4 PDF and a self-contained web sheet with numbered thumbnails (edited previews), filenames, ratings, pick flag, quality markers (SOFT, HIGHLIGHTS, SHADOWS) and optional QR codes per photo (OpenCV QR encoder, no new dependency; URL template with `{project_id}`, `{asset_id}`, `{filename}`). PDF/HTML are also served from `/api/contact-sheets/{id}/pdf|html`; never overwrites existing files; originals untouched.
+
 ## 0.28.0 (2026-12-19)
 
 - **3D LUTs (.cube, P1-15b):** new **LUT** section in Develop: import `.cube` 3D LUTs (validated, stored in SQLite, separate from presets), choose a LUT, scale with **Amount** 0?100 and reset/delete. LUTs are applied after the develop pipeline with trilinear interpolation in display space, shared by preview, thumbnails, 1:1 render and exports; presets can carry LUTs, and neutral recipes still render exactly as before. API: `GET/POST /api/luts`, `DELETE /api/luts/{id}`.
