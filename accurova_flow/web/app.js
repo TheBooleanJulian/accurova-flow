@@ -991,6 +991,7 @@ const SLIDER_GROUPS = [
   ["Geometry", [["rotate", "Angle"], ["perspective_vertical", "Perspective ↕"], ["perspective_horizontal", "Perspective ↔"]]],
   ["Lens", [["lens_distortion", "Distortion"], ["lens_ca", "Chromatic aberration"], ["lens_vignette", "Vignetting"]]],
   ["LUT", [["lut_amount", "Amount"]]],
+  ["AI retouch", [["retouch_skin", "Skin smoothing"], ["retouch_blemish", "Blemish removal"], ["retouch_teeth", "Teeth whitening"], ["retouch_eyes", "Eye clarity"]]],
 ];
 const LABEL = {
   ...Object.fromEntries(SLIDER_GROUPS.flatMap(([, s]) => s)), kelvin: "Temp (K)", warp: "Colour warper", curve: "Tone curve",
@@ -1078,7 +1079,7 @@ async function viewDevelop(projectId, assetId) {
 
   // ---- sliders
   let collapsed = {};
-  try { collapsed = JSON.parse(localStorage.getItem("flow_dev_collapsed") || "null") || { HSL: true, "Colour grading": true, Detail: true, Effects: true, Lens: true, LUT: true }; } catch (e) {}
+  try { collapsed = JSON.parse(localStorage.getItem("flow_dev_collapsed") || "null") || { HSL: true, "Colour grading": true, Detail: true, Effects: true, Lens: true, LUT: true, "AI retouch": true }; } catch (e) {}
   $("#dv-sliders").innerHTML = SLIDER_GROUPS.map(([title, list]) => `<h3 data-group="${title}">${title}</h3>
     <div class="dev-group ${collapsed[title] ? "is-collapsed" : ""}" data-group="${title}">${list.map(([key, label]) => `
     <div class="dev-slider" data-key="${key}" id="row-${key}">
@@ -1115,12 +1116,13 @@ async function viewDevelop(projectId, assetId) {
       const keys = SLIDER_GROUPS.find(([t]) => t === title)[1].map(([k]) => k);
       const changes = Object.fromEntries(keys.map((k) => [k, st.meta.sliders[k].default]));
       if (title === "LUT") changes.lut = null;
+      if (title === "AI retouch") { changes.retouch_person = null; changes.retouch_approved = false; }
       st.settings = { ...st.settings, ...changes };
       save(changes, title);
       syncControls();
       rerender();
     };
-    for (const g of ["Presence", "HSL", "Colour grading", "Detail", "Effects", "LUT"]) {
+    for (const g of ["Presence", "HSL", "Colour grading", "Detail", "Effects", "LUT", "AI retouch"]) {
       head(g).insertAdjacentHTML("beforeend", `<span><button class="btn btn--sm btn--ghost" data-reset-group="${g}" title="Reset ${g}">Reset</button></span>`);
     }
     panel.querySelectorAll("[data-reset-group]").forEach((b) => (b.onclick = () => resetGroup(b.dataset.resetGroup)));
@@ -1128,6 +1130,24 @@ async function viewDevelop(projectId, assetId) {
       `<p class="muted dev-note">Sharpening and noise reduction work at full resolution; this preview shows them scaled down. Judge them in a full-size export until 1:1 zoom arrives.</p>`);
     panel.querySelector('.dev-group[data-group="Lens"]').insertAdjacentHTML("afterbegin",
       `<p class="muted dev-note" id="dv-lens-note">Lensfun profile is matched from this photo's camera and lens metadata.</p>`);
+    panel.querySelector('.dev-group[data-group="AI retouch"]').insertAdjacentHTML("afterbegin",
+      `<div class="row" style="align-items:center;gap:var(--space-2);margin-bottom:var(--space-2)">
+        <select class="input select" id="dv-retouch-person" title="Which person to retouch" style="flex:1"><option value="">All detected faces</option></select>
+        <button class="btn btn--sm btn--primary" id="dv-retouch-approve" title="Approve this portrait retouch for export">Approve retouch</button>
+      </div>
+      <p class="muted dev-note" id="dv-retouch-note">Portrait retouch uses the local face boxes; nothing is baked into the original and exports wait for approval.</p>`);
+    $("#dv-retouch-person").onchange = (e) => {
+      const val = e.target.value || null;
+      st.settings = { ...st.settings, retouch_person: val, retouch_approved: false };
+      save({ retouch_person: val, retouch_approved: false }, val ? "Retouch person" : "Retouch all faces");
+      rerender();
+    };
+    $("#dv-retouch-approve").onclick = async () => {
+      st.settings = { ...st.settings, retouch_approved: true };
+      await save({ retouch_approved: true }, "Approve AI retouch");
+      toast("Portrait retouch approved for export.");
+      rerender();
+    };
     panel.querySelector('.dev-group[data-group="LUT"]').insertAdjacentHTML("afterbegin",
       `<div class="row" style="align-items:center;gap:var(--space-2);margin-bottom:var(--space-2)">
         <select class="input select" id="dv-lut" title="3D LUT" style="flex:1"><option value="">None</option></select>
@@ -1387,6 +1407,7 @@ async function viewDevelop(projectId, assetId) {
       $("#dv-lut").value = st.settings.lut || "";
       $("#dv-lut-del").disabled = !st.settings.lut;
     }
+    syncRetouchUI();
     if ($("#dv-lens-note") && st.meta.lens_profile) {
       const lp = st.meta.lens_profile;
       $("#dv-lens-note").textContent = lp.available
@@ -1514,6 +1535,7 @@ async function viewDevelop(projectId, assetId) {
     st.meta = await api(`/api/assets/${a.id}/recipe`);
     st.settings = st.meta.settings;
     st.asShot = null; st.scope = null; setPicking(false);
+    await loadFaces();
     syncControls();
     syncCopyOptions();
     rerender();
@@ -1547,7 +1569,12 @@ async function viewDevelop(projectId, assetId) {
     }
     const value = Number(e.target.value);
     if (Number.isNaN(value)) { syncControls(); return; }
-    save({ [key]: value }, key);
+    const changes = { [key]: value };
+    if (key.startsWith("retouch_") && key !== "retouch_approved") {
+      st.settings = { ...st.settings, [key]: value, retouch_approved: false };
+      changes.retouch_approved = false;
+    }
+    save(changes, key);
     if (e.target.type !== "range") { st.settings = { ...st.settings, [key]: value }; rerender(); }
   });
   $("#dv-sliders").addEventListener("dblclick", (e) => {
@@ -1555,8 +1582,10 @@ async function viewDevelop(projectId, assetId) {
     if (!row) return;
     const key = row.dataset.key;
     const dflt = key === "kelvin" ? null : st.meta.sliders[key].default;
+    const changes = { [key]: dflt };
+    if (key.startsWith("retouch_") && key !== "retouch_approved") { changes.retouch_approved = false; st.settings = { ...st.settings, retouch_approved: false }; }
     st.settings = { ...st.settings, [key]: dflt };
-    save({ [key]: dflt }, key);
+    save(changes, key);
     rerender();
   });
 
@@ -1831,7 +1860,35 @@ async function viewDevelop(projectId, assetId) {
   }
 
   // ---- presets: hover to preview on this photo, click to apply (to Ctrl+clicked photos too)
-  let presetList = [], lutList = [];
+  let presetList = [], lutList = [], faceList = [];
+  async function loadFaces() {
+    try { faceList = (await api(`/api/assets/${assets[idx].id}/faces`)).faces || []; } catch (e) { faceList = []; }
+    const sel = $("#dv-retouch-person");
+    if (!sel) return;
+    const opts = faceList.map((f, i) => {
+      const val = f.person_id || f.id;
+      const label = f.person_id ? (f.person_name || `Person ${i + 1}`) : `Face ${i + 1}`;
+      return [val, label];
+    });
+    const seen = new Set();
+    const unique = opts.filter(([val]) => !seen.has(val) && seen.add(val));
+    sel.innerHTML = `<option value="">All detected faces${faceList.length ? ` (${faceList.length})` : ""}</option>` +
+      unique.map(([val, label]) => `<option value="${esc(val)}">${esc(label)}</option>`).join("");
+    sel.value = unique.some(([val]) => val === st.settings.retouch_person) ? st.settings.retouch_person : "";
+  }
+  function syncRetouchUI() {
+    const sel = $("#dv-retouch-person"), btn = $("#dv-retouch-approve"), note = $("#dv-retouch-note");
+    if (!sel || !st.settings) return;
+    sel.value = (st.settings.retouch_person && [...sel.options].some((o) => o.value === st.settings.retouch_person)) ? st.settings.retouch_person : "";
+    const active = ["retouch_skin", "retouch_blemish", "retouch_teeth", "retouch_eyes"].some((k) => Number(st.settings[k] || 0) > 0);
+    const approved = !!st.settings.retouch_approved;
+    btn.disabled = !active || approved || faceList.length === 0;
+    btn.textContent = approved ? "Approved ?" : "Approve retouch";
+    if (!faceList.length) note.textContent = "No faces detected for this photo yet. Scan faces in People first; retouch is a no-op without face boxes.";
+    else if (active && !approved) note.textContent = `${faceList.length} face${faceList.length === 1 ? "" : "s"} detected ? preview shows the retouch ? approval is required before export.`;
+    else if (active && approved) note.textContent = `${faceList.length} face${faceList.length === 1 ? "" : "s"} detected ? retouch approved for export.`;
+    else note.textContent = `${faceList.length} face${faceList.length === 1 ? "" : "s"} detected. Raise a slider to retouch non-destructively; approve before exporting.`;
+  }
   let hoverTimer = null;
   async function loadLuts(selectId) {
     try { lutList = (await api("/api/luts")).luts || []; } catch (e) { lutList = []; }

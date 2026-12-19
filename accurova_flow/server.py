@@ -649,6 +649,9 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
             raise HTTPException(422, str(exc)) from exc
         src.camera_make, src.camera_model, src.lens = asset["camera_make"], asset["camera_model"], asset["lens"]
         src.focal_length, src.aperture = asset["focal_length"], asset["aperture"]
+        from .develop import retouch as retouch_mod
+
+        src.faces = retouch_mod.faces_for(conn, asset_id)
         bucket = min(max(src.rgb.shape[:2]), -(-width // 256) * 256)  # round up to 256 px steps
         if bucket >= max(src.rgb.shape[:2]):
             return src
@@ -663,6 +666,27 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
             while len(sized) > 8:
                 sized.popitem(last=False)
         return small
+
+    @app.get("/api/assets/{asset_id}/faces")
+    def asset_faces(asset_id: str, conn: sqlite3.Connection = Conn):
+        """Detected faces (with people groups) for the portrait-retouch person picker."""
+        guard(catalogue.get_asset, conn, asset_id)
+        from .develop import retouch as retouch_mod
+        return {"faces": retouch_mod.faces_for(conn, asset_id)}
+
+    @app.get("/api/projects/{project_id}/retouch-pending")
+    def project_retouch_pending(project_id: str, conn: sqlite3.Connection = Conn):
+        """Review queue: photos whose portrait retouch has not been approved yet."""
+        guard(catalogue.get_project, conn, project_id)
+        rows = conn.execute(
+            "SELECT er.asset_id, er.settings_json, a.original_filename FROM edit_recipes er"
+            " JOIN assets a ON a.id = er.asset_id WHERE a.project_id = ?", (project_id,)).fetchall()
+        pending = []
+        for r in rows:
+            s = recipe_mod.normalize(db.loads(r["settings_json"]))
+            if edits.retouch_pending(s):
+                pending.append({"asset_id": r["asset_id"], "original_filename": r["original_filename"]})
+        return {"pending": pending, "count": len(pending)}
 
     @app.get("/api/assets/{asset_id}/recipe")
     def get_recipe(asset_id: str, copy_id: str | None = None, conn: sqlite3.Connection = Conn):

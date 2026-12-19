@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.31.0 (2026-12-19)
+
+- **AI portrait retouch (Phase 3):** Develop gains **AI retouch** with Skin smoothing, Blemish removal, Teeth whitening and Eye clarity (0?100), applied locally to detected faces (all faces or a chosen person/face from the People scan) using commercial-safe OpenCV heuristics ? no new weights or non-commercial models. Retouch is non-destructive, excluded from presets/sync, and must be approved (**Approve retouch**) before export; unapproved exports fail with a clear message and `GET /api/projects/{id}/retouch-pending` is the review queue. New `/api/assets/{id}/faces` supplies the person picker.
+
 ## 0.30.0 (2026-12-19)
 
 - **Client galleries (Phase 2, D9):** Deliver gains **Client gallery**: publish a self-contained vanilla-JS preview/proofing gallery folder (local `gallery.js/json`, previews, optional watermark/password/expiry/selection limit/comments/favourites). **Publish finals** copies a finished export's files into `finals/` and updates the config while keeping every item id, so favourites, comments and selections survive. New `apps/gallery/public` app (no build step), Cloudflare Worker API + R2 + optional Supabase storage (`apps/gallery/worker`, `supabase/schema.sql`, Node tests), migration 0015, `/api/galleries` endpoints, and gallery assets bundled in the PyInstaller build.
