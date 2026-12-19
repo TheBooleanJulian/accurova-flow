@@ -128,13 +128,52 @@ def render(src: Source, recipe: dict[str, Any] | None, maps: dict[str, np.ndarra
     return finish_frame(out, r, src) if finish else out
 
 
+def perspective_matrix(w: int, h: int, r: dict[str, Any]):
+    """Homography mapping an inset source quad to the full output frame (P1-12d).
+
+    The quad stays inside the source image, so the result zooms/crops slightly with no
+    empty corners. Positive vertical corrects vertically converging lines (top narrowed);
+    negative insets the bottom. Horizontal works on the right/left side similarly.
+    """
+    if not (r.get("perspective_vertical") or r.get("perspective_horizontal")):
+        return None
+    import cv2
+
+    kv = r["perspective_vertical"] / 100.0 * 0.26
+    kh = r["perspective_horizontal"] / 100.0 * 0.26
+    tl, tr, br, bl = [0.0, 0.0], [float(w), 0.0], [float(w), float(h)], [0.0, float(h)]
+    if kv > 0:
+        tl[0] += kv * w; tr[0] -= kv * w
+    elif kv < 0:
+        bl[0] -= kv * w; br[0] += kv * w
+    if kh > 0:
+        tl[1] += kh * h; bl[1] -= kh * h
+    elif kh < 0:
+        tr[1] -= kh * h; br[1] += kh * h
+    src = np.array([tl, tr, br, bl], dtype=np.float32)
+    dst = np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float32)
+    return cv2.getPerspectiveTransform(src, dst)
+
+
+def apply_perspective(img: np.ndarray, r: dict[str, Any]) -> np.ndarray:
+    h, w = img.shape[:2]
+    m = perspective_matrix(w, h, r)
+    if m is None:
+        return img
+    import cv2
+
+    return cv2.warpPerspective(img, m, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+
+
 def finish_frame(img: np.ndarray, recipe: dict[str, Any], source=None) -> np.ndarray:
-    """Steps 12-15 on a whole rendered frame: lens correction, straighten, crop, vignette/grain."""
+    """Steps 12-15 on a whole rendered frame: lens correction, perspective, straighten, crop, vignette/grain."""
     r = normalize(recipe)
     if source is not None:
         from . import lens
 
         img = lens.apply(img, r, source)
+    if r["perspective_vertical"] or r["perspective_horizontal"]:
+        img = apply_perspective(img, r)
     if r["rotate"]:
         img = rotate_crop(img, r["rotate"])
     if r["crop"] != [0.0, 0.0, 1.0, 1.0]:
