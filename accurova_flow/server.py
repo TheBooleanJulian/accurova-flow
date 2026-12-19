@@ -146,6 +146,12 @@ class CopyPatch(BaseModel):
     name: str
 
 
+class LutIn(BaseModel):
+    filename: str = "lut.cube"
+    name: str | None = None
+    content: str = Field(max_length=20_000_000)
+
+
 class ZoomIn(BaseModel):
     settings: dict[str, Any] | None = None   # None = the saved recipe
     copy_id: str | None = None
@@ -294,6 +300,9 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
     boot.close()
     if applied:
         log.info("applied migrations: %s", ", ".join(applied))
+    from .develop import luts as luts_mod
+
+    luts_mod.configure(settings.db_path)
 
     ctx = jobs.Context(settings)
     workers: list[jobs.Worker] = []
@@ -836,6 +845,29 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
     @app.post("/api/presets/import")
     def presets_import(body: dict[str, Any], conn: sqlite3.Connection = Conn):
         return preset_guard(presets_mod.import_json, conn, body)
+
+    # ------------------------------------------------------------------ LUTs (.cube, P1-15b)
+    from .develop import luts as luts_mod
+
+    def lut_guard(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except luts_mod.InvalidLut as exc:
+            status = 404 if "not found" in str(exc).lower() else 400
+            raise HTTPException(status, str(exc)) from exc
+
+    @app.get("/api/luts")
+    def luts_list(conn: sqlite3.Connection = Conn):
+        return {"luts": luts_mod.list_luts(conn)}
+
+    @app.post("/api/luts", status_code=201)
+    def luts_import(body: LutIn, conn: sqlite3.Connection = Conn):
+        return lut_guard(luts_mod.import_cube, conn, body.filename, body.content, body.name)
+
+    @app.delete("/api/luts/{lut_id}")
+    def luts_delete(lut_id: str, conn: sqlite3.Connection = Conn):
+        lut_guard(luts_mod.delete_lut, conn, lut_id)
+        return {"ok": True}
 
     @app.post("/api/recipes/sync")
     def recipes_sync(body: SyncIn, conn: sqlite3.Connection = Conn):

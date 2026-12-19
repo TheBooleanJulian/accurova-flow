@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.0 (2026-12-19)
+
+- **3D LUTs (.cube, P1-15b):** new **LUT** section in Develop: import `.cube` 3D LUTs (validated, stored in SQLite, separate from presets), choose a LUT, scale with **Amount** 0?100 and reset/delete. LUTs are applied after the develop pipeline with trilinear interpolation in display space, shared by preview, thumbnails, 1:1 render and exports; presets can carry LUTs, and neutral recipes still render exactly as before. API: `GET/POST /api/luts`, `DELETE /api/luts/{id}`.
+
 ## 0.27.0 (2026-12-19)
 
 - **Virtual copies (P1-14b):** a photo can hold several independent recipes (Master + copies) with their own settings, undo/redo history and names. Develop gains a copy selector, **+ Copy** and **Delete copy**; the primary recipe cannot be deleted. Exports write every virtual copy separately (primary keeps the normal filename, extra copies get `_copy2`, `_copy3`, ?) and the manifest records the copy name. Existing single-recipe assets behave exactly as before.

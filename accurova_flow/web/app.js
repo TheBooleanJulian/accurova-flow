@@ -990,6 +990,7 @@ const SLIDER_GROUPS = [
   ["Effects", [["vignette_amount", "Vignette"], ["vignette_midpoint", "Midpoint"], ["vignette_feather", "Feather"], ["grain_amount", "Grain"], ["grain_size", "Grain size"]]],
   ["Geometry", [["rotate", "Angle"], ["perspective_vertical", "Perspective ↕"], ["perspective_horizontal", "Perspective ↔"]]],
   ["Lens", [["lens_distortion", "Distortion"], ["lens_ca", "Chromatic aberration"], ["lens_vignette", "Vignetting"]]],
+  ["LUT", [["lut_amount", "Amount"]]],
 ];
 const LABEL = {
   ...Object.fromEntries(SLIDER_GROUPS.flatMap(([, s]) => s)), kelvin: "Temp (K)", warp: "Colour warper", curve: "Tone curve",
@@ -1077,7 +1078,7 @@ async function viewDevelop(projectId, assetId) {
 
   // ---- sliders
   let collapsed = {};
-  try { collapsed = JSON.parse(localStorage.getItem("flow_dev_collapsed") || "null") || { HSL: true, "Colour grading": true, Detail: true, Effects: true, Lens: true }; } catch (e) {}
+  try { collapsed = JSON.parse(localStorage.getItem("flow_dev_collapsed") || "null") || { HSL: true, "Colour grading": true, Detail: true, Effects: true, Lens: true, LUT: true }; } catch (e) {}
   $("#dv-sliders").innerHTML = SLIDER_GROUPS.map(([title, list]) => `<h3 data-group="${title}">${title}</h3>
     <div class="dev-group ${collapsed[title] ? "is-collapsed" : ""}" data-group="${title}">${list.map(([key, label]) => `
     <div class="dev-slider" data-key="${key}" id="row-${key}">
@@ -1113,12 +1114,13 @@ async function viewDevelop(projectId, assetId) {
     const resetGroup = (title) => {
       const keys = SLIDER_GROUPS.find(([t]) => t === title)[1].map(([k]) => k);
       const changes = Object.fromEntries(keys.map((k) => [k, st.meta.sliders[k].default]));
+      if (title === "LUT") changes.lut = null;
       st.settings = { ...st.settings, ...changes };
       save(changes, title);
       syncControls();
       rerender();
     };
-    for (const g of ["Presence", "HSL", "Colour grading", "Detail", "Effects"]) {
+    for (const g of ["Presence", "HSL", "Colour grading", "Detail", "Effects", "LUT"]) {
       head(g).insertAdjacentHTML("beforeend", `<span><button class="btn btn--sm btn--ghost" data-reset-group="${g}" title="Reset ${g}">Reset</button></span>`);
     }
     panel.querySelectorAll("[data-reset-group]").forEach((b) => (b.onclick = () => resetGroup(b.dataset.resetGroup)));
@@ -1126,6 +1128,46 @@ async function viewDevelop(projectId, assetId) {
       `<p class="muted dev-note">Sharpening and noise reduction work at full resolution; this preview shows them scaled down. Judge them in a full-size export until 1:1 zoom arrives.</p>`);
     panel.querySelector('.dev-group[data-group="Lens"]').insertAdjacentHTML("afterbegin",
       `<p class="muted dev-note" id="dv-lens-note">Lensfun profile is matched from this photo's camera and lens metadata.</p>`);
+    panel.querySelector('.dev-group[data-group="LUT"]').insertAdjacentHTML("afterbegin",
+      `<div class="row" style="align-items:center;gap:var(--space-2);margin-bottom:var(--space-2)">
+        <select class="input select" id="dv-lut" title="3D LUT" style="flex:1"><option value="">None</option></select>
+        <button class="btn btn--sm btn--ghost" id="dv-lut-import" title="Import a .cube 3D LUT">Import .cube?</button>
+        <button class="btn btn--sm btn--ghost" id="dv-lut-del" title="Delete the selected LUT">Delete</button>
+        <input type="file" id="dv-lut-file" accept=".cube" hidden>
+      </div>`);
+    $("#dv-lut").onchange = async (e) => {
+      const val = e.target.value || null;
+      st.settings = { ...st.settings, lut: val };
+      await save({ lut: val }, val ? "LUT" : "Remove LUT");
+      rerender();
+    };
+    $("#dv-lut-import").onclick = () => $("#dv-lut-file").click();
+    $("#dv-lut-file").onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const out = await api("/api/luts", { method: "POST", body: { filename: file.name, content: text } });
+        await loadLuts(out.id);
+        st.settings = { ...st.settings, lut: out.id };
+        await save({ lut: out.id }, `LUT: ${out.name}`);
+        toast(`LUT ${out.name} imported.`);
+        rerender();
+      } catch (err) { toast(err.message, true); }
+      e.target.value = "";
+    };
+    $("#dv-lut-del").onclick = async () => {
+      const id = $("#dv-lut").value;
+      if (!id) return;
+      const lut = lutList.find((l) => l.id === id);
+      if (!confirm(`Delete the LUT ${lut ? lut.name : ""}? Photos using it will render without it.`)) return;
+      try {
+        await api(`/api/luts/${encodeURIComponent(id)}`, { method: "DELETE" });
+        if (st.settings.lut === id) { st.settings = { ...st.settings, lut: null }; await save({ lut: null }, "Remove LUT"); }
+        await loadLuts();
+        rerender();
+      } catch (err) { toast(err.message, true); }
+    };
     panel.querySelector('.dev-group[data-group="Geometry"]').insertAdjacentHTML("beforeend",
       `<div class="row dev-croprow"><button class="btn btn--sm" id="dv-crop-btn" title="Crop (R)">Crop…</button><span class="mono muted" id="dv-crop-info"></span>
         <button class="btn btn--sm btn--ghost" id="dv-crop-clear" title="Remove the crop">Clear</button></div>`);
@@ -1341,6 +1383,10 @@ async function viewDevelop(projectId, assetId) {
   function syncControls() {
     const sl = st.meta.sliders;
     const isRaw = assets[idx].file_format === "raw";
+    if ($("#dv-lut")) {
+      $("#dv-lut").value = st.settings.lut || "";
+      $("#dv-lut-del").disabled = !st.settings.lut;
+    }
     if ($("#dv-lens-note") && st.meta.lens_profile) {
       const lp = st.meta.lens_profile;
       $("#dv-lens-note").textContent = lp.available
@@ -1785,8 +1831,17 @@ async function viewDevelop(projectId, assetId) {
   }
 
   // ---- presets: hover to preview on this photo, click to apply (to Ctrl+clicked photos too)
-  let presetList = [];
+  let presetList = [], lutList = [];
   let hoverTimer = null;
+  async function loadLuts(selectId) {
+    try { lutList = (await api("/api/luts")).luts || []; } catch (e) { lutList = []; }
+    const sel = $("#dv-lut");
+    if (!sel) return;
+    const want = selectId !== undefined ? selectId : ((st.settings && st.settings.lut) || "");
+    sel.innerHTML = `<option value="">None</option>` + lutList.map((l) => `<option value="${l.id}">${esc(l.name)} (${l.size}?)</option>`).join("");
+    sel.value = lutList.some((l) => l.id === want) ? want : "";
+    $("#dv-lut-del").disabled = !sel.value;
+  }
   const amount = () => Number($("#dv-amount").value) / 100;
   async function loadPresets() {
     presetList = (await api("/api/presets")).presets;
@@ -1825,7 +1880,7 @@ async function viewDevelop(projectId, assetId) {
   $("#dv-savepreset").onclick = () => {
     const dlg = $("#dialog");
     const groups = [["tone", "Tone"], ["presence", "Presence"], ["curve", "Tone curve"], ["hsl", "HSL"], ["color_grading", "Colour grading"],
-      ["color_warper", "Colour warper"], ["effects", "Vignette and grain"], ["white_balance", "White balance"], ["exposure", "Exposure"]];
+      ["color_warper", "Colour warper"], ["effects", "Vignette and grain"], ["white_balance", "White balance"], ["exposure", "Exposure"], ["lut", "LUT"]];
     dlg.innerHTML = `<form method="dialog"><div class="dialog__body">
         <h2 class="panel__title" style="margin:0">Save preset</h2>
         <div class="row"><label class="field"><span class="field__label label">Name</span><input class="input" name="name" required></label>
@@ -1979,7 +2034,7 @@ async function viewDevelop(projectId, assetId) {
   window.addEventListener("resize", onResize);
   teardown = () => { st.alive = false; document.removeEventListener("keydown", onKey); window.removeEventListener("resize", onResize); };
 
-  await Promise.all([open(idx), loadPresets()]);
+  await Promise.all([open(idx), loadPresets(), loadLuts()]);
 }
 
 // ------------------------------------------------------------------ deliver (export)

@@ -61,6 +61,8 @@ def scaled(current: dict[str, Any], preset: dict[str, Any], intensity: float = 1
             out[k] = [[s, r, dx * t, dy * t] for s, r, dx, dy in v]
         elif k == "crop":
             out[k] = v if t > 0 else current[k]
+        elif k == "lut":
+            out[k] = v if t > 0 else current.get("lut")
         elif k == "kelvin":
             if v is None or t >= 1 or not current.get("kelvin"):  # as shot, or no number to blend from
                 out[k] = v
