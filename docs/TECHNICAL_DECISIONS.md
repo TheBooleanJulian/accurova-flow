@@ -114,6 +114,7 @@ Originally proposed as an operation list. Built instead as a flat settings objec
 | Pillow | JPEG/TIFF I/O, EXIF reading, resizing | MIT-CMU |
 | numpy | Pixel maths | BSD-3 |
 | opencv-python-headless 4.13.0.92 | Local face detection + recognition (YuNet + SFace ONNX models through OpenCV DNN), filters, LUTs; approved for the face feature by Julian 2026-12-18 (D28) | Apache-2.0 |
+| lensfunpy 1.18.0 | Lens correction (lensfun LGPL library + CC BY-SA lens database), approved D23 2026-12-19 | MIT binding; LGPL library; CC BY-SA database |
 | **Later, with approval:** onnxruntime | AI models (not needed for faces: OpenCV DNN runs both ONNX models) | MIT |
 | **External tool, later:** ExifTool | Writing metadata on export (as VaultFlow and Exifinator already do) | Perl Artistic/GPL |
 
@@ -211,7 +212,7 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - **Crop** is `[left, top, right, bottom]` as fractions of the straightened frame, so changing the angle keeps the crop's framing. It is per photo: Full and Adaptive sync never copy it, only Selective with Geometry chosen.
 - **Sharpening and noise reduction are at full resolution**, radii in full-resolution pixels as in Lightroom; the preview scales them by its size, so it understates them. Luminance noise reduction is a self-guided filter (box filters, edge-preserving), colour noise reduction blurs Cb/Cr and keeps luminance, sharpening is an unsharp mask on luminance with optional edge masking. Export strips overlap by 32 rows that are trimmed; tests check strip = whole within 1 level.
 - **The eyedropper** maps a click on the displayed (straightened, cropped) photo back to the source through crop and rotation (`render.display_to_source`), tested by finding a marked pixel.
-- **Lens correction is not built yet.** The usual route is lensfun: library LGPL-3.0, lens database CC BY-SA 3.0, Python binding lensfunpy (MIT) with Windows wheels. LGPL is fine as a dynamically linked library, and the database can be used with attribution; but it is a new runtime dependency, which needs Julian's go-ahead (AGENTS.md rule 7). The alternative is to write profiles by hand for Julian's own lenses only (no dependency).
+- **Lens correction ✅ (v0.24.0, D23 approved by Julian 2026-12-19):** `lensfunpy==1.18.0` (MIT binding, LGPL lensfun shared library, CC BY-SA 3.0 lens database). Flow matches the asset's EXIF camera + lens + focal length + aperture to the lensfun database (`develop/lens.py`), applies distortion, lateral chromatic aberration and vignetting in `finish_frame` before rotate/crop, scaled by the **Lens** panel sliders 0–100. Neutral values skip lensfun entirely; unknown lenses are a no-op and the panel reports whether a profile matched. Preview, edited thumbnails and exports share the same metadata path; 1:1 zoom does not apply lens correction yet (note for the 1:1/zoom follow-up).
 
 ## D24. 1:1 zoom renders a view, not tiles (accepted, 2026-12-14)
 

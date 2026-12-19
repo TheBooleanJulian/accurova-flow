@@ -125,12 +125,16 @@ def render(src: Source, recipe: dict[str, Any] | None, maps: dict[str, np.ndarra
         scale = src.rgb.shape[1] / max(1, src.full_size[0])
     e = local.apply(render_point(src, r), r, maps, region, min(1.0, scale))
     out = (e * 255 + 0.5).astype(np.uint8)
-    return finish_frame(out, r) if finish else out
+    return finish_frame(out, r, src) if finish else out
 
 
-def finish_frame(img: np.ndarray, recipe: dict[str, Any]) -> np.ndarray:
-    """Steps 12-14 on a whole rendered frame: straighten, crop, then vignette and grain."""
+def finish_frame(img: np.ndarray, recipe: dict[str, Any], source=None) -> np.ndarray:
+    """Steps 12-15 on a whole rendered frame: lens correction, straighten, crop, vignette/grain."""
     r = normalize(recipe)
+    if source is not None:
+        from . import lens
+
+        img = lens.apply(img, r, source)
     if r["rotate"]:
         img = rotate_crop(img, r["rotate"])
     if r["crop"] != [0.0, 0.0, 1.0, 1.0]:
