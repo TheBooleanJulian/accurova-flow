@@ -163,7 +163,8 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - **Base look is RAW-only** (process 1 correction, 2026-12-13): JPEG/TIFF originals already carry a camera or editor rendering, so an unedited JPEG exports one-to-one (within 16-bit encode rounding) instead of gaining extra contrast and colour.
 - **Files:** JPEG (baseline, 4:4:4 at quality ≥ 90), 8-bit LZW TIFF, or PNG; sRGB ICC profile embedded; EXIF capture data copied (camera, lens, exposure, capture time and offset) plus Artist, Copyright and Software; orientation 1. Output sharpening is an unsharp mask scaled to the output size. Written as `.part` and renamed.
 - **Manifest:** `_manifest_<id>.json` and `.csv` in the export folder: every file with its original, size and SHA-256. Each written file becomes an `asset_versions` row (`kind = export`) and the photo's status becomes `exported`.
-- **Not yet:** watermarks (Phase 2 previews), 16-bit TIFF, Display P3/Adobe RGB output, ExifTool for IPTC/XMP fields and maker notes (lens names), batch rename of exports (P1-18).
+- **Watermark (v0.26.0):** optional text watermark drawn on the output-sized image in `add_watermark` (position, opacity %, size % of long edge), after resize/sharpen and before encoding. Renderers for contact sheets and gallery previews reuse it. Originals are never touched.
+- **Not yet:** 16-bit TIFF, Display P3/Adobe RGB output, ExifTool for IPTC/XMP fields and maker notes (lens names), batch rename of exports (P1-18).
 
 <a id="d19"></a>
 ## D19. Presets and batch sync (accepted, 2026-12-13)
