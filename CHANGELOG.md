@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.32.0 (2026-12-19)
+
+- **Phase 4 cloud sync:** offline-first two-way metadata sync to Supabase PostgREST (`cloud.py` + migration 0016 + `supabase/flow_schema.sql`): pushes clients/projects/batches/photo ratings, flags, status and recipes; pulls remote edits; detects simultaneous edits as conflicts with **Keep local / Use remote** resolution; keeps remote version history and registers devices. API: `/api/cloud/status`, `/api/cloud/sync`, `/api/cloud/conflicts`, `/api/cloud/history/...`; Dashboard Cloud sync panel.
+- **Phase 5 delivery automation:** `delivery.py` + migration 0017: `DeliveryTarget` interface and Google Drive target (`Accurova/Clients/<Client>/<Project>/04_FINAL/<Batch>/`, resumable uploads, retries, size verification), LuxSync gallery URL + optional `/api/admin/prepare` publishing, Telegram notification, delivery records and Deliver ? **Deliver...** button. API: `/api/delivery/targets`, `/api/deliveries`. Needs external credentials; tested with a mocked transport.
+
 ## 0.31.0 (2026-12-19)
 
 - **AI portrait retouch (Phase 3):** Develop gains **AI retouch** with Skin smoothing, Blemish removal, Teeth whitening and Eye clarity (0?100), applied locally to detected faces (all faces or a chosen person/face from the People scan) using commercial-safe OpenCV heuristics ? no new weights or non-commercial models. Retouch is non-destructive, excluded from presets/sync, and must be approved (**Approve retouch**) before export; unapproved exports fail with a clear message and `GET /api/projects/{id}/retouch-pending` is the review queue. New `/api/assets/{id}/faces` supplies the person picker.

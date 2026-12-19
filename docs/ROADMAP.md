@@ -82,11 +82,11 @@ Watermark renderer ? (v0.26.0); Contact sheets ? (v0.29.0); `apps/gallery` vanil
 
 ## Phase 4: cloud
 
-Supabase schema `accurova_flow` with a least-privilege role; metadata sync (recipes, ratings, batches, selections, comments, statuses); conflict detection; version history; offline editing; device management; remote review.
+Supabase schema `accurova_flow` with a least-privilege role; metadata sync (recipes, ratings, batches, statuses) ? (v0.32.0; selections/comments stay in the gallery Worker schema); conflict detection + resolution ?; version history ?; offline editing ? (local SQLite first); device management ?; remote review remains gallery-side. Needs Supabase project/keys to deploy.
 
 ## Phase 5: automation
 
-Drive upload into `Accurova/Clients/<Client>/<Project>/04_FINAL/Batch_X/` with verification, retries and file ID mapping; LuxSync publish (build URL, optionally call `/api/admin/prepare`); notifications through the Telegram bot fleet; delivery verification.
+Drive upload into `Accurova/Clients/<Client>/<Project>/04_FINAL/<Batch>/` with verification, retries and file ID mapping ?; LuxSync publish (build URL, optional `/api/admin/prepare`) ?; Telegram notification ?; delivery verification + records ? (v0.32.0, mocked tests; needs Drive write OAuth, LuxSync admin password and Telegram credentials to run live).
 
 ## Risks
 
