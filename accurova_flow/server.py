@@ -105,6 +105,10 @@ class RelinkIn(BaseModel):
     source_path: str
 
 
+class PickTopIn(BaseModel):
+    n: int = Field(ge=1, le=5000)
+
+
 class CullIn(BaseModel):
     asset_ids: list[str] = Field(min_length=1, max_length=5000)
     rating: int | None = None
@@ -612,6 +616,12 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         guard(catalogue.get_project, conn, project_id)
         stacks_mod.ensure_hashes(conn, settings.cache_dir, project_id)
         return {"picked": stacks_mod.pick_best(conn, project_id, gap, distance)}
+
+    @app.post("/api/projects/{project_id}/picks/top")
+    def project_pick_top(project_id: str, body: PickTopIn, conn: sqlite3.Connection = Conn):
+        """Pick the top N non-rejected photos by the project's culling profile rank."""
+        guard(catalogue.get_project, conn, project_id)
+        return culling.pick_top(conn, project_id, body.n)
 
     @app.get("/api/assets/{asset_id}")
     def asset(asset_id: str, conn: sqlite3.Connection = Conn):

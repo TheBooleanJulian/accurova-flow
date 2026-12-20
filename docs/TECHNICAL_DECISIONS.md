@@ -279,6 +279,13 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Flow` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
 - **Verified:** built locally on Windows; launching `Accurova Flow.exe --mode none` answered `/api/health` with `app: Accurova Flow`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
 
+<a id="d41"></a>
+## D41. Top-N picks, Compare split and Cull batch apply (accepted, 2026-12-20)
+
+- `culling.pick_top(conn, project_id, n)` orders non-rejected assets by the same profile ranks as Best first (`catalogue.list_assets` + `add_ranks`), flags the first N as Pick via `set_culling`, never rejects and leaves existing picks alone. Exposed as `POST /api/projects/{id}/picks/top` with `{n}` (1?5000). The Cull **Pick best?** dialog keeps the linked slider + number input (remembered in localStorage) and still offers best-of-burst via the existing stacks endpoint.
+- Develop **Compare** renders the default recipe once per photo/width (`before: true`) and overlays it over the edited fit image with a CSS `clip-path` split and draggable range; the existing full Before toggle remains. `placeCompareLayer` tracks the fitted image rectangle (same layout as crop overlay), and must be called after image load/resize.
+- Copied edits use the same per-photo exclusion list as batch sync (`NON_SYNCED`: rotate, crop, perspective, lens correction, retouch keys/approval). Cull **Batch apply?** applies a preset (existing `/api/presets/{id}/apply` with intensity) or pastes copied edits (existing `/api/recipes/paste`) to the grid selection or focused photo; each target gets its own undoable history step.
+
 <a id="d40"></a>
 ## D40. Card ingest accepts manual folder groups and existing-folder targets (accepted, 2026-12-20)
 
