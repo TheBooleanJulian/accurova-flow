@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.1 (2026-12-20)
+
+- **Fix Develop preview clipped while set to Fit (and Cull loupe):** the stage used a centring CSS grid whose implicit row grew to the image's intrinsic height, so `max-height: 100%` could not apply and the 3:2 render was clipped top/bottom while the zoom control said Fit. The stage and loupe now use centring flex containers with `min-height: 0` and explicit auto width/height on the fitted image; verified in headless Edge that a 3:2 render fits fully inside the stage. Export/render pixels were never cropped ? only the on-screen preview was clipped.
+
 ## 0.34.0 (2026-12-20)
 
 - **Ingest folder merge controls:** the dry-run plan now lets you group shoots by hand instead of accepting the 30-minute split: uncheck **One folder per shoot** to merge all, or use each shoot's **Folder** menu to merge selected shoots into an earlier shoot's folder (even across midnight, using the group's earliest shoot date). Each folder group also has an **Or merge into an existing folder** selector populated from dated vault folders, so a second card can be ingested into a folder/project created by an earlier card. Explicit `folder_groups` option (`shoots`, `name`, `target`) in `/api/card-ingests/live`; existing-folder targets are validated to stay inside the vault; existing-folder selection does not overwrite and reuses duplicate checks.

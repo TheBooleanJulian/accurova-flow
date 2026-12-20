@@ -109,8 +109,8 @@ body { overflow: hidden; }
 .inspector img { width: 100%; border-radius: var(--radius-sm); margin-bottom: var(--space-3); background: var(--surface-raised); }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 4px var(--space-2); font-size: 12.5px; color: var(--ink-muted); }
 
-.loupe { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: var(--bg); }
-.loupe img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.loupe { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; min-height: 0; min-width: 0; background: var(--bg); }
+.loupe img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
 .loupe__bar { position: absolute; top: var(--space-3); left: var(--space-3); right: var(--space-3); display: flex; gap: var(--space-3);
   font: 500 11.5px/16px var(--font-mono); color: var(--ink-muted); }
 .cull-stage { position: relative; min-height: 0; display: flex; flex-direction: column; }
@@ -144,7 +144,8 @@ body { overflow: hidden; }
 .dev-thumb.is-focus { border-color: var(--cyan-ink); box-shadow: var(--glow-cyan); }
 .dev-thumb.is-selected { outline: 2px solid var(--cyan-ink); outline-offset: -2px; }
 .dev-badge { position: absolute; right: 4px; bottom: 4px; width: 8px; height: 8px; border-radius: var(--radius-pill); background: var(--cyan); }
-.dev-stage { position: relative; display: grid; place-items: center; min-height: 0; padding: var(--space-3); background: var(--bg); overflow: hidden; }
+.dev-stage { position: relative; display: flex; align-items: center; justify-content: center; min-height: 0; min-width: 0; padding: var(--space-3); background: var(--bg); overflow: hidden; }
+.dev-stage #dv-img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
 .dev-stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .dev-status { position: absolute; left: var(--space-3); bottom: var(--space-2); font-size: 11px; color: var(--ink-muted); }
 .dev-panel { padding: var(--space-3) var(--space-4); }
@@ -316,7 +317,7 @@ h3[data-group]:has(+ .dev-group.is-collapsed) .dev-fold::before { transform: rot
 /* Develop: 1:1 zoom */
 #dv-img { cursor: zoom-in; }
 .dev-stage.is-picking #dv-img, .dev-stage.is-picking #dv-zoom { cursor: crosshair; }
-#dv-zoom { max-width: none; max-height: none; cursor: grab; touch-action: none; image-rendering: auto; }
+#dv-zoom { flex: none; max-width: none; max-height: none; cursor: grab; touch-action: none; image-rendering: auto; }
 #dv-zoom:active { cursor: grabbing; }
 .dev-stage.is-zoomed { padding: 0; }
 .dev-zoomsel { height: 28px; width: auto; }
