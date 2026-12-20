@@ -21,9 +21,9 @@ def test_choose_port_avoids_a_busy_preferred_port():
     with socket.socket() as busy:
         try:
             busy.bind(("127.0.0.1", launcher.PREFERRED_PORT))
+            busy.listen()
         except OSError:
             pass  # already taken by something else: the point of the test holds either way
-        busy.listen()
         port = launcher.choose_port("127.0.0.1", None)
         assert port != launcher.PREFERRED_PORT and launcher.port_is_free("127.0.0.1", port)
 
