@@ -17,6 +17,7 @@ from __future__ import annotations
 import io
 import logging
 import os
+import re
 import shutil
 import sqlite3
 import time
@@ -27,7 +28,7 @@ from typing import Any
 
 from . import catalogue, db, imaging, jobs, paths, pipeline
 from .vault.config import CONFIG_NAME, Config, default_config, load_config
-from .vault.ingest import FREE_SPACE_BUFFER, Hooks, IngestResult, run_ingest, run_verify
+from .vault.ingest import FREE_SPACE_BUFFER, FolderPlan, Hooks, IngestResult, run_ingest, run_verify
 from .vault.report import Reporter
 from .vault.scan import Shoot, group_shoots, scan_card
 from .vault.util import CancelToken, parse_ext_list, sanitize_description
@@ -155,6 +156,50 @@ def check_card(card_root: str) -> Path:
     return root
 
 
+# ---------------------------------------------------------------------- vault folders
+
+def existing_vault_folders(dest: str, limit: int = 150) -> list[dict[str, Any]]:
+    """Dated shoot folders already in the vault, newest first, for merge-to-existing-folder."""
+    root = Path(dest)
+    if not root.is_dir():
+        return []
+    out: list[dict[str, Any]] = []
+    for month in root.iterdir():
+        if not month.is_dir() or not re.fullmatch(r"\d{4}_\d{2}", month.name):
+            continue
+        for folder in month.iterdir():
+            if not folder.is_dir() or not re.match(r"^\d{4}_\d{2}_\d{2}", folder.name):
+                continue
+            try:
+                mtime = folder.stat().st_mtime
+                raw = folder / "RAW"
+                files = sum(1 for p in raw.rglob("*") if p.is_file()) if raw.is_dir() else 0
+            except OSError:
+                continue
+            out.append({"path": f"{month.name}/{folder.name}", "name": folder.name, "files": files, "mtime": mtime})
+    out.sort(key=lambda x: x["mtime"], reverse=True)
+    return [{"path": x["path"], "name": x["name"], "files": x["files"]} for x in out[:limit]]
+
+
+def _existing_target(dest: str, target: Any) -> str | None:
+    """Validate an optional existing shoot folder (relative to the vault) and return it cleanly."""
+    text = str(target or "").strip()
+    if not text:
+        return None
+    root = Path(dest).expanduser().resolve()
+    chosen = Path(paths.clean(text.replace("\\", "/"))).expanduser()
+    full = (chosen if chosen.is_absolute() else root / chosen).resolve()
+    try:
+        rel = full.relative_to(root)
+    except ValueError as exc:
+        raise Invalid("An existing folder must be inside the vault.") from exc
+    if str(rel) in ("", "."):
+        raise Invalid("Pick a shoot folder inside the vault, not the vault folder itself.")
+    if not full.is_dir():
+        raise Invalid(f"Existing folder not found in the vault: {rel.as_posix()}")
+    return rel.as_posix()
+
+
 # ---------------------------------------------------------------------- starting runs
 
 def _busy(conn: sqlite3.Connection) -> bool:
@@ -216,9 +261,33 @@ def start_live(conn: sqlite3.Connection, plan_id: str, options: dict[str, Any]) 
     shoots = plan.get("shoots") or []
     n = max(1, len(shoots))
 
-    split = bool(options.get("split")) and len(shoots) > 1
-    names = [sanitize_description(str(x or "")) for x in (options.get("names") or [])]
-    names = (names + [""] * n)[: n if split else 1]
+    folder_groups_in = options.get("folder_groups")
+    folder_groups: list[dict[str, Any]] | None = None
+    if folder_groups_in is not None:
+        if not isinstance(folder_groups_in, list) or not folder_groups_in:
+            raise Invalid("folder_groups must be a non-empty list.")
+        assigned = [-1] * n
+        folder_groups = []
+        for g in folder_groups_in:
+            if not isinstance(g, dict):
+                raise Invalid("Each folder group must be an object.")
+            idx = sorted({int(i) for i in (g.get("shoots") or [])})
+            if not idx or any(i < 0 or i >= n for i in idx) or any(assigned[i] != -1 for i in idx):
+                raise Invalid("Each shoot must belong to exactly one folder group.")
+            name = sanitize_description(str(g.get("name") or ""))
+            target = _existing_target(settings["dest"], g.get("target"))
+            gi = len(folder_groups)
+            for i in idx:
+                assigned[i] = gi
+            folder_groups.append({"shoots": idx, "name": name, "target": target})
+        if any(i == -1 for i in assigned):
+            raise Invalid("Every shoot must belong to a folder group.")
+        split = len(folder_groups) > 1
+        names = [g["name"] for g in folder_groups]
+    else:
+        split = bool(options.get("split")) and len(shoots) > 1
+        names = [sanitize_description(str(x or "")) for x in (options.get("names") or [])]
+        names = (names + [""] * n)[: n if split else 1]
     copyright_text = str(options.get("copyright", settings["copyright"]) or "").strip()
     if copyright_text and not _exiftool_ok(settings["exiftool"]):
         raise Invalid("Writing the copyright needs ExifTool. Set its path in Ingest settings, or clear the copyright.")
@@ -246,7 +315,7 @@ def start_live(conn: sqlite3.Connection, plan_id: str, options: dict[str, Any]) 
                        "name": str(g.get("name") or "").strip(), "genre": g.get("genre") or "general_event",
                        "client_id": g.get("client_id") or None})
 
-    opts = {"split": split, "names": names, "copyright": copyright_text,
+    opts = {"split": split, "names": names, "folder_groups": folder_groups, "copyright": copyright_text,
             "copy_paired_jpgs": bool(options.get("copy_paired_jpgs", settings["copy_paired_jpgs"])),
             "eject": bool(options.get("eject", settings["eject"])), "allow_low_space": bool(options.get("allow_low_space")),
             "imports": groups, "expected_shoots": len(shoots)}
@@ -381,13 +450,18 @@ class PlanHooks(Hooks):
 class LiveHooks(Hooks):
     """Live run: the answers were given on the Ingest screen before it started."""
 
-    def __init__(self, split: bool, names: list[str], allow_low_space: bool) -> None:
+    def __init__(self, split: bool, names: list[str], allow_low_space: bool,
+                 folder_plan: FolderPlan | None = None) -> None:
         self.split = split
         self.names = names
         self.allow_low_space = allow_low_space
+        self._folder_plan = folder_plan
 
     def choose_shoot_folders(self, shoots: list[Shoot]) -> bool:
         return self.split
+
+    def folder_plan(self, shoots: list[Shoot], files: list[Any]) -> FolderPlan | None:
+        return self._folder_plan
 
     def describe_jobs(self, count: int, multiple: bool, shoots: list[Shoot] | None = None) -> list[str] | None:
         want = count if multiple else 1
@@ -489,6 +563,7 @@ def _run_dry(cfg: Config, row: sqlite3.Row, rep: DbReporter, token: CancelToken)
         "free_bytes": free, "needed_bytes": new_bytes + FREE_SPACE_BUFFER,
         "enough_space": None if free is None else free >= new_bytes + FREE_SPACE_BUFFER,
         "exiftool_found": _exiftool_ok(cfg.exiftool), "copy_paired_jpgs": cfg.copy_paired_jpgs,
+        "existing_folders": existing_vault_folders(cfg.dest),
     })
     return "done", plan, None, None
 
@@ -504,7 +579,20 @@ def _run_live(conn: sqlite3.Connection, cfg: Config, row: sqlite3.Row, options: 
         rep.log(f"[ERROR] {msg}", "error")
         return "failed", {"aborted": msg}, False, None
 
-    hooks = LiveHooks(options["split"], options["names"], options["allow_low_space"])
+    plan: FolderPlan | None = None
+    if options.get("folder_groups"):
+        groups_in = options["folder_groups"]
+        group_of_shoot = [-1] * count
+        names, targets = [], []
+        for gi, g in enumerate(groups_in):
+            names.append(str(g.get("name") or ""))
+            targets.append(g.get("target"))
+            for si in g.get("shoots") or []:
+                if 0 <= int(si) < count:
+                    group_of_shoot[int(si)] = gi
+        if all(i >= 0 for i in group_of_shoot):
+            plan = FolderPlan(names=names, group_of_shoot=group_of_shoot, targets=targets)
+    hooks = LiveHooks(options["split"], options["names"], options["allow_low_space"], folder_plan=plan)
     res = run_ingest(cfg, row["card_root"], False, rep, hooks, token, eject=options["eject"], preview=False)
     result: dict[str, Any] = {
         "aborted": res.aborted, "files_total": res.files_total, "bytes_total": res.bytes_total,
