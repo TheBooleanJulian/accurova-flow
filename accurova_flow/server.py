@@ -498,6 +498,11 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         guard(catalogue.set_project_status, conn, project_id, "active")
         return {"ok": True}
 
+    @app.delete("/api/projects/{project_id}")
+    def delete_project(project_id: str, conn: sqlite3.Connection = Conn):
+        """Delete the project's catalogue records. Originals and exported files are never touched."""
+        return guard(catalogue.delete_project, conn, project_id)
+
     # ------------------------------------------------------------------ import
 
     @app.post("/api/projects/{project_id}/imports", status_code=202)

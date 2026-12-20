@@ -279,6 +279,12 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Flow` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
 - **Verified:** built locally on Windows; launching `Accurova Flow.exe --mode none` answered `/api/health` with `app: Accurova Flow`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
 
+<a id="d42"></a>
+## D42. Project archive hides work; project delete removes catalogue records only (accepted, 2026-12-20)
+
+- Archive uses the existing `projects.status = 'archived'`; `GET /api/projects` excludes archived by default, `?archived=true` returns both for the Projects page (active + Archived section with Restore). Archived projects no longer appear in dashboard active work; nothing on disk changes.
+- `catalogue.delete_project` deletes inside one transaction and refuses while a job for the project is `running`. It removes dependent rows first in FK order: deliveries, export_items/export_jobs, gallery_items/galleries, contact_sheets, faces/face_scans/people, edit_operations/edit_recipes, batch_assets/batches, culling_results, asset_versions, jobs, assets, imports, sync_records/sync_conflicts, then the project (cover reset first; client row kept). It never touches originals, vault folders, XMP sidecars, exported files, generated galleries, preview cache files, or remote Supabase records (deletions are not propagated by sync). Exposed as `DELETE /api/projects/{id}`.
+
 <a id="d41"></a>
 ## D41. Top-N picks, Compare split and Cull batch apply (accepted, 2026-12-20)
 
