@@ -99,3 +99,27 @@ def test_profile_api(client, conn, ctx, tmp_path):
     assert client.patch(f"/api/projects/{p['id']}", json={"genre": "concert"}).status_code == 200
     rows = {a["id"]: a for a in client.get(f"/api/projects/{p['id']}/assets").json()}
     assert [rows[a["id"]]["rank"] for a in assets] == [1, 3, 2]
+
+
+def test_pick_top_n_uses_profile_rank_skips_rejects_and_keeps_existing_picks(client, conn, ctx, tmp_path):
+    p, assets = _project(conn, ctx, tmp_path, n=5)
+    _scores(conn, assets, [100, 80, 60, 40, 20])
+    rows = {a["id"]: a for a in catalogue.list_assets(conn, p["id"])}
+    ranked = sorted(assets, key=lambda a: rows[a["id"]]["rank"])
+    # The best photo is rejected: it must not be picked or count towards top N.
+    catalogue.set_culling(conn, [ranked[0]["id"]], flag="reject")
+    catalogue.set_culling(conn, [ranked[4]["id"]], flag="pick")   # already picked, should stay
+    r = client.post(f"/api/projects/{p['id']}/picks/top", json={"n": 2})
+    assert r.status_code == 200
+    out = r.json()
+    assert out["eligible"] == 4 and out["picked"] == 2 and out["asset_ids"] == [ranked[1]["id"], ranked[2]["id"]]
+    flags = {a["id"]: a["flag"] for a in catalogue.list_assets(conn, p["id"])}
+    assert flags[ranked[0]["id"]] == "reject"
+    assert flags[ranked[1]["id"]] == "pick" and flags[ranked[2]["id"]] == "pick"
+    assert flags[ranked[3]["id"]] == "none" and flags[ranked[4]["id"]] == "pick"
+    # Asking for more than exist picks the rest; asking again is idempotent.
+    more = client.post(f"/api/projects/{p['id']}/picks/top", json={"n": 50}).json()
+    assert more["picked"] == 4 and more["eligible"] == 4
+    assert {a["id"]: a["flag"] for a in catalogue.list_assets(conn, p["id"])}[ranked[0]["id"]] == "reject"
+    assert client.post(f"/api/projects/{p['id']}/picks/top", json={"n": 0}).status_code == 422
+    assert client.post("/api/projects/nope/picks/top", json={"n": 2}).status_code == 404

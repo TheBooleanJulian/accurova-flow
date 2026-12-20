@@ -356,7 +356,9 @@ async function viewCull(projectId) {
       </select>
       <button class="btn btn--sm" id="profile-btn" title="Culling weights for this project's genre: sharpness, clipping and brightness">Profile…</button>
       <button class="btn btn--sm" id="bursts" title="Group frames taken seconds apart that look the same; the sharpest shows on top (K)">Bursts</button>
-      <button class="btn btn--sm" id="pick-best" title="Pick the sharpest frame of every burst that has no pick yet. Never rejects anything.">Pick best</button>
+      <button class="btn btn--sm" id="pick-best" title="Pick the top N photos by profile rank, or the sharpest frame of every burst. Never rejects anything.">Pick best?</button>
+      <button class="btn btn--sm" id="copy-edits" title="Copy the focused photo's global edits (tone, colour, curve, effects, LUT) to paste onto others">Copy edits</button>
+      <button class="btn btn--sm" id="batch-apply" title="Batch apply a preset or copied edits to the selected photos (or the focused photo)">Batch apply?</button>
       <button class="btn btn--sm" id="lr-read" title="Read stars, rejects, colour labels and keywords that Lightroom saved to XMP">Lightroom…</button>
       <button class="btn btn--sm" id="lr-write" title="Write Flow ratings, rejects, labels and keywords into RAW XMP sidecars (RAW files untouched)">Save to XMP</button>
       <button class="btn btn--sm" id="new-batch">New batch</button>
@@ -755,9 +757,150 @@ async function viewCull(projectId) {
   $("#bursts").onclick = () => setGrouped(!grouped);
   $("#pick-best").onclick = async () => {
     try {
-      const r = await api(`/api/projects/${projectId}/stacks/pick-best`, { method: "POST" });
-      toast(r.picked ? `Picked the best frame in ${r.picked} burst${r.picked === 1 ? "" : "s"}.` : "Every burst already has a pick.");
-      load(state.assets[state.focus]?.id);
+      const all = await api(`/api/projects/${projectId}/assets`).catch(() => state.assets);
+      const eligible = all.filter((a) => a.flag !== "reject").length;
+      const max = Math.max(1, Math.min(500, eligible || 1));
+      let saved = 10;
+      try { saved = Number(localStorage.getItem("flow_pick_top_n")) || 10; } catch (e) {}
+      let n = Math.max(1, Math.min(max, Math.round(saved)));
+      const dlg = $("#dialog");
+      dlg.classList.remove("dialog--wide");
+      dlg.innerHTML = `<div class="dialog__body">
+        <h2 class="panel__title" style="margin:0">Select best photos</h2>
+        <p class="muted" style="font-size:12.5px;margin:0">Top N uses this project's culling profile rank (the same order as <strong>Best first</strong> in the grid). Rejects are skipped; existing picks stay and nothing is rejected.</p>
+        <div class="panel" style="background:var(--surface-overlay)">
+          <div class="panel__title">Pick top N photos</div>
+          <label class="field"><span class="field__label label">Number of photos to pick (1?${max})</span>
+            <div class="row" style="flex-wrap:nowrap;align-items:center">
+              <input type="range" id="pb-top-range" min="1" max="${max}" step="1" value="${n}" style="flex:1;accent-color:var(--cyan)">
+              <input class="input input--mono" id="pb-top-num" type="number" min="1" max="${max}" step="1" value="${n}" style="width:84px;text-align:right">
+            </div></label>
+          <div class="mono muted" id="pb-top-note" style="font-size:11.5px"></div>
+          <div class="row" style="margin-top:var(--space-3)"><button class="btn btn--primary" id="pb-top-go" type="button">Pick top <span id="pb-top-label">${n}</span></button>
+            <label class="toggle" style="font-size:12px"><input type="checkbox" id="pb-select" checked> Also select them in the grid</label></div>
+        </div>
+        <div class="panel" style="background:var(--surface-overlay)">
+          <div class="panel__title">Or best of each burst</div>
+          <p class="muted" style="font-size:12.5px;margin:0 0 var(--space-2)">Pick the sharpest frame of every burst (photos taken seconds apart that look the same) that has no pick yet.</p>
+          <button class="btn" id="pb-burst-go" type="button">Pick best of each burst</button>
+        </div>
+      </div><div class="dialog__foot"><button class="btn btn--ghost" id="pb-cancel" type="button">Close</button></div>`;
+      dlg.showModal();
+      const range = $("#pb-top-range"), num = $("#pb-top-num");
+      const syncN = (v) => {
+        n = Math.max(1, Math.min(max, Math.round(Number(v) || 1)));
+        range.value = n; num.value = n;
+        $("#pb-top-label").textContent = n;
+        $("#pb-top-note").textContent = `Top ${n} of ${eligible} eligible non-rejected photo${eligible === 1 ? "" : "s"} will be flagged Pick.`;
+      };
+      range.oninput = () => syncN(range.value);
+      num.oninput = () => { if (num.value.trim() !== "" && !Number.isNaN(Number(num.value))) syncN(num.value); };
+      num.onchange = () => syncN(num.value);
+      syncN(n);
+      $("#pb-cancel").onclick = () => dlg.close();
+      $("#pb-top-go").onclick = async () => {
+        const selectThem = $("#pb-select").checked;
+        try {
+          const r = await api(`/api/projects/${projectId}/picks/top`, { method: "POST", body: { n } });
+          try { localStorage.setItem("flow_pick_top_n", String(n)); } catch (e) {}
+          if (selectThem) state.selected = new Set(r.asset_ids || []);
+          dlg.close();
+          toast(r.picked ? `Picked the top ${r.picked} photo${r.picked === 1 ? "" : "s"}${selectThem ? " and selected them" : ""}.` : "No eligible photos to pick.");
+          await load(state.assets[state.focus]?.id);
+        } catch (err) { toast(err.message, true); }
+      };
+      $("#pb-burst-go").onclick = async () => {
+        try {
+          const r = await api(`/api/projects/${projectId}/stacks/pick-best`, { method: "POST" });
+          dlg.close();
+          toast(r.picked ? `Picked the best frame in ${r.picked} burst${r.picked === 1 ? "" : "s"}.` : "Every burst already has a pick.");
+          await load(state.assets[state.focus]?.id);
+        } catch (err) { toast(err.message, true); }
+      };
+    } catch (err) { toast(err.message, true); }
+  };
+  $("#copy-edits").onclick = async () => {
+    const a = state.assets[state.focus];
+    if (!a) return toast("Focus a photo first.", true);
+    try {
+      const meta = await api(`/api/assets/${a.id}/recipe`);
+      saveClipboard(meta.settings);
+      toast(`Edits copied from ${a.original_filename}. Select photos, then Batch apply? ? Paste edits.`);
+    } catch (err) { toast(err.message, true); }
+  };
+  $("#batch-apply").onclick = async () => {
+    const targets = state.selected.size ? state.assets.filter((a) => state.selected.has(a.id))
+      : (state.assets[state.focus] ? [state.assets[state.focus]] : []);
+    if (!targets.length) return toast("Select photos in the grid first (Ctrl/Shift+click).", true);
+    const ids = targets.map((a) => a.id);
+    const count = ids.length;
+    try {
+      const presets = (await api("/api/presets")).presets || [];
+      if (!clipboard) { try { clipboard = JSON.parse(localStorage.getItem("flow_clipboard") || "null"); } catch (e) {} }
+      const byCat = {};
+      presets.forEach((p) => (byCat[p.favourite ? "? Favourites" : p.category] ||= []).push(p));
+      const dlg = $("#dialog");
+      dlg.classList.remove("dialog--wide");
+      dlg.innerHTML = `<div class="dialog__body">
+        <h2 class="panel__title" style="margin:0">Batch apply to ${count} photo${count === 1 ? "" : "s"}</h2>
+        <p class="muted" style="font-size:12.5px;margin:0">${state.selected.size ? "Applies to the photos selected in the grid." : "No photos are selected, so this applies to the focused photo. Ctrl/Shift+click photos to choose more."} Each photo gets its own undoable history step. Geometry, crops, lens correction and retouching are never copied.</p>
+        <div class="panel" style="background:var(--surface-overlay)">
+          <div class="panel__title">Preset</div>
+          <label class="field"><span class="field__label label">Preset</span>
+            <select class="input select" id="ba-preset">${Object.entries(byCat).map(([cat, list]) => `<optgroup label="${esc(cat)}">${list.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</optgroup>`).join("")}</select></label>
+          <label class="field" style="margin:0"><span class="field__label label">Amount (%)</span>
+            <div class="row" style="flex-wrap:nowrap;align-items:center">
+              <input type="range" id="ba-amount" min="0" max="150" step="5" value="100" style="flex:1;accent-color:var(--cyan)">
+              <input class="input input--mono" id="ba-amount-num" type="number" min="0" max="150" step="5" value="100" style="width:82px;text-align:right">
+            </div></label>
+          <div class="row" style="margin-top:var(--space-3)"><button class="btn btn--primary" id="ba-preset-go" type="button">Apply preset to ${count} photo${count === 1 ? "" : "s"}</button></div>
+        </div>
+        <div class="panel" style="background:var(--surface-overlay)">
+          <div class="panel__title">Copied edits</div>
+          <p class="muted" id="ba-clip-note" style="font-size:12.5px;margin:0 0 var(--space-2)">${clipboard ? "Copied edits are ready to paste (tone, colour, curve, effects, LUT)." : "No edits copied yet. Copy from a photo in Develop (Ctrl+Shift+C) or from the focused photo here."}</p>
+          <div class="row">
+            <button class="btn" id="ba-copy-focus" type="button">Copy edits from focused photo</button>
+            <button class="btn" id="ba-paste-go" type="button" ${clipboard ? "" : "disabled"}>Paste edits to ${count} photo${count === 1 ? "" : "s"}</button>
+          </div>
+        </div>
+      </div><div class="dialog__foot"><button class="btn btn--ghost" id="ba-close" type="button">Close</button></div>`;
+      dlg.showModal();
+      const range = $("#ba-amount"), num = $("#ba-amount-num");
+      const syncAmount = (v) => { const a = Math.max(0, Math.min(150, Math.round(Number(v) || 0))); range.value = a; num.value = a; };
+      range.oninput = () => syncAmount(range.value);
+      num.oninput = () => { if (num.value.trim() !== "" && !Number.isNaN(Number(num.value))) syncAmount(num.value); };
+      num.onchange = () => syncAmount(num.value);
+      $("#ba-close").onclick = () => dlg.close();
+      $("#ba-preset-go").onclick = async () => {
+        const pid = $("#ba-preset").value;
+        if (!pid) return toast("No preset selected.", true);
+        try {
+          const r = await api(`/api/presets/${pid}/apply`, { method: "POST", body: { asset_ids: ids, intensity: Number(range.value) / 100 } });
+          dlg.close();
+          toast(r.changed ? `Preset applied to ${r.changed} photo${r.changed === 1 ? "" : "s"}.` : "Already applied (no changes).");
+          await load(state.assets[state.focus]?.id);
+        } catch (err) { toast(err.message, true); }
+      };
+      $("#ba-copy-focus").onclick = async () => {
+        const a = state.assets[state.focus];
+        if (!a) return toast("Focus a photo first.", true);
+        try {
+          const meta = await api(`/api/assets/${a.id}/recipe`);
+          saveClipboard(meta.settings);
+          $("#ba-clip-note").textContent = `Copied edits from ${a.original_filename}; ready to paste to ${count} photo${count === 1 ? "" : "s"}.`;
+          $("#ba-paste-go").disabled = false;
+          toast(`Edits copied from ${a.original_filename}.`);
+        } catch (err) { toast(err.message, true); }
+      };
+      $("#ba-paste-go").onclick = async () => {
+        if (!clipboard) return toast("No edits copied yet.", true);
+        try {
+          const r = await api("/api/recipes/paste", { method: "POST", body: { asset_ids: ids, settings: clipboard } });
+          dlg.close();
+          toast(r.changed ? `Edits pasted to ${r.changed} photo${r.changed === 1 ? "" : "s"}.` : "Nothing changed.");
+          await load(state.assets[state.focus]?.id);
+        } catch (err) { toast(err.message, true); }
+      };
     } catch (err) { toast(err.message, true); }
   };
   $("#sort-mode").onchange = (e) => {
@@ -1033,6 +1176,18 @@ const kToPos = (k) => Math.round(((M_HI - 1e6 / k) / (M_HI - M_LO)) * 1000);
 const posToK = (p) => Math.round(1e6 / (M_HI - (p / 1000) * (M_HI - M_LO)) / 10) * 10;
 let clipboard = null;
 try { clipboard = JSON.parse(localStorage.getItem("flow_clipboard") || "null"); } catch (e) {}
+// Per-photo settings are never copied between photos (same rule as batch sync's NON_SYNCED).
+const NON_COPY_KEYS = new Set(["process", "rotate", "crop", "perspective_vertical", "perspective_horizontal",
+  "lens_distortion", "lens_ca", "lens_vignette", "retouch_skin", "retouch_blemish", "retouch_teeth",
+  "retouch_eyes", "retouch_person", "retouch_approved"]);
+function editableClipboard(settings) {
+  return Object.fromEntries(Object.entries(settings || {}).filter(([k]) => !NON_COPY_KEYS.has(k)));
+}
+function saveClipboard(settings) {
+  clipboard = editableClipboard(settings);
+  try { localStorage.setItem("flow_clipboard", JSON.stringify(clipboard)); } catch (e) {}
+  return clipboard;
+}
 
 async function viewDevelop(projectId, assetId) {
   if (!projectId) { location.hash = "#/projects"; return; }
@@ -1049,7 +1204,10 @@ async function viewDevelop(projectId, assetId) {
     return;
   }
   let idx = Math.max(0, assets.findIndex((a) => a.id === assetId));
-  const st = { settings: null, meta: null, before: false, inflight: false, dirty: false, alive: true, selected: new Set(), sliders: {}, copyId: null };
+  let savedSplit = 50;
+  try { savedSplit = Math.max(0, Math.min(100, Number(localStorage.getItem("flow_dev_compare_split")) || 50)); } catch (e) {}
+  const st = { settings: null, meta: null, before: false, compare: false, compareSplit: savedSplit, beforeCache: null,
+    beforeReady: false, inflight: false, dirty: false, alive: true, selected: new Set(), sliders: {}, copyId: null };
 
   main.innerHTML = `
     <div class="cull-toolbar">
@@ -1063,7 +1221,8 @@ async function viewDevelop(projectId, assetId) {
       <span class="sep"></span>
       <select class="input select dev-zoomsel" id="dv-zoomsel" title="Zoom (Z toggles fit / 100%; click the photo to zoom there)">
         <option value="fit">Fit</option><option value="0.5">50%</option><option value="1">100%</option><option value="2">200%</option></select>
-      <button class="btn btn--sm" id="dv-before" title="Before / after (\\)">Before</button>
+      <button class="btn btn--sm" id="dv-before" title="Show the original (\\)">Before</button>
+      <button class="btn btn--sm" id="dv-compare" title="Draggable before / after split (C)">Compare</button>
       <button class="btn btn--sm" id="dv-undo" title="Undo (Ctrl+Z)">Undo</button>
       <button class="btn btn--sm" id="dv-redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
       <button class="btn btn--sm" id="dv-copy" title="Copy settings (Ctrl+Shift+C)">Copy</button>
@@ -1073,7 +1232,7 @@ async function viewDevelop(projectId, assetId) {
     </div>
     <div class="dev-body">
       <div class="dev-strip" id="dv-strip"></div>
-      <div class="dev-stage" id="dv-stage"><img id="dv-img" alt=""><img id="dv-zoom" alt="" hidden><div class="dev-status mono" id="dv-status">Decoding RAW…</div>
+      <div class="dev-stage" id="dv-stage"><img id="dv-img" alt=""><div class="dev-compare-layer" id="dv-compare-layer" hidden><img id="dv-before-img" alt=""><div class="dev-compare-line"></div><span class="compare__tag compare__tag--l">Before</span><span class="compare__tag compare__tag--r">After</span><input type="range" class="compare__drag" id="dv-compare-split" min="0" max="100" value="${st.compareSplit}" aria-label="Before/after split"></div><img id="dv-zoom" alt="" hidden><div class="dev-status mono" id="dv-status">Decoding RAW…</div>
         <div class="crop-layer" id="dv-crop" hidden><div class="crop-box" id="dv-cropbox">
           <i class="crop-third crop-third--v1"></i><i class="crop-third crop-third--v2"></i><i class="crop-third crop-third--h1"></i><i class="crop-third crop-third--h2"></i>
           ${["nw", "n", "ne", "e", "se", "s", "sw", "w"].map((h) => `<b class="crop-h crop-h--${h}" data-h="${h}"></b>`).join("")}</div></div>
@@ -1295,6 +1454,24 @@ async function viewDevelop(projectId, assetId) {
   let cropAspect = "free";
   try { cropAspect = localStorage.getItem("flow_crop_aspect") || "free"; } catch (e) {}
   const img = () => $("#dv-img");
+  function placeCompareLayer() {
+    const layer = $("#dv-compare-layer"), im = img();
+    if (!layer || !im) return;
+    const show = st.compare && st.beforeReady && !st.cropping && !st.zoom && !st.before && im.offsetWidth > 0;
+    layer.hidden = !show;
+    if (!show) return;
+    layer.style.left = `${im.offsetLeft}px`; layer.style.top = `${im.offsetTop}px`;
+    layer.style.width = `${im.offsetWidth}px`; layer.style.height = `${im.offsetHeight}px`;
+    layer.style.setProperty("--split", `${st.compareSplit}%`);
+  }
+  function setBeforeImage(src) {
+    const bi = $("#dv-before-img");
+    if (!src) { st.beforeReady = false; return; }
+    if (bi.getAttribute("src") === src && bi.complete && bi.naturalWidth) { st.beforeReady = true; return; }
+    st.beforeReady = false;
+    bi.onload = () => { st.beforeReady = true; placeCompareLayer(); };
+    bi.src = src;
+  }
   const frameRatio = () => (img().naturalWidth || 3) / (img().naturalHeight || 2);   // straightened frame, W/H
   // Aspect as width/height in normalised units of the frame.
   const normAspect = () => {
@@ -1303,6 +1480,7 @@ async function viewDevelop(projectId, assetId) {
     return a / frameRatio();
   };
   function cropStart() {
+    if ($("#dv-compare-layer")) $("#dv-compare-layer").hidden = true;
     if (st.cropping) return;
     st.cropping = { box: [...st.settings.crop] };
     $("#dv-aspect").value = cropAspect;
@@ -1359,7 +1537,7 @@ async function viewDevelop(projectId, assetId) {
     const [x0, y0, x1, y1] = st.cropping.box;
     Object.assign($("#dv-cropbox").style, { left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%` });
   }
-  img().addEventListener("load", drawCrop);
+  img().addEventListener("load", () => { drawCrop(); placeCompareLayer(); });
   $("#dv-aspect").onchange = (e) => {
     cropAspect = e.target.value;
     try { localStorage.setItem("flow_crop_aspect", cropAspect); } catch (err) {}
@@ -1502,9 +1680,21 @@ async function viewDevelop(projectId, assetId) {
         return;
       }
       const shown = st.cropping ? { ...st.settings, crop: [0, 0, 1, 1] } : st.settings;
-      const out = await api(`/api/assets/${a.id}/render`, { method: "POST", body: { settings: shown, width, before: st.before && !st.cropping } });
+      const wantBefore = st.compare && !st.cropping && !st.before;
+      const beforeReq = wantBefore
+        ? ((st.beforeCache && st.beforeCache.id === a.id && st.beforeCache.width === width)
+            ? Promise.resolve(st.beforeCache)
+            : api(`/api/assets/${a.id}/render`, { method: "POST", body: { width, before: true } })
+              .then((r) => ({ id: a.id, width, image: r.image })))
+        : Promise.resolve(null);
+      const [out, bOut] = await Promise.all([
+        api(`/api/assets/${a.id}/render`, { method: "POST", body: { settings: shown, width, before: st.before && !st.cropping } }),
+        beforeReq,
+      ]);
       if (!st.alive || assets[idx].id !== a.id) return;
+      if (bOut) { st.beforeCache = bOut; setBeforeImage(bOut.image); } else { st.beforeReady = false; }
       $("#dv-img").src = out.image;
+      placeCompareLayer();
       $("#dv-status").textContent = `${st.before ? "BEFORE · " : ""}${out.render_ms} ms · baseline ${out.baseline_ev >= 0 ? "+" : ""}${out.baseline_ev.toFixed(2)} EV`;
       drawHistogram(out.histogram);
       st.scope = { data: Uint8Array.from(atob(out.scope), (c) => c.charCodeAt(0)), size: out.scope_size };
@@ -1556,7 +1746,9 @@ async function viewDevelop(projectId, assetId) {
     $("#context").textContent = `${project.name} · Develop`;
     renderStrip();
     $("#dv-status").textContent = a.file_format === "raw" ? "Decoding RAW…" : "Loading…";
-    st.before = false; $("#dv-before").classList.remove("is-active");
+    st.before = false; st.compare = false; st.beforeCache = null; st.beforeReady = false;
+    $("#dv-before").classList.remove("is-active"); $("#dv-compare").classList.remove("is-active");
+    if ($("#dv-compare-layer")) $("#dv-compare-layer").hidden = true;
     st.copyId = null;
     st.meta = await api(`/api/assets/${a.id}/recipe`);
     st.settings = st.meta.settings;
@@ -2021,7 +2213,24 @@ async function viewDevelop(projectId, assetId) {
   const step = async (kind) => { applyMeta(await api(`/api/assets/${assets[idx].id}/${kind}${copyQuery()}`, { method: "POST" })); syncCopyOptions(); assets[idx]._v = Date.now(); rerender(); };
   $("#dv-undo").onclick = () => step("undo");
   $("#dv-redo").onclick = () => step("redo");
-  $("#dv-before").onclick = () => { st.before = !st.before; $("#dv-before").classList.toggle("is-active", st.before); rerender(); };
+  $("#dv-before").onclick = () => {
+    st.before = !st.before;
+    if (st.before) { st.compare = false; $("#dv-compare").classList.remove("is-active"); if ($("#dv-compare-layer")) $("#dv-compare-layer").hidden = true; }
+    $("#dv-before").classList.toggle("is-active", st.before);
+    rerender();
+  };
+  $("#dv-compare").onclick = () => {
+    st.compare = !st.compare;
+    if (st.compare) { st.before = false; $("#dv-before").classList.remove("is-active"); }
+    $("#dv-compare").classList.toggle("is-active", st.compare);
+    placeCompareLayer();
+    rerender();
+  };
+  $("#dv-compare-split").oninput = (e) => {
+    st.compareSplit = Math.max(0, Math.min(100, Number(e.target.value)));
+    try { localStorage.setItem("flow_dev_compare_split", String(st.compareSplit)); } catch (err) {}
+    $("#dv-compare-layer").style.setProperty("--split", `${st.compareSplit}%`);
+  };
   $("#dv-reset").onclick = async () => { applyMeta(await api(`/api/assets/${assets[idx].id}/reset`, { method: "POST", body: { copy_id: st.copyId } })); syncCopyOptions(); rerender(); };
   $("#dv-copy-sel").onchange = async (e) => {
     st.copyId = e.target.value || null;
@@ -2051,11 +2260,9 @@ async function viewDevelop(projectId, assetId) {
     } catch (err) { toast(err.message, true); }
   };
   const copy = () => {
-    const { process, rotate, ...rest } = st.settings;  // geometry is per photo, like crops
-    clipboard = rest;
-    try { localStorage.setItem("flow_clipboard", JSON.stringify(rest)); } catch (e) {}
+    saveClipboard(st.settings);
     $("#dv-paste").disabled = false;
-    toast("Settings copied. Straightening, crops, masks and retouching are never copied.");
+    toast("Edits copied. Geometry, crops, lens correction and retouching are never copied.");
   };
   const paste = async () => {
     if (!clipboard) return;
@@ -2096,6 +2303,7 @@ async function viewDevelop(projectId, assetId) {
     else if (ctrl && e.shiftKey && (k === "c" || k === "C")) copy();
     else if (ctrl && e.shiftKey && (k === "v" || k === "V")) paste();
     else if (k === "\\") $("#dv-before").click();
+    else if ((k === "c" || k === "C") && !ctrl) $("#dv-compare").click();
     else if ((k === "w" || k === "W") && !ctrl) setPicking(!st.picking);
     else if (k === "A" && e.shiftKey && !ctrl) autoTool("exposure", "auto exposure");
     else if (k === "S" && e.shiftKey && !ctrl) autoTool("straighten", "auto straighten");
@@ -2113,7 +2321,7 @@ async function viewDevelop(projectId, assetId) {
     e.preventDefault();
   };
   document.addEventListener("keydown", onKey);
-  const onResize = () => rerender();
+  const onResize = () => { placeCompareLayer(); rerender(); };
   window.addEventListener("resize", onResize);
   teardown = () => { st.alive = false; document.removeEventListener("keydown", onKey); window.removeEventListener("resize", onResize); };
 

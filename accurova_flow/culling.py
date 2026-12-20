@@ -134,3 +134,22 @@ def add_ranks(conn: sqlite3.Connection, project_id: str, assets: list[dict]) -> 
     for pos, idx in enumerate(order, start=1):
         assets[idx]["rank"] = pos
     return assets
+
+
+def pick_top(conn: sqlite3.Connection, project_id: str, n: int) -> dict[str, Any]:
+    """Flag the top N non-rejected photos by the project's culling profile rank as Picks.
+
+    Uses the same Best-first order as the Cull grid (rank_score / rank). Existing picks are
+    not cleared and nothing is ever rejected. Returns the picked asset ids and eligible count.
+    """
+    from . import catalogue
+
+    n = max(0, int(n))
+    assets = catalogue.list_assets(conn, project_id)
+    eligible = [a for a in assets if a.get("flag") != "reject"]
+    eligible.sort(key=lambda a: (a.get("rank", 10**9), -(a.get("rank_score") or 0.0),
+                                 a.get("captured_at") or "", a.get("id") or ""))
+    chosen = [a["id"] for a in eligible[:n]]
+    if chosen:
+        catalogue.set_culling(conn, chosen, flag="pick")
+    return {"picked": len(chosen), "asset_ids": chosen, "eligible": len(eligible)}
