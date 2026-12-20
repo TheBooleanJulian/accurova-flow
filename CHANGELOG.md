@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.37.0 (2026-12-21)
+
+- **Clearer Cull toolbar:** reorganised into two labelled rows ? Import, Show & filter, Grid, Cull, Apply edits, Metadata, Organise & deliver. Buttons use clearer names (Culling profile, Group bursts, Pick best, Read Lightroom XMP, Save ratings to XMP, etc.), dynamic counts (`Add N to batch`, `Batch apply (N)`), disabled states when there is nothing to act on (Add to batch when no batch exists or no photos), plus a **? Toolbar guide** dialog and a one-line hint of mouse/keyboard actions.
+- **Double-click a thumbnail opens it in Develop** (previously opened the loupe; Space still toggles loupe).
+
 ## 0.36.0 (2026-12-20)
 
 - **Archive, restore and delete projects:** Projects cards now have **Archive**, **Delete** (and **Restore** for archived cards), with an **Archived projects** section on the Projects page. Archiving hides a project from active work and the dashboard, reversible with Restore. Deleting shows a clear confirmation, refuses while a project job is running, and removes only Flow's catalogue records (assets, edits/history, ratings, batches, people, exports, contact sheets, galleries, deliveries, sync rows, jobs); **originals, vault files, sidecars and exported files on disk are never deleted or changed**. New `DELETE /api/projects/{id}`.
