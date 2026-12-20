@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.36.0 (2026-12-20)
+
+- **Archive, restore and delete projects:** Projects cards now have **Archive**, **Delete** (and **Restore** for archived cards), with an **Archived projects** section on the Projects page. Archiving hides a project from active work and the dashboard, reversible with Restore. Deleting shows a clear confirmation, refuses while a project job is running, and removes only Flow's catalogue records (assets, edits/history, ratings, batches, people, exports, contact sheets, galleries, deliveries, sync rows, jobs); **originals, vault files, sidecars and exported files on disk are never deleted or changed**. New `DELETE /api/projects/{id}`.
+
 ## 0.35.0 (2026-12-20)
 
 - **Pick best? (top N):** Cull's Pick best button opens a dialog with a **linked slider and number input** to pick the top N non-rejected photos by the project's culling profile rank (same order as Best first), or the best frame of each burst. Picked photos can also be selected in the grid for follow-up actions. New `POST /api/projects/{id}/picks/top` (`culling.pick_top`).
