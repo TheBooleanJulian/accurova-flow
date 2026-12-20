@@ -159,36 +159,95 @@ async function viewDashboard() {
 // ------------------------------------------------------------------ projects
 
 async function viewProjects(showNew) {
-  const [projects, clients] = await Promise.all([api("/api/projects"), api("/api/clients")]);
+  const [allProjects, clients] = await Promise.all([api("/api/projects?archived=true"), api("/api/clients")]);
+  const projects = allProjects.filter((p) => p.status !== "archived");
+  const archived = allProjects.filter((p) => p.status === "archived");
+  const cardInner = (p) => `<div class="project-card__cover">${p.cover_id ? `<img loading="lazy" decoding="async" src="/api/assets/${p.cover_id}/thumb.jpg" alt="">`
+      : `<span class="muted">${p.asset_count ? "Previews on the way?" : "No photos yet"}</span>`}</div>
+    <div class="panel__title"><span>${esc(GENRES[p.genre] || p.genre)}${p.status === "archived" ? ' ? <span class="badge">Archived</span>' : ""}</span><span class="mono">${fmt.day(p.event_date)}</span></div>
+    <div style="font:600 18px/24px var(--font-display);letter-spacing:.04em">${esc(p.name)}</div>
+    <div class="muted">${esc(p.client_name || "No client")}</div>
+    <div class="row mono muted" style="margin-top:var(--space-3);font-size:11.5px">
+      <span>${fmt.n(p.asset_count)} photos</span><span>${fmt.n(p.picks)} picks</span><span>${fmt.n(p.rejects)} rejects</span>
+      ${p.asset_count && p.previews_ready < p.asset_count ? `<span>${fmt.n(p.previews_ready)}/${fmt.n(p.asset_count)} previews</span>` : ""}
+    </div>`;
+  const activeCard = (p) => `<div class="panel project-card">
+      <a class="card-link" href="#/cull/${p.id}">${cardInner(p)}</a>
+      <div class="row" style="margin-top:var(--space-3)">
+        <button class="btn btn--sm" data-edit-project="${p.id}">Edit</button>
+        <button class="btn btn--sm" data-archive-project="${p.id}" title="Hide from active work; originals and exports stay untouched">Archive</button>
+        <button class="btn btn--sm btn--danger" data-delete-project="${p.id}" title="Delete this project's records from Flow (originals are never deleted)">Delete</button>
+      </div>
+    </div>`;
+  const archivedCard = (p) => `<div class="panel project-card" style="opacity:.82">
+      <div class="card-link" style="cursor:default">${cardInner(p)}</div>
+      <div class="row" style="margin-top:var(--space-3)">
+        <button class="btn btn--sm btn--primary" data-unarchive-project="${p.id}">Restore</button>
+        <button class="btn btn--sm btn--danger" data-delete-project="${p.id}" title="Delete this project's records from Flow (originals are never deleted)">Delete</button>
+      </div>
+    </div>`;
   main.innerHTML = `
-    <div class="page-head"><div><h1>Projects</h1><p>One project per shoot or event.</p></div>
+    <div class="page-head"><div><h1>Projects</h1><p>One project per shoot or event. Archiving hides a project; deleting removes its Flow records. <strong>Originals and exported files are never deleted.</strong></p></div>
       <button class="btn btn--primary" id="new-project">New project</button></div>
-    ${projects.length ? `<div class="cards">${projects.map((p) => `
-      <div class="panel project-card">
-        <a class="card-link" href="#/cull/${p.id}">
-          <div class="project-card__cover">${p.cover_id ? `<img loading="lazy" decoding="async" src="/api/assets/${p.cover_id}/thumb.jpg" alt="">`
-            : `<span class="muted">${p.asset_count ? "Previews on the way…" : "No photos yet"}</span>`}</div>
-          <div class="panel__title"><span>${esc(GENRES[p.genre] || p.genre)}</span><span class="mono">${fmt.day(p.event_date)}</span></div>
-          <div style="font:600 18px/24px var(--font-display);letter-spacing:.04em">${esc(p.name)}</div>
-          <div class="muted">${esc(p.client_name || "No client")}</div>
-          <div class="row mono muted" style="margin-top:var(--space-3);font-size:11.5px">
-            <span>${fmt.n(p.asset_count)} photos</span><span>${fmt.n(p.picks)} picks</span><span>${fmt.n(p.rejects)} rejects</span>
-            ${p.asset_count && p.previews_ready < p.asset_count ? `<span>${fmt.n(p.previews_ready)}/${fmt.n(p.asset_count)} previews</span>` : ""}
-          </div>
-        </a>
-        <div class="row" style="margin-top:var(--space-3)"><button class="btn btn--sm" data-edit-project="${p.id}">Edit</button></div>
-      </div>`).join("")}</div>`
-      : `<div class="panel empty">No projects yet.</div>`}
+    ${projects.length ? `<div class="cards">${projects.map(activeCard).join("")}</div>`
+      : `<div class="panel empty">${archived.length ? "No active projects. Restore an archived project below or create a new one." : "No projects yet."}</div>`}
+    ${archived.length ? `<div style="margin-top:var(--space-6)">
+      <div class="panel__title" style="margin-bottom:var(--space-3)">Archived projects (${archived.length})</div>
+      <div class="cards">${archived.map(archivedCard).join("")}</div></div>` : ""}
     <div class="panel" style="margin-top:var(--space-5)"><div class="panel__title">Clients</div>
       ${clients.length ? `<table class="table"><thead><tr><th>Name</th><th>Company</th><th>Email</th><th>Phone</th><th></th></tr></thead><tbody>
-        ${clients.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.company || "—")}</td><td>${esc(c.email || "—")}</td><td>${esc(c.phone || "—")}</td>
+        ${clients.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.company || "?")}</td><td>${esc(c.email || "?")}</td><td>${esc(c.phone || "?")}</td>
           <td><button class="btn btn--sm" data-edit-client="${c.id}">Edit</button></td></tr>`).join("")}
       </tbody></table>` : `<p class="muted">No clients yet. Type a client name when creating a project.</p>`}
     </div>`;
   $("#new-project").onclick = openNewProject;
-  main.querySelectorAll("[data-edit-project]").forEach((b) => (b.onclick = () => openProjectEdit(projects.find((p) => p.id === b.dataset.editProject))));
+  const findProject = (id) => allProjects.find((p) => p.id === id);
+  main.querySelectorAll("[data-edit-project]").forEach((b) => (b.onclick = () => openProjectEdit(findProject(b.dataset.editProject))));
   main.querySelectorAll("[data-edit-client]").forEach((b) => (b.onclick = () => openClientEdit(clients.find((c) => c.id === b.dataset.editClient))));
-  if (showNew || !projects.length) openNewProject();
+  main.querySelectorAll("[data-archive-project]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try {
+      await api(`/api/projects/${b.dataset.archiveProject}/archive`, { method: "POST" });
+      toast("Project archived. Originals and exported files are untouched.");
+      viewProjects();
+    } catch (err) { toast(err.message, true); b.disabled = false; }
+  }));
+  main.querySelectorAll("[data-unarchive-project]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try {
+      await api(`/api/projects/${b.dataset.unarchiveProject}/unarchive`, { method: "POST" });
+      toast("Project restored.");
+      viewProjects();
+    } catch (err) { toast(err.message, true); b.disabled = false; }
+  }));
+  main.querySelectorAll("[data-delete-project]").forEach((b) => (b.onclick = () => openDeleteProject(findProject(b.dataset.deleteProject))));
+  if (showNew || !allProjects.length) openNewProject();
+}
+
+function openDeleteProject(p) {
+  const dlg = $("#dialog");
+  dlg.innerHTML = `<div class="dialog__body">
+    <h2 class="panel__title" style="margin:0">Delete project?</h2>
+    <p style="margin:0">Permanently delete <strong>${esc(p.name)}</strong> from Accurova Flow?</p>
+    <p class="muted" style="font-size:12.5px;margin:0">This removes ${fmt.n(p.asset_count)} photo record${p.asset_count === 1 ? "" : "s"} and this project's edits, ratings, batches, people groups, exports, galleries and delivery records from Flow's catalogue. This cannot be undone.</p>
+    <div class="alert alert--info" style="margin:0"><span class="alert__icon">i</span><div><div class="alert__title">Your files are safe</div>
+      <div class="alert__body">Original RAW/JPG/TIFF files, vault folders, Lightroom sidecars and already exported files on disk are <strong>not deleted or changed</strong>.</div></div></div>
+    <label class="toggle" style="font-size:12.5px"><input type="checkbox" id="del-understand"> I understand this removes the project from Flow</label>
+  </div><div class="dialog__foot"><button class="btn btn--ghost" id="del-cancel">Cancel</button>
+    <button class="btn btn--danger" id="del-go" disabled>Delete project</button></div>`;
+  dlg.showModal();
+  const go = $("#del-go"), cb = $("#del-understand");
+  cb.onchange = () => { go.disabled = !cb.checked; };
+  $("#del-cancel").onclick = () => dlg.close();
+  go.onclick = async () => {
+    go.disabled = true;
+    try {
+      const r = await api(`/api/projects/${p.id}`, { method: "DELETE" });
+      dlg.close();
+      toast(`Deleted "${r.name}" from Flow (${fmt.n(r.assets)} photos; originals and exported files untouched).`);
+      viewProjects();
+    } catch (err) { toast(err.message, true); go.disabled = !cb.checked; }
+  };
 }
 
 function openProjectEdit(p) {

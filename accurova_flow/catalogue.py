@@ -168,6 +168,61 @@ def set_project_status(conn: sqlite3.Connection, project_id: str, status: str) -
     db.update(conn, "projects", project_id, {"status": status})
 
 
+def delete_project(conn: sqlite3.Connection, project_id: str) -> dict[str, Any]:
+    """Delete a project and its catalogue records. Never touches originals or exported files.
+
+    Removes assets, edits/history, ratings/culling scores, batches, people/faces, exports,
+    contact sheets, galleries, deliveries, sync metadata and jobs for the project. Refuses
+    while a job for the project is running. Original files on disk and client records stay.
+    """
+    project = get_project(conn, project_id)
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        running = conn.execute("SELECT COUNT(*) FROM jobs WHERE project_id = ? AND status = 'running'",
+                               (project_id,)).fetchone()[0]
+        if running:
+            raise Invalid("This project has a running job. Wait for it to finish or cancel it, then delete the project.")
+        assets_n = conn.execute("SELECT COUNT(*) FROM assets WHERE project_id = ?", (project_id,)).fetchone()[0]
+        asset_sub = "SELECT id FROM assets WHERE project_id = ?"
+        batch_sub = "SELECT id FROM batches WHERE project_id = ?"
+        job_sub = "SELECT id FROM export_jobs WHERE project_id = ?"
+        recipe_sub = f"SELECT er.id FROM edit_recipes er JOIN assets a ON a.id = er.asset_id WHERE a.project_id = ?"
+        # Children first, in foreign-key order. No original/vault/exported files are deleted.
+        conn.execute("UPDATE projects SET cover_asset_id = NULL WHERE id = ?", (project_id,))
+        conn.execute(f"DELETE FROM deliveries WHERE export_job_id IN ({job_sub})", (project_id,))
+        conn.execute(f"DELETE FROM export_items WHERE export_job_id IN ({job_sub}) OR asset_id IN ({asset_sub})",
+                     (project_id, project_id))
+        conn.execute("DELETE FROM export_jobs WHERE project_id = ?", (project_id,))
+        conn.execute(f"DELETE FROM gallery_items WHERE gallery_id IN (SELECT id FROM galleries WHERE project_id = ?)"
+                     f" OR asset_id IN ({asset_sub})", (project_id, project_id))
+        conn.execute("DELETE FROM galleries WHERE project_id = ?", (project_id,))
+        conn.execute("DELETE FROM contact_sheets WHERE project_id = ?", (project_id,))
+        conn.execute("DELETE FROM faces WHERE project_id = ? OR asset_id IN (" + asset_sub + ")",
+                     (project_id, project_id))
+        conn.execute("DELETE FROM face_scans WHERE project_id = ? OR asset_id IN (" + asset_sub + ")",
+                     (project_id, project_id))
+        conn.execute("DELETE FROM people WHERE project_id = ?", (project_id,))
+        conn.execute(f"DELETE FROM edit_operations WHERE recipe_id IN ({recipe_sub})", (project_id,))
+        conn.execute(f"DELETE FROM edit_recipes WHERE asset_id IN ({asset_sub})", (project_id,))
+        conn.execute(f"DELETE FROM batch_assets WHERE batch_id IN ({batch_sub}) OR asset_id IN ({asset_sub})",
+                     (project_id, project_id))
+        conn.execute("DELETE FROM batches WHERE project_id = ?", (project_id,))
+        conn.execute(f"DELETE FROM culling_results WHERE asset_id IN ({asset_sub})", (project_id,))
+        conn.execute(f"DELETE FROM asset_versions WHERE asset_id IN ({asset_sub})", (project_id,))
+        conn.execute("DELETE FROM jobs WHERE project_id = ?", (project_id,))
+        conn.execute("DELETE FROM assets WHERE project_id = ?", (project_id,))
+        conn.execute("DELETE FROM imports WHERE project_id = ?", (project_id,))
+        conn.execute("DELETE FROM sync_records WHERE project_id = ?", (project_id,))
+        conn.execute("DELETE FROM sync_conflicts WHERE project_id = ?", (project_id,))
+        conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return {"ok": True, "project_id": project_id, "name": project["name"], "assets": assets_n,
+            "originals_touched": False}
+
+
 # --------------------------------------------------------------------------- assets
 
 
