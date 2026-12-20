@@ -246,3 +246,103 @@ def test_copyright_is_written_into_vault_copies_only(client, ctx, card, vault):
         assert exif.detect_copyright([next(vault.rglob("850_8890.JPG"))]) == "(c) 2026 Accurova"
     finally:
         exif.close()
+
+
+def _card_at(root: Path, items: list[tuple[str, float]], sub: str = "100ND850") -> Path:
+    dcim = root / "DCIM" / sub
+    for i, (name, when) in enumerate(items):
+        _put(dcim / name, when, seed=100 + i)
+    return root
+
+
+def test_manual_folder_groups_merge_selected_shoots(client, ctx, card, vault):
+    dcim = card / "DCIM" / "100ND850"
+    _put(dcim / "850_9001.JPG", MORNING + 4 * 3600, seed=41)   # a third, midday shoot
+    plan = _run(client, ctx, "/api/card-ingests/dry-run", {"card_root": str(card)})
+    res = plan["result"]
+    assert [s["files"] for s in res["shoots"]] == [4, 1, 2]
+    assert res["existing_folders"] == []
+    live = _run(client, ctx, "/api/card-ingests/live", {"plan_id": plan["id"], "options": {
+        "folder_groups": [{"shoots": [0, 2], "name": "Main Event", "target": None},
+                          {"shoots": [1], "name": "Lunch", "target": None}],
+        "imports": [{"shoots": [0, 2], "mode": "none"}, {"shoots": [1], "mode": "none"}]}})
+    assert live["status"] == "done" and live["safe_to_format"] is True, live["log"][-8:]
+    month = vault / "2026_10"
+    main = month / "2026_10_07 Main Event" / "RAW"
+    lunch = month / "2026_10_07 Lunch" / "RAW"
+    # Morning and evening shoots (ten hours apart) landed in the same named folder.
+    assert (main / "JPG" / "850_8880.JPG").is_file()
+    assert (main / "JPG" / "850_8890.JPG").is_file()
+    assert (main / "VIDEO" / "850_8883.MP4").is_file()
+    assert (lunch / "JPG" / "850_9001.JPG").is_file()
+    assert not any("850_9001.JPG" in str(p) for p in main.rglob("*"))
+    assert sorted(p.name for p in month.iterdir()) == ["2026_10_07 Lunch", "2026_10_07 Main Event"]
+
+
+def test_second_card_merges_into_existing_folder_and_project(client, ctx, card, vault, tmp_path):
+    plan = _run(client, ctx, "/api/card-ingests/dry-run", {"card_root": str(card)})
+    first = _run(client, ctx, "/api/card-ingests/live", {"plan_id": plan["id"], "options": {
+        "split": True, "names": ["Morning Talk", "Gala"],
+        "imports": [{"shoots": [0], "mode": "none"}, {"shoots": [1], "mode": "new", "name": "Gala"}]}})
+    assert first["status"] == "done" and first["safe_to_format"] is True
+    gala_id = first["result"]["imports"][0]["project_id"]
+    gala = vault / "2026_10" / "2026_10_07 Gala"
+    assert len(list((gala / "RAW").rglob("*.JPG"))) == 2
+
+    # A second card shot on the next day, with two time-separated shoots, goes into the same folder.
+    next_day = datetime(2026, 10, 8).timestamp()
+    card2 = _card_at(tmp_path / "card2", [
+        ("900_0001.JPG", next_day + 9 * 3600), ("900_0002.JPG", next_day + 9 * 3600 + 60),
+        ("900_0003.JPG", next_day + 19 * 3600)])
+    plan2 = _run(client, ctx, "/api/card-ingests/dry-run", {"card_root": str(card2)})
+    assert len(plan2["result"]["shoots"]) == 2
+    listed = {f["path"]: f for f in plan2["result"]["existing_folders"]}
+    assert listed["2026_10/2026_10_07 Gala"]["files"] == 2
+    live2 = _run(client, ctx, "/api/card-ingests/live", {"plan_id": plan2["id"], "options": {
+        "folder_groups": [{"shoots": [0, 1], "name": "Second Card", "target": "2026_10/2026_10_07 Gala"}],
+        "imports": [{"shoots": [0, 1], "mode": "existing", "project_id": gala_id}]}})
+    assert live2["status"] == "done" and live2["safe_to_format"] is True, live2["log"][-8:]
+    assert sorted(p.name for p in (vault / "2026_10").iterdir()) == ["2026_10_07 Gala", "2026_10_07 Morning Talk"]
+    # Both shoots (next day, ten hours apart) were copied into the existing card-1 folder.
+    jpgs = sorted(p.name for p in (gala / "RAW" / "JPG").iterdir() if p.is_file())
+    assert jpgs == ["850_8890.JPG", "850_8891.JPG", "900_0001.JPG", "900_0002.JPG", "900_0003.JPG"]
+    assert (gala / "LR01").is_dir() and (gala / "PX01").is_dir()
+    jobs.run_pending(ctx)
+    project_assets = client.get(f"/api/projects/{gala_id}/assets").json()
+    assert sorted(a["original_filename"] for a in project_assets) == jpgs
+
+
+def test_folder_group_and_existing_target_validation(client, ctx, card, vault, tmp_path):
+    plan = _run(client, ctx, "/api/card-ingests/dry-run", {"card_root": str(card)})
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    bad_options = [
+        {"folder_groups": [{"shoots": [0], "name": "Only one"}]},                    # shoot 1 missing
+        {"folder_groups": [{"shoots": [0], "name": "A"}, {"shoots": [0], "name": "B"}]},  # duplicate shoot
+        {"folder_groups": [{"shoots": [0, 1], "name": "A", "target": str(outside)}]},  # outside vault
+        {"folder_groups": [{"shoots": [0, 1], "name": "A", "target": "../outside"}]},
+        {"folder_groups": [{"shoots": [0, 1], "name": "A", "target": "2026_10/2026_10_07 Nope"}]},
+        {"folder_groups": [{"shoots": [0, 1], "name": "A", "target": "."}]},
+        {"folder_groups": []},
+    ]
+    for opts in bad_options:
+        r = client.post("/api/card-ingests/live", json={"plan_id": plan["id"], "options": opts})
+        assert r.status_code == 400, (opts, r.text)
+    assert not vault.exists()
+
+
+def test_manual_merge_across_midnight_uses_one_folder(client, ctx, vault, tmp_path):
+    late = datetime(2026, 10, 7, 23, 30).timestamp()
+    after_midnight = datetime(2026, 10, 8, 0, 30).timestamp()
+    card = _card_at(tmp_path / "card3", [("800_0001.JPG", late), ("800_0002.JPG", after_midnight)])
+    plan = _run(client, ctx, "/api/card-ingests/dry-run", {"card_root": str(card)})
+    assert [s["days"] for s in plan["result"]["shoots"]] == [["2026_10_07"], ["2026_10_08"]]
+    live = _run(client, ctx, "/api/card-ingests/live", {"plan_id": plan["id"], "options": {
+        "folder_groups": [{"shoots": [0, 1], "name": "Late Show", "target": None}],
+        "imports": [{"shoots": [0, 1], "mode": "none"}]}})
+    assert live["status"] == "done" and live["safe_to_format"] is True, live["log"][-8:]
+    # One folder on the first shoot's day, even though the second shoot fell after midnight.
+    folders = sorted(p.name for p in (vault / "2026_10").iterdir())
+    assert folders == ["2026_10_07 Late Show"]
+    jpgs = sorted(p.name for p in (vault / "2026_10" / "2026_10_07 Late Show" / "RAW" / "JPG").iterdir() if p.is_file())
+    assert jpgs == ["800_0001.JPG", "800_0002.JPG"]

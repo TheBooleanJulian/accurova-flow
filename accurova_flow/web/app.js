@@ -2822,25 +2822,65 @@ function renderPlan(planRun, settings, projects) {
   const p = planRun.result;
   const shoots = p.shoots || [];
   const multi = shoots.length > 1;
+  const existing = p.existing_folders || [];
   const kinds = Object.entries(p.kinds).filter(([, v]) => v.count).map(([k, v]) => `${fmt.n(v.count)} ${KIND_LABEL[k]} (${bytes(v.bytes)})`);
   if (p.jpgs.count) kinds.push(`${fmt.n(p.jpgs.count)} JPG`);
   const projOptions = (sel) => `<option value="new" ${sel === "new" ? "selected" : ""}>New project</option>
-    ${projects.map((pr) => `<option value="${pr.id}">${esc(pr.name)}</option>`).join("")}
+    ${projects.map((pr) => `<option value="${pr.id}" ${sel === pr.id ? "selected" : ""}>${esc(pr.name)}</option>`).join("")}
     <option value="none" ${sel === "none" ? "selected" : ""}>Don't import</option>`;
-  const shootCard = (s, i) => `<div class="ingest-shoot" data-shoot="${i}">
+  // Per-shoot folder grouping chosen by hand (overrides the 30-minute split).
+  const ui = shoots.map(() => ({ name: "", existing: "", target: "new", projectName: "" }));
+  let mergeTo = shoots.map(() => null);   // shoot -> earlier shoot whose folder it shares, or null
+  const leaderOf = (i) => {
+    let cur = i, guard = 0;
+    while (mergeTo[cur] != null && guard++ <= shoots.length) cur = mergeTo[cur];
+    return cur;
+  };
+  const groups = () => {
+    const by = new Map();
+    shoots.forEach((_, i) => { const lead = leaderOf(i); if (!by.has(lead)) by.set(lead, []); by.get(lead).push(i); });
+    return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([leader, idxs]) => ({ leader, shoots: idxs.sort((a, b) => a - b) }));
+  };
+  const existingOptions = (selected) => `<option value="">Create / use dated folder</option>` +
+    existing.map((f) => `<option value="${esc(f.path)}" ${selected === f.path ? "selected" : ""}>${esc(f.path.replaceAll("/", "\\"))} (${fmt.n(f.files || 0)} files)</option>`).join("");
+
+  const shootCard = (s, i, groupByLeader) => {
+    const lead = leaderOf(i), merged = mergeTo[i] != null;
+    const group = groupByLeader[lead];
+    const mergeSelect = multi && i > 0 ? `<label class="field" style="margin-top:6px"><span class="field__label label">Folder</span>
+      <select class="input select" data-merge>
+        <option value="">Separate folder</option>
+        ${shoots.map((_, j) => j < i ? `<option value="${j}" ${mergeTo[i] === j ? "selected" : ""}>Merge into Shoot ${j + 1}'s folder</option>` : "").join("")}
+      </select></label>` : "";
+    const meta = `${fmt.n(s.files)} files ? ${bytes(s.bytes)} ? ${Object.entries(s.kinds).map(([k, n]) => `${n} ${KIND_LABEL[k]}`).join(", ")}${s.duplicates ? ` ? ${fmt.n(s.duplicates)} already in vault` : ""}`;
+    if (merged) return `<div class="ingest-shoot" data-shoot="${i}">
       <div class="ingest-thumbs">${s.samples.map((path) => `<img loading="lazy" alt="" src="/api/card-ingests/${planRun.id}/thumb?path=${encodeURIComponent(path)}">`).join("") || `<div class="muted">No photos</div>`}</div>
       <div class="ingest-shoot__body">
         <div class="panel__title" style="margin:0"><span>Shoot ${i + 1}</span><span class="mono">${esc(shootTime(s))}</span></div>
-        <div class="mono muted" style="font-size:11.5px">${fmt.n(s.files)} files · ${bytes(s.bytes)} · ${Object.entries(s.kinds).map(([k, n]) => `${n} ${KIND_LABEL[k]}`).join(", ")}${s.duplicates ? ` · ${fmt.n(s.duplicates)} already in vault` : ""}</div>
-        <label class="field"><span class="field__label label">Folder name</span>
-          <input class="input" data-name placeholder="Client or job, e.g. Acme Gala" maxlength="80"></label>
-        <div class="mono muted ingest-dest" data-dest></div>
-        <div class="row"><label class="field"><span class="field__label label">Import into</span><select class="input select" data-target>${projOptions("new")}</select></label>
-          <label class="field" data-newname><span class="field__label label">New project name</span><input class="input" data-project placeholder="Same as folder name"></label></div>
+        <div class="mono muted" style="font-size:11.5px">${meta}</div>
+        ${mergeSelect}
+        <p class="muted" style="font-size:12px;margin:6px 0 0">Uses the folder and import settings of <strong>Shoot ${lead + 1}</strong>. Its files are copied into the same folder, overriding the 30-minute split.</p>
       </div></div>`;
+    const days = [...new Set(group.shoots.flatMap((j) => shoots[j].days || []))];
+    const groupNote = group.shoots.length > 1 ? `Merged: ${group.shoots.map((j) => `Shoot ${j + 1}`).join(", ")} ? ` : "";
+    return `<div class="ingest-shoot" data-shoot="${i}">
+      <div class="ingest-thumbs">${s.samples.map((path) => `<img loading="lazy" alt="" src="/api/card-ingests/${planRun.id}/thumb?path=${encodeURIComponent(path)}">`).join("") || `<div class="muted">No photos</div>`}</div>
+      <div class="ingest-shoot__body">
+        <div class="panel__title" style="margin:0"><span>Shoot ${i + 1}</span><span class="mono">${esc(shootTime(s))}</span></div>
+        <div class="mono muted" style="font-size:11.5px">${groupNote}${meta}</div>
+        ${mergeSelect}
+        <label class="field"><span class="field__label label">Folder name</span>
+          <input class="input" data-name value="${esc(ui[i].name)}" placeholder="Client or job, e.g. Acme Gala" maxlength="80"></label>
+        <label class="field"><span class="field__label label">Or merge into an existing folder</span>
+          <select class="input select" data-existing>${existingOptions(ui[i].existing)}</select></label>
+        <div class="mono muted ingest-dest" data-dest></div>
+        <div class="row"><label class="field"><span class="field__label label">Import into</span><select class="input select" data-target>${projOptions(ui[i].target || "new")}</select></label>
+          <label class="field" data-newname><span class="field__label label">New project name</span><input class="input" data-project value="${esc(ui[i].projectName)}" placeholder="Same as folder name"></label></div>
+      </div></div>`;
+  };
 
   $("#ing-plan").innerHTML = `<div class="panel">
-    <div class="panel__title"><span>What will be copied</span><span class="mono">${fmt.n(p.files_total)} files · ${bytes(p.bytes_total)}</span></div>
+    <div class="panel__title"><span>What will be copied</span><span class="mono">${fmt.n(p.files_total)} files ? ${bytes(p.bytes_total)}</span></div>
     <div class="row mono muted" style="font-size:12px;flex-wrap:wrap">${kinds.map((k) => `<span>${esc(k)}</span>`).join("")}
       ${p.duplicates ? `<span>${fmt.n(p.duplicates)} already in vault (skipped)</span>` : ""}
       ${p.jpgs.paired_skipped ? `<span>${fmt.n(p.jpgs.paired_skipped)} JPGs with a matching RAW not copied</span>` : ""}
@@ -2850,11 +2890,11 @@ function renderPlan(planRun, settings, projects) {
       <div class="alert__body">Needs ${bytes(p.needed_bytes)}, has ${bytes(p.free_bytes)}.</div>
       <label class="toggle" style="margin-top:var(--space-2)"><input type="checkbox" id="ing-lowspace"> Continue anyway</label></div></div>` : ""}
     ${multi ? `<div class="row" style="margin:var(--space-4) 0 var(--space-2)"><label class="toggle"><input type="checkbox" id="ing-split" checked> One folder per shoot</label>
-      <span class="muted" style="font-size:12.5px">${shoots.length} shoots found (gaps over 30 minutes).</span></div>` : ""}
+      <span class="muted" style="font-size:12.5px">${shoots.length} shoots found (gaps over 30 minutes). Uncheck to merge all into one folder, or use each shoot's <strong>Folder</strong> menu to merge only some.</span></div>` : ""}
     <div id="ing-shoots" class="ingest-shoots"></div>
     <div class="row" style="margin-top:var(--space-4);align-items:flex-end">
       <label class="field" style="flex:1"><span class="field__label label">Copyright written into RAW and JPG copies</span>
-        <input class="input" id="ing-copyright" value="${esc(settings.copyright || p.detected_copyright || "")}" placeholder="© 2026 Accurova"></label>
+        <input class="input" id="ing-copyright" value="${esc(settings.copyright || p.detected_copyright || "")}" placeholder="? 2026 Accurova"></label>
       <label class="toggle"><input type="checkbox" id="ing-paired" ${p.copy_paired_jpgs ? "checked" : ""} disabled> JPGs with a RAW</label>
       <label class="toggle"><input type="checkbox" id="ing-eject" ${settings.eject ? "checked" : ""}> Eject when verified</label>
     </div>
@@ -2863,39 +2903,79 @@ function renderPlan(planRun, settings, projects) {
       <span class="muted" style="font-size:12.5px">Copies, verifies, then imports. The card is only called safe to format after every file checks out.</span></div>
   </div>`;
 
-  const split = () => !multi || $("#ing-split").checked;
+  const capture = () => {
+    $("#ing-shoots")?.querySelectorAll(".ingest-shoot").forEach((el) => {
+      const i = Number(el.dataset.shoot);
+      if (mergeTo[i] != null) return;
+      const nameEl = el.querySelector("[data-name]"), exEl = el.querySelector("[data-existing]");
+      const tgtEl = el.querySelector("[data-target]"), projEl = el.querySelector("[data-project]");
+      if (nameEl) ui[i].name = nameEl.value;
+      if (exEl) ui[i].existing = exEl.value;
+      if (tgtEl) ui[i].target = tgtEl.value;
+      if (projEl) ui[i].projectName = projEl.value;
+    });
+  };
   const drawShoots = () => {
-    const groups = split() ? shoots : [{ ...shoots[0], end: shoots[shoots.length - 1].end, files: p.files_total, bytes: p.bytes_total,
-      duplicates: p.duplicates, kinds: shoots.reduce((acc, s) => { for (const [k, n] of Object.entries(s.kinds)) acc[k] = (acc[k] || 0) + n; return acc; }, {}),
-      samples: shoots.flatMap((s) => s.samples).slice(0, 3), days: [...new Set(shoots.flatMap((s) => s.days))] }];
-    $("#ing-shoots").innerHTML = groups.map(shootCard).join("");
-    $("#ing-shoots").querySelectorAll(".ingest-shoot").forEach((el, i) => {
-      const g = groups[i];
+    const gs = groups();
+    const byLeader = Object.fromEntries(gs.map((g) => [g.leader, g]));
+    $("#ing-shoots").innerHTML = shoots.map((s, i) => shootCard(s, i, byLeader)).join("");
+    $("#ing-shoots").querySelectorAll(".ingest-shoot").forEach((el) => {
+      const i = Number(el.dataset.shoot);
+      const mergeEl = el.querySelector("[data-merge]");
+      if (mergeEl) mergeEl.onchange = (e) => {
+        capture();
+        mergeTo[i] = e.target.value === "" ? null : Number(e.target.value);
+        if (multi) $("#ing-split").checked = groups().length === shoots.length;
+        drawShoots();
+      };
+      if (mergeTo[i] != null) return;
+      const g = byLeader[leaderOf(i)];
       const update = () => {
         const name = el.querySelector("[data-name]").value.trim().replace(/[\\/:*?"<>|]/g, "-");
-        el.querySelector("[data-dest]").textContent = g.days.map((d) => `${d.slice(0, 7)}\\${d}${name ? " " + name : ""}\\RAW`).join("   ");
-        el.querySelector("[data-project]").placeholder = name || `${g.start.slice(0, 10)} shoot`;
+        const existingTarget = el.querySelector("[data-existing]").value;
+        const dest = existingTarget
+          ? `${existingTarget.replaceAll("/", "\\")}\\RAW`
+          : g.days.map((d) => `${d.slice(0, 7)}\\${d}${name ? " " + name : ""}\\RAW`).join("   ");
+        el.querySelector("[data-dest]").textContent = `? ${dest}`;
+        el.querySelector("[data-project]").placeholder = name || `${shoots[i].start.slice(0, 10)} shoot`;
         el.querySelector("[data-newname]").hidden = el.querySelector("[data-target]").value !== "new";
       };
       el.querySelector("[data-name]").oninput = update;
+      el.querySelector("[data-existing]").onchange = update;
       el.querySelector("[data-target]").onchange = update;
       update();
     });
   };
-  if (multi) $("#ing-split").onchange = drawShoots;
+  if (multi) $("#ing-split").onchange = () => {
+    capture();
+    const on = $("#ing-split").checked;
+    mergeTo = shoots.map((_, i) => (on || i === 0 ? null : 0));
+    drawShoots();
+  };
   drawShoots();
 
   $("#ing-go").onclick = async () => {
-    const els = [...$("#ing-shoots").querySelectorAll(".ingest-shoot")];
-    const names = els.map((el) => el.querySelector("[data-name]").value.trim());
-    const imports = els.map((el, i) => {
-      const target = el.querySelector("[data-target]").value;
-      return { shoots: split() ? [i] : shoots.map((_, j) => j), mode: target === "new" || target === "none" ? target : "existing",
-        project_id: target === "new" || target === "none" ? null : target,
-        name: el.querySelector("[data-project]").value.trim() || names[i] };
-    });
-    const options = { split: split(), names, imports, copyright: $("#ing-copyright").value.trim(),
-      eject: $("#ing-eject").checked, allow_low_space: !!$("#ing-lowspace")?.checked };
+    capture();
+    const activeGroups = groups();
+    const names = [], folderGroups = [], imports = [];
+    for (const g of activeGroups) {
+      const el = $(`#ing-shoots .ingest-shoot[data-shoot="${g.leader}"]`);
+      const name = el.querySelector("[data-name]").value.trim();
+      const targetFolder = el.querySelector("[data-existing]").value || null;
+      const importTarget = el.querySelector("[data-target]").value;
+      names.push(name);
+      folderGroups.push({ shoots: g.shoots, name, target: targetFolder });
+      imports.push({
+        shoots: g.shoots, mode: importTarget === "new" || importTarget === "none" ? importTarget : "existing",
+        project_id: importTarget === "new" || importTarget === "none" ? null : importTarget,
+        name: el.querySelector("[data-project]").value.trim() || name,
+      });
+    }
+    const options = {
+      split: activeGroups.length > 1, names, folder_groups: folderGroups, imports,
+      copyright: $("#ing-copyright").value.trim(), eject: $("#ing-eject").checked,
+      allow_low_space: !!$("#ing-lowspace")?.checked,
+    };
     try { const r = await api("/api/card-ingests/live", { method: "POST", body: { plan_id: planRun.id, options } }); viewIngest(r.id); }
     catch (err) { toast(err.message, true); }
   };

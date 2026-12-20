@@ -279,6 +279,13 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Flow` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
 - **Verified:** built locally on Windows; launching `Accurova Flow.exe --mode none` answered `/api/health` with `app: Accurova Flow`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
 
+<a id="d40"></a>
+## D40. Card ingest accepts manual folder groups and existing-folder targets (accepted, 2026-12-20)
+
+- The 30-minute shoot split is only a default. Live ingest now accepts `folder_groups: [{shoots:[...], name, target}]` mapping every detected shoot to exactly one folder group. `name` overrides the dated folder suffix; `target` optionally names an existing day folder relative to (or inside) the vault, validated by `_existing_target` so paths cannot escape the vault.
+- `FolderPlan` (vault/ingest.py, returned by `Hooks.folder_plan`) carries group names, shoot->group mapping and targets into the engine. Manually merged groups without an explicit target use the group's earliest shoot date for every file, so merging evening + after-midnight shoots lands them in one dated folder instead of splitting by calendar day. Files still go under `<day>/RAW/<CAM_RAW|JPG|VIDEO|AUDIO|MISC>`, existing folders are never overwritten, and the regular duplicate check spans the whole vault.
+- Dry-run plans include `existing_folders` (dated vault folders, newest first, with RAW file counts). The Ingest screen keeps the quick "One folder per shoot" checkbox, adds per-shoot "Merge into Shoot N's folder" selects, and an existing-folder selector per folder group. The legacy `split`/`names` API still works when `folder_groups` is omitted.
+
 <a id="d38"></a>
 ## D38. Phase 4 sync is offline-first against Supabase `accurova_flow.sync_records` (accepted, 2026-12-19)
 
