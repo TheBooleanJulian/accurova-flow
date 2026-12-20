@@ -4,7 +4,7 @@
 
 **Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
 
-![Version](https://img.shields.io/badge/version-0.33.0-00E5FF)
+![Version](https://img.shields.io/badge/version-0.34.0-00E5FF)
 ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/-FastAPI-009688?logo=fastapi&logoColor=white)
 ![LibRaw](https://img.shields.io/badge/RAW-LibRaw%200.22-00E5FF)
@@ -22,11 +22,11 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## Status
 
-**Phase 0 done, Phase 1 under way (v0.33.0).** What works today and what doesn't:
+**Phase 0 done, Phase 1 under way (v0.34.0).** What works today and what doesn't:
 
 | Works | Not yet |
 |---|---|
-| **Ingest a memory card** (VaultFlow's engine): dry run, shoots split by time with thumbnails, dated vault folders, duplicates skipped, copyright written, verified, "safe to format" only when all files check out, then imported into new or existing projects |
+| **Ingest a memory card** (VaultFlow's engine): dry run, shoots split by time with thumbnails, dated vault folders, duplicates skipped, copyright written, verified, "safe to format" only when all files check out, then imported into new or existing projects. **Manual folder grouping** overrides the 30-minute split: merge selected shoots (even across midnight) into one named folder, or merge any shoot/group into an existing vault folder from an earlier card |
 | **Lightroom XMP read + write:** reads stars, rejects, colour labels and keywords from sidecars and embedded XMP on import/on demand; **Save to XMP** writes/merges them into RAW sidecars (`xmp:Rating`, `xmp:Label`, `dc:subject`), preserving Lightroom develop fields and never touching RAW bytes (JPEG/TIFF/DNG skipped) | Embedded metadata write-back for JPEG/TIFF/DNG (D25 keeps originals read-only) |
 | **Relink moved originals:** pick the folder they moved to in Cull → Relink…; files are matched by fingerprint (renamed files recover too), and nothing is moved or written | |
 | Projects and clients, editable in the Projects page; a cover photo per project (chosen automatically or set in Cull); `python -m accurova_flow.seed` ensures starter presets and export profiles | |

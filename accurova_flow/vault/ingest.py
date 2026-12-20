@@ -42,6 +42,19 @@ THUMB_WORKERS = 4
 TAGGED_KINDS = ("raw", "jpg")
 
 
+@dataclass
+class FolderPlan:
+    """Explicit folder grouping chosen by hand (overrides the 30-minute shoot split).
+
+    names[group] is the folder suffix; targets[group] is an existing day folder relative to
+    the vault (or None to use the usual dated folder); group_of_shoot maps shoot index -> group.
+    """
+
+    names: list[str]
+    group_of_shoot: list[int]
+    targets: list[str | None] = field(default_factory=list)
+
+
 class Hooks:
     """Questions that need a person. Defaults are non-interactive (used by tests/dry runs)."""
 
@@ -53,6 +66,10 @@ class Hooks:
         """Job description(s) for the folder name(s); None = user cancelled.
         `shoots` is passed when naming several, so a UI can show what each one contains."""
         return [""] * (count if multiple else 1)
+
+    def folder_plan(self, shoots: list[Shoot], files: list[SourceFile]) -> FolderPlan | None:
+        """Optional manual folder grouping (merge chosen shoots, or target existing folders)."""
+        return None
 
     def confirm_low_space(self, needed: int, available: int) -> bool:
         return True
@@ -164,34 +181,68 @@ def _ingest(cfg: Config, drive_root: str, rep: Reporter, hooks: Hooks, cancel: C
     shoots = group_shoots(scan.of("raw", "video") + scan.jpgs_to_ingest(cfg.copy_paired_jpgs))
     result.shoots = shoots
     result.shoot_of = assign_shoots(shoots, to_ingest)
-    multiple = False
+    manual = None if dry_run else hooks.folder_plan(shoots, to_ingest)
+    targets: list[str | None] = []
     mapping: dict[Path, int] = {}
-    if len(shoots) > 1:
-        rep.log(f"[INFO]  Detected {len(shoots)} separate shoots (gaps over 30 min).", "accent")
-        multiple = hooks.choose_shoot_folders(shoots)
-        cancel.check()
-        if multiple:
-            mapping = assign_shoots(shoots, to_ingest)
-            rep.log("[INFO]  Multiple shoot folders will be created.", "accent")
+    group_start: dict[int, float] = {}
+    if manual is not None:
+        groups_n = len(manual.names)
+        if (groups_n < 1 or len(manual.targets) not in (0, groups_n)
+                or len(manual.group_of_shoot) != len(shoots)
+                or any(g < 0 or g >= groups_n for g in manual.group_of_shoot)):
+            return _abort(result, rep, "The folder grouping did not match the shoots on the card.")
+        multiple = groups_n > 1
+        for f in to_ingest:
+            mapping[f.path] = manual.group_of_shoot[result.shoot_of[f.path]]
+        targets = list(manual.targets) + [None] * (groups_n - len(manual.targets))
+        for si, shoot in enumerate(shoots):
+            g = manual.group_of_shoot[si] if si < len(manual.group_of_shoot) else 0
+            group_start[g] = min(group_start.get(g, shoot.start), shoot.start)
+        descriptions = [sanitize_description(d) for d in manual.names]
+        rep.log(f"[INFO]  Manual folder grouping: {groups_n} folder(s), "
+                f"{sum(1 for t in targets if t)} merged into existing folder(s).", "accent")
+    else:
+        multiple = False
+        if len(shoots) > 1:
+            rep.log(f"[INFO]  Detected {len(shoots)} separate shoots (gaps over 30 min).", "accent")
+            multiple = hooks.choose_shoot_folders(shoots)
+            cancel.check()
+            if multiple:
+                mapping = assign_shoots(shoots, to_ingest)
+                rep.log("[INFO]  Multiple shoot folders will be created.", "accent")
+            else:
+                rep.log("[INFO]  All files will be merged into single folder.", "dim")
         else:
-            rep.log("[INFO]  All files will be merged into single folder.", "dim")
-    else:
-        rep.log("[INFO]  Single shoot detected.", "dim")
+            rep.log("[INFO]  Single shoot detected.", "dim")
 
-    if dry_run:
-        descriptions = [""] * (len(shoots) if multiple else 1)  # names only matter for real folders
-    else:
-        descriptions = hooks.describe_jobs(len(shoots) if multiple else 1, multiple,
-                                            shoots if multiple else None)
-        if descriptions is None:
-            rep.log("[INFO]  Ingest cancelled.", "dim")
-            result.cancelled = True
-            return
-    descriptions = [sanitize_description(d) for d in descriptions]
+        if dry_run:
+            descriptions = [""] * (len(shoots) if multiple else 1)  # names only matter for real folders
+        else:
+            descriptions = hooks.describe_jobs(len(shoots) if multiple else 1, multiple,
+                                                shoots if multiple else None)
+            if descriptions is None:
+                rep.log("[INFO]  Ingest cancelled.", "dim")
+                result.cancelled = True
+                return
+        descriptions = [sanitize_description(d) for d in descriptions]
 
     def suffix_for(f: SourceFile) -> str:
         desc = descriptions[mapping.get(f.path, 0)] if multiple else descriptions[0]
         return f" {desc}" if desc else ""
+
+    def folder_for(f: SourceFile) -> Path:
+        if manual is not None:
+            group = mapping.get(f.path, 0)
+            target = targets[group] if group < len(targets) else None
+            if target:
+                chosen = Path(target)
+                return chosen if chosen.is_absolute() else dest_root / chosen
+            # A manually merged group stays in one dated folder (the group's earliest shoot)
+            # even when its shoots cross midnight or a day boundary.
+            dt = datetime.fromtimestamp(group_start.get(group, f.mtime))
+        else:
+            dt = datetime.fromtimestamp(f.mtime)
+        return dest_root / f"{dt:%Y_%m}" / f"{dt:%Y_%m_%d}{suffix_for(f)}"
 
     # -- vault index & storage ---------------------------------------------
     rep.status("Indexing vault...")
@@ -250,8 +301,7 @@ def _ingest(cfg: Config, drive_root: str, rep: Reporter, hooks: Hooks, cancel: C
                     ahead.start(files[i + 1].path)
             rep.highlight(f.name)
             rep.current(f"{'Simulating' if dry_run else 'Copying'}: {f.name}  ({fmt_bytes(f.size)})")
-            dt = datetime.fromtimestamp(f.mtime)
-            day = dest_root / f"{dt:%Y_%m}" / f"{dt:%Y_%m_%d}{suffix_for(f)}"
+            day = folder_for(f)
             target_dir = day / "RAW" / folder
 
             dup = find_duplicate(index, f, cancel)

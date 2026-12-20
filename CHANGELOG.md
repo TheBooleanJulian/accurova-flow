@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.0 (2026-12-20)
+
+- **Ingest folder merge controls:** the dry-run plan now lets you group shoots by hand instead of accepting the 30-minute split: uncheck **One folder per shoot** to merge all, or use each shoot's **Folder** menu to merge selected shoots into an earlier shoot's folder (even across midnight, using the group's earliest shoot date). Each folder group also has an **Or merge into an existing folder** selector populated from dated vault folders, so a second card can be ingested into a folder/project created by an earlier card. Explicit `folder_groups` option (`shoots`, `name`, `target`) in `/api/card-ingests/live`; existing-folder targets are validated to stay inside the vault; existing-folder selection does not overwrite and reuses duplicate checks.
+
 ## 0.33.0 (2026-12-19)
 
 - **Gallery publish tooling:** `scripts/publish_gallery.py <gallery-folder>` publishes a Flow gallery folder to the live R2 bucket in one command (config + previews/finals, always `--remote`, correct pinned account, `--dry-run`/`--no-finals` options). Smoke-tested end-to-end against the deployed Worker with a disposable gallery (verified config/preview serving, then deleted).
