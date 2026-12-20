@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.0 (2026-12-20)
+
+- **Pick best? (top N):** Cull's Pick best button opens a dialog with a **linked slider and number input** to pick the top N non-rejected photos by the project's culling profile rank (same order as Best first), or the best frame of each burst. Picked photos can also be selected in the grid for follow-up actions. New `POST /api/projects/{id}/picks/top` (`culling.pick_top`).
+- **Before/After Compare in Develop:** new **Compare** button (or `C`) shows a draggable split view ? original on the left, edited on the right ? alongside the existing full Before toggle (`\`). Split position is remembered.
+- **Batch apply in Cull:** new **Copy edits** and **Batch apply?** buttons. Batch apply works on selected photos (or the focused photo) and can apply any preset with an amount slider/input, copy edits from the focused photo, or paste copied edits. Geometry, crops, lens correction and retouching are excluded from copied edits (matching sync rules).
+
 ## 0.34.1 (2026-12-20)
 
 - **Fix Develop preview clipped while set to Fit (and Cull loupe):** the stage used a centring CSS grid whose implicit row grew to the image's intrinsic height, so `max-height: 100%` could not apply and the 3:2 render was clipped top/bottom while the zoom control said Fit. The stage and loupe now use centring flex containers with `min-height: 0` and explicit auto width/height on the fitted image; verified in headless Edge that a 3:2 render fits fully inside the stage. Export/render pixels were never cropped ? only the on-screen preview was clipped.
