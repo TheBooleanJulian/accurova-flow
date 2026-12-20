@@ -402,31 +402,70 @@ async function viewCull(projectId) {
   let alive = true;
 
   main.innerHTML = `
-    <div class="cull-toolbar">
-      <button class="btn btn--primary btn--sm" id="import">Import folder</button>
-      <button class="btn btn--sm" id="relink" title="Point Flow at the folder where missing originals have moved. Files are matched by fingerprint; originals are only read.">Relink…</button>
-      <span class="sep"></span>
-      <select class="input select" id="f-flag" title="Flag filter"><option value="">All photos</option><option value="pick">Picks</option><option value="none">Unflagged</option><option value="reject">Rejects</option></select>
-      <select class="input select" id="f-rating" title="Minimum rating"><option value="0">Any rating</option>${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${"★".repeat(n)}+</option>`).join("")}</select>
-      <select class="input select" id="f-batch" title="Batch"></select>
-      <span class="sep"></span>
-      <select class="input select" id="sort-mode" title="Sort photos">
-        <option value="capture">Capture order</option><option value="rank">Best first (profile)</option><option value="soft">Softest first</option>
-      </select>
-      <button class="btn btn--sm" id="profile-btn" title="Culling weights for this project's genre: sharpness, clipping and brightness">Profile…</button>
-      <button class="btn btn--sm" id="bursts" title="Group frames taken seconds apart that look the same; the sharpest shows on top (K)">Bursts</button>
-      <button class="btn btn--sm" id="pick-best" title="Pick the top N photos by profile rank, or the sharpest frame of every burst. Never rejects anything.">Pick best?</button>
-      <button class="btn btn--sm" id="copy-edits" title="Copy the focused photo's global edits (tone, colour, curve, effects, LUT) to paste onto others">Copy edits</button>
-      <button class="btn btn--sm" id="batch-apply" title="Batch apply a preset or copied edits to the selected photos (or the focused photo)">Batch apply?</button>
-      <button class="btn btn--sm" id="lr-read" title="Read stars, rejects, colour labels and keywords that Lightroom saved to XMP">Lightroom…</button>
-      <button class="btn btn--sm" id="lr-write" title="Write Flow ratings, rejects, labels and keywords into RAW XMP sidecars (RAW files untouched)">Save to XMP</button>
-      <button class="btn btn--sm" id="new-batch">New batch</button>
-      <button class="btn btn--sm" id="to-batch" title="Add selection to a batch (B)">Add to batch</button>
-      <button class="btn btn--sm" id="to-export" title="Export the batch shown, or all photos">Export…</button>
-      <span class="sep"></span>
-      <label class="muted mono" style="font-size:11.5px">Size <input type="range" id="size" min="110" max="360" value="180"></label>
-      <span class="queuebar__spacer"></span>
-      <span class="muted mono" id="count" style="font-size:11.5px"></span>
+    <div class="cull-toolbar cull-toolbar--grouped">
+      <div class="cull-toolbar__row">
+        <div class="toolbar-group">
+          <span class="toolbar-group__label">Import</span>
+          <div class="toolbar-group__actions">
+            <button class="btn btn--primary btn--sm" id="import" title="Import all photos from a folder on this PC or an external drive (originals stay where they are)">Import folder</button>
+            <button class="btn btn--sm" id="relink" title="Originals moved? Point Flow at their new folder; files are matched by fingerprint and only read.">Relink...</button>
+          </div>
+        </div>
+        <div class="toolbar-group">
+          <span class="toolbar-group__label">Show &amp; filter</span>
+          <div class="toolbar-group__actions">
+            <select class="input select" id="f-flag" title="Show only photos with this flag"><option value="">All photos</option><option value="pick">Picks</option><option value="none">Unflagged</option><option value="reject">Rejects</option></select>
+            <select class="input select" id="f-rating" title="Show photos with at least this star rating"><option value="0">Any rating</option>${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${"\u2605".repeat(n)}+</option>`).join("")}</select>
+            <select class="input select" id="f-batch" title="Show only photos in this batch"></select>
+            <select class="input select" id="sort-mode" title="Sort the grid">
+              <option value="capture">Sort: Capture order</option><option value="rank">Sort: Best first (profile)</option><option value="soft">Sort: Softest first</option>
+            </select>
+          </div>
+        </div>
+        <div class="toolbar-group">
+          <span class="toolbar-group__label">Grid</span>
+          <div class="toolbar-group__actions">
+            <label class="muted mono" style="font-size:11.5px" title="Thumbnail size in the grid">Size <input type="range" id="size" min="110" max="360" value="180"></label>
+          </div>
+        </div>
+        <span class="queuebar__spacer"></span>
+        <button class="btn btn--sm btn--ghost" id="cull-guide" title="Explain what each toolbar button is for and when to use it">? Toolbar guide</button>
+      </div>
+      <div class="cull-toolbar__row">
+        <div class="toolbar-group">
+          <span class="toolbar-group__label">Cull</span>
+          <div class="toolbar-group__actions">
+            <button class="btn btn--sm" id="profile-btn" title="Edit the culling profile weights (sharpness, clipping, brightness) used by Best first and Pick top N">Culling profile...</button>
+            <button class="btn btn--sm" id="bursts" title="Toggle burst stacks: frames taken seconds apart that look the same collapse under the sharpest one (K)">Group bursts</button>
+            <button class="btn btn--sm" id="pick-best" title="Open the best-photo picker: top N by profile rank with a slider, or best frame of each burst">Pick best...</button>
+          </div>
+        </div>
+        <div class="toolbar-group">
+          <span class="toolbar-group__label">Apply edits</span>
+          <div class="toolbar-group__actions">
+            <button class="btn btn--sm" id="copy-edits" title="Copy the focused photo's tone, colour, curve, effects and LUT (geometry, lens and retouch are never copied)">Copy edits</button>
+            <button class="btn btn--sm" id="batch-apply" title="Apply a preset or paste copied edits onto the selected photos (or the focused photo if none are selected)">Batch apply...</button>
+          </div>
+        </div>
+        <div class="toolbar-group">
+          <span class="toolbar-group__label">Metadata</span>
+          <div class="toolbar-group__actions">
+            <button class="btn btn--sm" id="lr-read" title="Read ratings, rejects, colour labels and keywords that Lightroom saved to XMP sidecars or embedded XMP">Read Lightroom XMP</button>
+            <button class="btn btn--sm" id="lr-write" title="Write Flow's stars, rejects, labels and keywords into RAW XMP sidecars; RAW files are never touched">Save ratings to XMP</button>
+          </div>
+        </div>
+        <div class="toolbar-group">
+          <span class="toolbar-group__label">Organise &amp; deliver</span>
+          <div class="toolbar-group__actions">
+            <button class="btn btn--sm" id="new-batch" title="Create an empty batch (e.g. Highlights) to group photos for delivery">New batch</button>
+            <button class="btn btn--sm" id="to-batch" title="Add the selected photos, or the focused photo, to a batch (B)">Add to batch</button>
+            <button class="btn btn--sm" id="to-export" title="Open Deliver for the batch currently shown, or all photos">Export...</button>
+          </div>
+        </div>
+        <span class="queuebar__spacer"></span>
+        <span class="muted mono" id="count" style="font-size:11.5px"></span>
+      </div>
+      <div class="cull-toolbar__hint muted">Click a photo to focus it &middot; Ctrl/Shift+click to select several &middot; <strong>Double-click a photo to open it in Develop</strong> &middot; Space shows the loupe &middot; Keys: P pick, X reject, 0-5 rating, 6-9 colour label, K bursts.</div>
     </div>
     <div class="cull-body">
       <div class="cull-stage"><div class="grid-wrap" id="grid-wrap"><div class="thumbs" id="thumbs"></div></div></div>
@@ -441,6 +480,7 @@ async function viewCull(projectId) {
   const renderBatches = () => {
     $("#f-batch").innerHTML = `<option value="">All batches</option>${state.project.batches.map((b) => `<option value="${b.id}">${esc(b.name)} (${b.asset_count})</option>`).join("")}`;
     $("#f-batch").value = state.filter.batch_id;
+    if (typeof renderCount === "function") renderCount();
   };
   renderBatches();
 
@@ -507,7 +547,18 @@ async function viewCull(projectId) {
 
   function renderCount() {
     const picks = state.assets.filter((a) => a.flag === "pick").length;
-    $("#count").textContent = `${fmt.n(state.assets.length)} shown · ${fmt.n(picks)} picks · ${fmt.n(state.selected.size)} selected`;
+    $("#count").textContent = `${fmt.n(state.assets.length)} shown ? ${fmt.n(picks)} picks ? ${fmt.n(state.selected.size)} selected`;
+    const n = state.selected.size || (state.assets[state.focus] ? 1 : 0);
+    const hasBatch = (state.project.batches || []).length > 0;
+    const tb = $("#to-batch"), ba = $("#batch-apply"), ce = $("#copy-edits"), pk = $("#pick-best");
+    if (tb) {
+      tb.disabled = n === 0 || !hasBatch;
+      tb.textContent = `Add ${n || 0} to batch`;
+      tb.title = !hasBatch ? "Create a batch first with New batch" : (state.selected.size ? `Add ${state.selected.size} selected photos to a batch (B)` : "Add the focused photo to a batch (B). Ctrl/Shift+click to select more.");
+    }
+    if (ba) { ba.disabled = n === 0; ba.textContent = `Batch apply (${n || 0})...`; }
+    if (ce) ce.disabled = n === 0;
+    if (pk) pk.disabled = state.assets.length === 0;
   }
 
   function updateTile(i) {
@@ -556,7 +607,7 @@ async function viewCull(projectId) {
 
   function keyHelp() {
     return `<h3>Keys</h3><div class="keys">
-      <span class="kbd">← →</span><span>Previous / next</span><span class="kbd">Space</span><span>Loupe</span>
+      <span class="kbd">← →</span><span>Previous / next</span><span class="kbd">Space</span><span>Loupe</span><span class="kbd">Double-click</span><span>Open in Develop</span>
       <span class="kbd">P</span><span>Pick</span><span class="kbd">X</span><span>Reject</span><span class="kbd">U</span><span>Unflag</span>
       <span class="kbd">0–5</span><span>Rating</span><span class="kbd">6–9</span><span>Red, yellow, green, blue label</span>
       <span class="kbd">Shift+click</span><span>Select range</span><span class="kbd">Ctrl+A</span><span>Select all</span>
@@ -721,7 +772,12 @@ async function viewCull(projectId) {
     state.focus = i;
     renderGrid();
   });
-  grid.addEventListener("dblclick", (e) => { if (e.target.closest(".thumb")) toggleLoupe(true); });
+  grid.addEventListener("dblclick", (e) => {
+    const el = e.target.closest(".thumb");
+    if (!el) return;
+    const a = state.assets[+el.dataset.i];
+    if (a) location.hash = `#/develop/${projectId}/${a.id}`;
+  });
 
   const onKey = (e) => {
     if (e.target.matches("input, select, textarea") || $("#dialog").open) return;
@@ -814,6 +870,28 @@ async function viewCull(projectId) {
   };
   $("#bursts").classList.toggle("is-active", grouped);
   $("#bursts").onclick = () => setGrouped(!grouped);
+  $("#cull-guide").onclick = () => {
+    const dlg = $("#dialog");
+    dlg.classList.add("dialog--wide");
+    dlg.onclose = () => dlg.classList.remove("dialog--wide");
+    dlg.innerHTML = `<div class="dialog__body" style="max-height:78vh;overflow:auto">
+      <h2 class="panel__title" style="margin:0">Cull toolbar guide</h2>
+      <p class="muted" style="font-size:12.5px;margin:0">Work left to right: bring photos in, narrow the grid, cull, then apply edits or send to delivery. Hover any button for the same reminder.</p>
+      <table class="table"><thead><tr><th>Group</th><th>When to use it</th></tr></thead><tbody>
+        <tr><td><strong>Import folder</strong> / <strong>Relink...</strong></td><td>Bring a new folder of RAW/JPG/TIFF into this project, or reconnect originals if you moved them on disk. Originals are only read.</td></tr>
+        <tr><td><strong>Show / filter</strong> &amp; <strong>Sort</strong></td><td>Narrow the grid to picks, unflagged, rejects, a star rating or a batch; sort by capture time, Best first (culling profile rank), or Softest first.</td></tr>
+        <tr><td><strong>Culling profile...</strong></td><td>Change the weights (sharpness, clipping, brightness) that rank photos for Best first and Pick best. Applies to every project of the same genre.</td></tr>
+        <tr><td><strong>Group bursts</strong></td><td>Toggle stacks: photos taken seconds apart that look alike collapse under the sharpest frame. Click the badge to expand.</td></tr>
+        <tr><td><strong>Pick best...</strong></td><td>Flag the top N photos by profile rank (slider + number input) or pick the sharpest frame of each burst. Never rejects anything.</td></tr>
+        <tr><td><strong>Copy edits</strong> / <strong>Batch apply...</strong></td><td>Copy the focused photo's global edits, then apply a preset or paste those edits to all selected photos (or the focused photo). Geometry, crops, lens and retouch are never copied.</td></tr>
+        <tr><td><strong>Read Lightroom XMP</strong> / <strong>Save ratings to XMP</strong></td><td>Read stars/labels/keywords Lightroom wrote to XMP sidecars, or write Flow's ratings/rejects/labels/keywords into RAW XMP sidecars (RAW files untouched).</td></tr>
+        <tr><td><strong>New batch</strong> / <strong>Add to batch</strong> / <strong>Export...</strong></td><td>Batches group photos for delivery. Create a batch first, add selected photos (or the focused photo), then open Deliver to export the batch.</td></tr>
+        <tr><td><strong>Mouse &amp; keys</strong></td><td>Click focuses; Ctrl/Shift+click selects several; double-click opens the photo in Develop; Space shows the loupe; P pick, X reject, U unflag, 0-5 rating, 6-9 colour label, K bursts, D Develop.</td></tr>
+      </tbody></table>
+    </div><div class="dialog__foot"><button class="btn btn--primary" id="cull-guide-close" type="button">Got it</button></div>`;
+    dlg.showModal();
+    $("#cull-guide-close").onclick = () => dlg.close();
+  };
   $("#pick-best").onclick = async () => {
     try {
       const all = await api(`/api/projects/${projectId}/assets`).catch(() => state.assets);
@@ -829,7 +907,7 @@ async function viewCull(projectId) {
         <p class="muted" style="font-size:12.5px;margin:0">Top N uses this project's culling profile rank (the same order as <strong>Best first</strong> in the grid). Rejects are skipped; existing picks stay and nothing is rejected.</p>
         <div class="panel" style="background:var(--surface-overlay)">
           <div class="panel__title">Pick top N photos</div>
-          <label class="field"><span class="field__label label">Number of photos to pick (1?${max})</span>
+          <label class="field"><span class="field__label label">Number of photos to pick (1-${max})</span>
             <div class="row" style="flex-wrap:nowrap;align-items:center">
               <input type="range" id="pb-top-range" min="1" max="${max}" step="1" value="${n}" style="flex:1;accent-color:var(--cyan)">
               <input class="input input--mono" id="pb-top-num" type="number" min="1" max="${max}" step="1" value="${n}" style="width:84px;text-align:right">
@@ -884,7 +962,7 @@ async function viewCull(projectId) {
     try {
       const meta = await api(`/api/assets/${a.id}/recipe`);
       saveClipboard(meta.settings);
-      toast(`Edits copied from ${a.original_filename}. Select photos, then Batch apply? ? Paste edits.`);
+      toast(`Edits copied from ${a.original_filename}. Select photos, then Batch apply... -> Paste edits.`);
     } catch (err) { toast(err.message, true); }
   };
   $("#batch-apply").onclick = async () => {
@@ -897,7 +975,7 @@ async function viewCull(projectId) {
       const presets = (await api("/api/presets")).presets || [];
       if (!clipboard) { try { clipboard = JSON.parse(localStorage.getItem("flow_clipboard") || "null"); } catch (e) {} }
       const byCat = {};
-      presets.forEach((p) => (byCat[p.favourite ? "? Favourites" : p.category] ||= []).push(p));
+      presets.forEach((p) => (byCat[p.favourite ? "\u2605 Favourites" : p.category] ||= []).push(p));
       const dlg = $("#dialog");
       dlg.classList.remove("dialog--wide");
       dlg.innerHTML = `<div class="dialog__body">

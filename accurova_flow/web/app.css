@@ -335,3 +335,13 @@ h3[data-group]:has(+ .dev-group.is-collapsed) .dev-fold::before { transform: rot
 .dev-compare-layer .compare__tag { z-index: 2; }
 .dev-compare-layer .compare__drag { pointer-events: auto; position: absolute; inset: 0; width: 100%; height: 100%;
   margin: 0; opacity: 0; cursor: ew-resize; }
+
+/* Cull toolbar v2: labelled groups so each action's purpose is clear */
+.cull-toolbar--grouped { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px var(--space-4); }
+.cull-toolbar__row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); width: 100%; }
+.toolbar-group { display: flex; flex-direction: column; gap: 4px; padding-right: var(--space-3); border-right: 1px solid var(--line); }
+.toolbar-group:last-of-type { border-right: 0; }
+.toolbar-group__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.toolbar-group__label { font: 600 9.5px/1 var(--font-display); letter-spacing: .13em; text-transform: uppercase; color: var(--ink-faint); }
+.cull-toolbar--grouped .btn--sm { height: 26px; padding: 0 9px; font-size: 11.5px; }
+.cull-toolbar__hint { font-size: 11.5px; line-height: 1.35; border-top: 1px solid var(--line); padding-top: 5px; }
