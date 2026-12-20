@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -65,6 +66,11 @@ def main() -> int:
     if result.returncode != 0:
         return result.returncode
     exe = args.dist / NAME / (NAME + (".exe" if os.name == "nt" else ""))
+    # Keep the local data-dir config beside the exe too, so double-clicking the exe directly
+    # (working directory = its own folder) uses the same catalogue as the Desktop shortcut.
+    env_file = ROOT / ".env"
+    if env_file.is_file():
+        shutil.copyfile(env_file, args.dist / NAME / ".env")
     print(f"Built: {exe}")
     return 0
 
