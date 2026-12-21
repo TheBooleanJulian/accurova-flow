@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import io
 import sys
 from pathlib import Path
 
@@ -117,3 +119,44 @@ def test_cli_writes_cube_and_rejects_missing_files(tmp_path, capsys):
         learner.learn_lut([])
     with pytest.raises(ValueError):
         learner.learn_lut([(b, a)], size=1)
+
+
+def _b64(arr):
+    buf = io.BytesIO()
+    Image.fromarray((np.clip(arr, 0, 1) * 255 + 0.5).astype(np.uint8)).save(buf, "JPEG", quality=95)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def test_native_learn_endpoint_creates_lut_and_learned_preset(client):
+    before1, after1 = _sample(seed=11), None
+    after1 = _style(before1)
+    before2 = _sample(seed=12)
+    after2 = _style(before2)
+    body = {"name": "Pixieset Warm", "size": 13, "pairs": [
+        {"before": "data:image/jpeg;base64," + _b64(before1), "after": _b64(after1)},
+        {"before": _b64(before2), "after": _b64(after2)},
+    ]}
+    res = client.post("/api/luts/learn", json=body)
+    assert res.status_code == 201, res.text
+    out = res.json()
+    assert out["lut"]["name"] == "Pixieset Warm" and out["lut"]["size"] == 13
+    assert out["preset"]["name"] == "Pixieset Warm" and out["preset"]["category"] == "Learned looks"
+    assert out["preset"]["settings"] == {"lut": out["lut"]["id"], "lut_amount": 100}
+    assert out["metrics"]["pairs"] == 2 and out["metrics"]["mae"] < 5.0 and out["warnings"] == []
+    assert luts.table_for(out["lut"]["id"]) is not None
+    assert any(x["id"] == out["lut"]["id"] for x in client.get("/api/luts").json()["luts"])
+    assert any(p["id"] == out["preset"]["id"] for p in client.get("/api/presets").json()["presets"])
+    # Duplicate names get (2) suffixes for both LUT and preset.
+    res2 = client.post("/api/luts/learn", json={"name": "Pixieset Warm", "size": 9, "pairs": [body["pairs"][0]]})
+    assert res2.status_code == 201
+    out2 = res2.json()
+    assert out2["lut"]["name"] == "Pixieset Warm (2)" and out2["preset"]["name"] == "Pixieset Warm (2)"
+    # create_preset=false stores only the LUT.
+    res3 = client.post("/api/luts/learn", json={"name": "LUT only", "size": 9, "create_preset": False,
+                                                "pairs": [body["pairs"][0]]})
+    assert res3.status_code == 201 and res3.json()["preset"] is None
+    # Bad uploads and bad parameters are rejected clearly.
+    bad = client.post("/api/luts/learn", json={"name": "Bad", "pairs": [{"before": "not-base64!!", "after": body["pairs"][0]["after"]}]})
+    assert bad.status_code == 400 and "before" in bad.json()["detail"].lower()
+    assert client.post("/api/luts/learn", json={"name": "", "pairs": [body["pairs"][0]]}).status_code == 422
+    assert client.post("/api/luts/learn", json={"name": "Too small", "size": 1, "pairs": [body["pairs"][0]]}).status_code == 422

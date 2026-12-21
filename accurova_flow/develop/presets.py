@@ -57,7 +57,18 @@ def scaled(current: dict[str, Any], preset: dict[str, Any], intensity: float = 1
     t = max(0.0, min(1.5, float(intensity)))
     out: dict[str, Any] = {}
     for k, v in preset.items():
-        if k in R.SLIDERS:
+        if k == "lut":
+            if t > 0:
+                out[k] = v
+                if "lut_amount" in preset:
+                    # A newly applied LUT scales from 0 strength, so Amount < 100% gives a subtler look.
+                    base_amt = current["lut_amount"] if current.get("lut") == v else 0
+                    out["lut_amount"] = base_amt + (preset["lut_amount"] - base_amt) * t
+            else:
+                out[k] = current.get("lut")
+        elif k == "lut_amount" and "lut" in preset:
+            continue  # handled together with the LUT above
+        elif k in R.SLIDERS:
             out[k] = current[k] + (v - current[k]) * t
         elif k == "curve":
             out[k] = v if t >= 1 else [[x, min(1.0, max(0.0, x + (y - x) * t))] for x, y in v]
@@ -65,8 +76,6 @@ def scaled(current: dict[str, Any], preset: dict[str, Any], intensity: float = 1
             out[k] = [[s, r, dx * t, dy * t] for s, r, dx, dy in v]
         elif k == "crop":
             out[k] = v if t > 0 else current[k]
-        elif k == "lut":
-            out[k] = v if t > 0 else current.get("lut")
         elif k == "kelvin":
             if v is None or t >= 1 or not current.get("kelvin"):  # as shot, or no number to blend from
                 out[k] = v

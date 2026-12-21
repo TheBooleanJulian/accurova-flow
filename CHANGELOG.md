@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.0 (2026-12-21)
+
+- **Native style learning in Flow:** Presets page gains **Learn from before/after...** ? add one or more Before (neutral Flow export) / After (styled Pixieset/Lightroom export) pairs, enter a name and click **Generate preset**. Flow processes the images locally, creates a `.cube` LUT, and adds a ready-to-use preset under the **Learned looks** category with fit-error feedback. New API `POST /api/luts/learn`; core learner moved to `accurova_flow/develop/style_learn.py` (shared by UI and `scripts/learn_lut.py`). Also fixes preset **Amount** scaling for LUT presets (50% Amount now applies a newly learned LUT at 50% strength instead of 100%).
+
 ## 0.38.0 (2026-12-21)
 
 - **Learn a Flow LUT from before/after style images:** new `scripts/learn_lut.py` fits the colour/tone transform between neutral Flow exports and the same photos styled in Pixieset Photo Editor (AI Styles) or any other service, then writes a standard 3D `.cube` LUT for Flow's LUT importer. Supports multiple image pairs, automatic size/aspect alignment with warnings, fit-error report (MAE/RMSE/p95), and configurable LUT size. Guide: `docs/PIXIESET_STYLES.md` (Pixieset AI Styles are cloud looks and cannot be exported directly; this bridges them into Flow as reusable LUTs/presets).

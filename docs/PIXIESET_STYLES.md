@@ -5,6 +5,19 @@ does not export them as Lightroom presets, XMP develop settings or `.cube` LUTs,
 download the style itself. Flow can, however, learn a compatible **3D LUT** from a before/after
 example of the same photo and apply it like any other LUT (and include it in a Flow preset).
 
+## Native Flow method (recommended)
+
+1. Pick 1-3 representative photos.
+2. Export neutral JPEGs from Flow for them: Develop -> **Reset all** -> Deliver -> JPEG (full size or 2048 px).
+3. Apply the Pixieset AI Style (or any Lightroom/cloud look) to those exact exports in Pixieset and download the styled files.
+4. In Flow open **Presets** -> **Learn from before/after...**.
+5. Enter a style name, add one or more pairs (**Before** = the neutral Flow export, **After** = the styled export), keep **Also create a preset in "Learned looks"** ticked, and click **Generate preset**.
+6. The new preset appears under **Learned looks** on the Presets page (with a fit error report). Use it in Develop or **Cull -> Batch apply...**; adjust the Amount slider for a subtler mix.
+
+Everything is processed locally; uploads are resized to 1600 px in the browser and never leave this machine.
+
+## Command-line method (same learner)
+
 ## Recipe: learn a LUT for one Pixieset style
 
 Do this per style (for example "Warm Concert", "Clean Corporate", "Cinematic Blue").

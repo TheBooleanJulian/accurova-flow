@@ -4,7 +4,7 @@
 
 **Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
 
-![Version](https://img.shields.io/badge/version-0.38.0-00E5FF)
+![Version](https://img.shields.io/badge/version-0.39.0-00E5FF)
 ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/-FastAPI-009688?logo=fastapi&logoColor=white)
 ![LibRaw](https://img.shields.io/badge/RAW-LibRaw%200.22-00E5FF)
@@ -22,7 +22,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 
 ## Status
 
-**Phase 0 done, Phase 1 under way (v0.38.0).** What works today and what doesn't:
+**Phase 0 done, Phase 1 under way (v0.39.0).** What works today and what doesn't:
 
 | Works | Not yet |
 |---|---|
@@ -39,7 +39,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 | Sharpness and clipping scores, "soft" marker, softest-first sort; burst stacks (K) with the sharpest frame on top and "Pick best"; **culling profiles per genre** with editable sharpness / clipping / brightness weights, **Best first** profile ranking (Cull → Profile…) | AI retouching: remaining D11 model-based masks (MediaPipe/LaMa) and face culling |
 | Batches: a photo can be in several | Cloud sync needs Supabase project + keys; delivery automation needs Drive/LuxSync/Telegram credentials |
 | Job queue: progress, pause, resume, retry, cancel, recovery after restart | |
-| **LUTs (.cube):** import 3D .cube LUTs in Develop, stack them with presets, scale with Amount, preview and export identically, delete unused LUTs; **`scripts/learn_lut.py` learns a Flow `.cube` from before/after images** (e.g. a Pixieset AI Style) ? see `docs/PIXIESET_STYLES.md`. **Presets:** six starters plus your own, before/after view on your photos, spin off your own version of any preset, Amount slider, hover to preview in Develop, favourites, import/export. **Batch sync:** adaptive (keeps each photo's exposure and white balance, optional brightness matching), full or selective | |
+| **LUTs (.cube):** import 3D .cube LUTs in Develop, stack them with presets, scale with Amount, preview and export identically, delete unused LUTs; **Presets ? Learn from before/after...** uploads example pairs (e.g. Pixieset AI Styles) and creates a Flow LUT + preset locally; `scripts/learn_lut.py` does the same from the command line ? see `docs/PIXIESET_STYLES.md`. **Presets:** six starters plus your own, before/after view on your photos, spin off your own version of any preset, Amount slider, hover to preview in Develop, favourites, import/export. **Batch sync:** adaptive (keeps each photo's exposure and white balance, optional brightness matching), full or selective | |
 | **Deliver:** export a batch, the picks or the shoot at full size or resized, as JPEG/TIFF/PNG with optional text watermark named after the camera file; **virtual copies** in Develop each export separately (`850_8885.NEF` → `Accurova_850_8885.jpg`) or any template, sRGB, capture metadata and copyright; never overwrites; manifest with SHA-256; resumes after a restart | |
 | **Cloud sync (Phase 4):** offline-first metadata sync to Supabase (projects, clients, batches, photos' ratings/flags/status, recipes), conflict detection and resolution (keep local / use remote), remote version history, device registration; Dashboard Cloud sync panel + `/api/cloud/*`. Needs `FLOW_SUPABASE_URL`/`FLOW_SUPABASE_KEY` and `supabase/flow_schema.sql`. | |
 | **Delivery automation (Phase 5):** `DeliveryTarget` interface; **Deliver...** on a finished export uploads files to Drive at `Accurova/Clients/<Client>/<Project>/04_FINAL/<Batch>/` with retries and size verification, builds the LuxSync gallery link, optionally prepares it through LuxSync admin and sends a Telegram notification; records every delivery (`/api/deliveries`). Needs OAuth Drive write JSON, LuxSync admin password and Telegram bot credentials. | |
