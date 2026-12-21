@@ -279,6 +279,13 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Flow` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
 - **Verified:** built locally on Windows; launching `Accurova Flow.exe --mode none` answered `/api/health` with `app: Accurova Flow`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
 
+<a id="d44"></a>
+## D44. Native "Learn from before/after" creates a LUT and a Learned looks preset (accepted, 2026-12-21)
+
+- The learner lives in `accurova_flow/develop/style_learn.py` (shared by `scripts/learn_lut.py` and the server). `POST /api/luts/learn` accepts up to 8 pairs of base64/data-URL images, decodes them with Pillow (max 25 MB raw each), aligns sizes/aspects, fits the global colour lookup and stores a `.cube` LUT through the normal LUT table (duplicate names get `(2)`, `(3)`). When `create_preset` is true it also creates a preset in category `Learned looks` with settings `{lut: <id>, lut_amount: 100}`.
+- Presets page -> **Learn from before/after...** is the native UI: pairs with previews, style name, LUT grid size (17/33/49), optional preset creation, local-only processing (browser resizes pairs to 1600 px JPEG before upload). On success the page reloads focused on the new preset.
+- Preset intensity scaling was fixed for LUTs: a newly applied LUT starts from 0 strength and blends to its preset amount by `Amount` (so 50% preset amount = 50% LUT), while re-applying the same LUT keeps its existing strength.
+
 <a id="d43"></a>
 ## D43. Bridge Pixieset/Lightroom cloud looks with learned `.cube` LUTs (accepted, 2026-12-21)
 

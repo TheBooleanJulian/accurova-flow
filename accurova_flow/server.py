@@ -156,6 +156,18 @@ class LutIn(BaseModel):
     content: str = Field(max_length=20_000_000)
 
 
+class StylePairIn(BaseModel):
+    before: str = Field(max_length=40_000_000)
+    after: str = Field(max_length=40_000_000)
+
+
+class StyleLearnIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    size: int = Field(default=33, ge=2, le=65)
+    create_preset: bool = True
+    pairs: list[StylePairIn] = Field(min_length=1, max_length=8)
+
+
 class ZoomIn(BaseModel):
     settings: dict[str, Any] | None = None   # None = the saved recipe
     copy_id: str | None = None
@@ -938,6 +950,7 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
 
     # ------------------------------------------------------------------ LUTs (.cube, P1-15b)
     from .develop import luts as luts_mod
+    from .develop import style_learn as style_mod
 
     def lut_guard(fn, *args, **kwargs):
         try:
@@ -958,6 +971,42 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
     def luts_delete(lut_id: str, conn: sqlite3.Connection = Conn):
         lut_guard(luts_mod.delete_lut, conn, lut_id)
         return {"ok": True}
+
+    @app.post("/api/luts/learn", status_code=201)
+    def luts_learn(body: StyleLearnIn, conn: sqlite3.Connection = Conn):
+        """Learn a LUT + preset from uploaded before/after image pairs (local processing only)."""
+        base = (body.name or "").strip()
+        if not base:
+            raise HTTPException(400, "Style name is required.")
+        images = []
+        for i, pair in enumerate(body.pairs, 1):
+            try:
+                before = style_mod.decode_upload_image(pair.before, f"pair {i} before")
+                after = style_mod.decode_upload_image(pair.after, f"pair {i} after")
+            except style_mod.StyleLearnError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            images.append((before, after))
+        try:
+            result = style_mod.learn_lut_images(images, size=body.size, name=base,
+                                                labels=[f"pair {i + 1}" for i in range(len(images))])
+        except style_mod.StyleLearnError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        lut_name, n = base, 2
+        while conn.execute("SELECT 1 FROM luts WHERE name = ? COLLATE NOCASE", (lut_name,)).fetchone():
+            lut_name = f"{base} ({n})"
+            n += 1
+        cube = style_mod.cube_text(result["table"], lut_name)
+        lut = lut_guard(luts_mod.import_cube, conn, f"{lut_name}.cube", cube, lut_name)
+        preset = None
+        if body.create_preset:
+            preset_name, n = base, 2
+            while conn.execute("SELECT 1 FROM presets WHERE category = 'Learned looks' AND name = ? COLLATE NOCASE",
+                               (preset_name,)).fetchone():
+                preset_name = f"{base} ({n})"
+                n += 1
+            preset = preset_guard(presets_mod.create, conn, preset_name, {"lut": lut["id"], "lut_amount": 100},
+                                  "Learned looks")
+        return {"lut": lut, "preset": preset, "metrics": result["metrics"], "warnings": result["warnings"]}
 
     @app.post("/api/recipes/sync")
     def recipes_sync(body: SyncIn, conn: sqlite3.Connection = Conn):

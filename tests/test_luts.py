@@ -98,6 +98,10 @@ def test_recipe_lut_settings_groups_and_presets():
     cur = recipe.normalize({"lut": "old"})
     assert presets.scaled(cur, {"lut": "new"}, 0.0)["lut"] == "old"
     assert presets.scaled(cur, {"lut": "new"}, 1.0)["lut"] == "new"
+    # Preset Amount scales a newly applied LUT from 0 to its preset strength.
+    fresh = recipe.default()
+    assert presets.scaled(fresh, {"lut": "new", "lut_amount": 100}, 0.5)["lut_amount"] == 50
+    assert presets.scaled(fresh, {"lut": "new", "lut_amount": 80}, 0.5)["lut_amount"] == 40
 
 
 def test_render_finish_frame_applies_registered_lut():
