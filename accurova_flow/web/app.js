@@ -2797,6 +2797,130 @@ async function viewDeliver(projectId, batchId) {
   teardown = () => clearInterval(poll);
 }
 
+// ------------------------------------------------------------------ learn preset from before/after
+
+async function imageFileToBase64(file, maxEdge = 1600) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, maxEdge / Math.max(bmp.width, bmp.height));
+    const w = Math.max(1, Math.round(bmp.width * scale)), h = Math.max(1, Math.round(bmp.height * scale));
+    const cv = document.createElement("canvas");
+    cv.width = w; cv.height = h;
+    cv.getContext("2d").drawImage(bmp, 0, 0, w, h);
+    if (bmp.close) bmp.close();
+    return cv.toDataURL("image/jpeg", 0.92).split(",", 2)[1];
+  } catch (e) {
+    // Fallback: send the original file bytes; the server decodes common image formats.
+    const buf = await file.arrayBuffer();
+    let bin = "";
+    const bytes = new Uint8Array(buf);
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+}
+
+function openLearnStyleDialog(onDone) {
+  const dlg = $("#dialog");
+  dlg.classList.add("dialog--wide");
+  const objectUrls = [];
+  const cleanup = () => { dlg.classList.remove("dialog--wide"); for (const u of objectUrls.splice(0)) URL.revokeObjectURL(u); dlg.onclose = null; };
+  dlg.onclose = cleanup;
+  dlg.innerHTML = `<div class="dialog__body" style="max-height:82vh;overflow:auto">
+    <h2 class="panel__title" style="margin:0">Learn a preset from before/after photos</h2>
+    <p class="muted" style="font-size:12.5px;margin:0">Upload a few pairs of the <strong>same photo</strong>: <strong>Before</strong> is a neutral export from Flow, <strong>After</strong> is the same photo with your Pixieset AI Style or Lightroom look applied. Flow learns the colour and tone grade locally into a LUT and creates a preset. 1-3 varied pairs work best.</p>
+    <div class="row">
+      <label class="field" style="flex:2;margin:0"><span class="field__label label">Style / preset name</span><input class="input" id="ls-name" maxlength="120" placeholder="e.g. Pixieset Hoyofest"></label>
+      <label class="field" style="margin:0"><span class="field__label label">LUT detail</span><select class="input select" id="ls-size"><option value="17">17 - fast</option><option value="33" selected>33 - standard</option><option value="49">49 - fine</option></select></label>
+    </div>
+    <label class="toggle" style="font-size:12.5px"><input type="checkbox" id="ls-preset" checked> Also create a preset in "Learned looks" (recommended)</label>
+    <div id="ls-pairs"></div>
+    <div class="row"><button class="btn btn--sm" id="ls-add" type="button">+ Add another pair</button><span class="muted" id="ls-count" style="font-size:12px"></span></div>
+    <p class="muted" id="ls-note" style="font-size:12px;margin:0">Captures global colour grading and tone, not local masks or retouching. Images are resized to 1600 px in your browser and processed locally; files stay on this machine.</p>
+  </div><div class="dialog__foot"><button class="btn btn--ghost" id="ls-cancel" type="button">Cancel</button><button class="btn btn--primary" id="ls-go" type="button">Generate preset</button></div>`;
+  dlg.showModal();
+  const box = $("#ls-pairs");
+  const renumber = () => {
+    const rows = [...box.querySelectorAll("[data-pair]")];
+    rows.forEach((row, i) => {
+      row.querySelector(".ls-pair-title").textContent = `Pair ${i + 1}`;
+      const rm = row.querySelector("[data-remove-pair]");
+      rm.disabled = rows.length === 1;
+    });
+    $("#ls-count").textContent = `${rows.length} pair${rows.length === 1 ? "" : "s"} (max 8)`;
+    $("#ls-add").disabled = rows.length >= 8;
+  };
+  const wireRow = (row) => {
+    const show = (input, img) => {
+      const file = input.files[0];
+      if (!file) { img.style.display = "none"; return; }
+      const url = URL.createObjectURL(file);
+      objectUrls.push(url);
+      img.src = url; img.style.display = "block";
+    };
+    const bIn = row.querySelector("[data-before]"), aIn = row.querySelector("[data-after]");
+    bIn.onchange = () => show(bIn, row.querySelector("[data-prev-before]"));
+    aIn.onchange = () => show(aIn, row.querySelector("[data-prev-after]"));
+    row.querySelector("[data-remove-pair]").onclick = () => { row.remove(); renumber(); };
+  };
+  const addPair = () => {
+    if (box.querySelectorAll("[data-pair]").length >= 8) return;
+    box.insertAdjacentHTML("beforeend", `<div class="panel" data-pair style="background:var(--surface-overlay);padding:var(--space-3);margin-bottom:var(--space-2)">
+      <div class="row" style="justify-content:space-between;margin-bottom:6px"><strong class="ls-pair-title"></strong>
+        <button class="btn btn--sm btn--ghost" data-remove-pair type="button" title="Remove this pair">Remove</button></div>
+      <div class="row" style="align-items:flex-start;flex-wrap:nowrap">
+        <label class="field" style="flex:1;margin:0"><span class="field__label label">Before (neutral)</span>
+          <input class="input" type="file" accept="image/*" data-before><img data-prev-before alt="" style="max-width:100%;max-height:70px;margin-top:6px;display:none;border-radius:4px"></label>
+        <label class="field" style="flex:1;margin:0"><span class="field__label label">After (styled)</span>
+          <input class="input" type="file" accept="image/*" data-after><img data-prev-after alt="" style="max-width:100%;max-height:70px;margin-top:6px;display:none;border-radius:4px"></label>
+      </div></div>`);
+    const row = box.lastElementChild;
+    wireRow(row); renumber();
+  };
+  addPair();
+  $("#ls-add").onclick = addPair;
+  $("#ls-cancel").onclick = () => dlg.close();
+  $("#ls-go").onclick = async () => {
+    const name = $("#ls-name").value.trim();
+    const note = $("#ls-note");
+    if (!name) { note.textContent = "Give the style a name first."; note.style.color = "var(--danger)"; $("#ls-name").focus(); return; }
+    const rows = [...box.querySelectorAll("[data-pair]")];
+    const pairs = [];
+    for (let i = 0; i < rows.length; i++) {
+      const b = rows[i].querySelector("[data-before]").files[0], a = rows[i].querySelector("[data-after]").files[0];
+      if (!b || !a) {
+        note.textContent = `Pair ${i + 1} needs both a Before and an After image.`;
+        note.style.color = "var(--danger)";
+        return;
+      }
+      pairs.push({ b, a });
+    }
+    const btn = $("#ls-go"); btn.disabled = true; btn.textContent = "Analysing pairs...";
+    note.style.color = ""; note.textContent = "Reading and aligning the image pairs...";
+    try {
+      const payloadPairs = [];
+      for (let i = 0; i < pairs.length; i++) {
+        note.textContent = `Reading pair ${i + 1} of ${pairs.length}...`;
+        const before = await imageFileToBase64(pairs[i].b);
+        const after = await imageFileToBase64(pairs[i].a);
+        payloadPairs.push({ before, after });
+      }
+      note.textContent = "Fitting the colour and tone profile...";
+      const res = await api("/api/luts/learn", { method: "POST", body: {
+        name, size: Number($("#ls-size").value), create_preset: $("#ls-preset").checked, pairs: payloadPairs,
+      } });
+      const m = res.metrics;
+      dlg.close();
+      toast(`Created ${res.preset ? `preset "${res.preset.name}"` : `LUT "${res.lut.name}"`} (fit error MAE ${m.mae.toFixed(1)}/255, RMSE ${m.rmse.toFixed(1)}/255).`);
+      for (const w of res.warnings || []) toast(w, true);
+      if (onDone) onDone(res.preset ? res.preset.id : null, res.lut ? res.lut.id : null);
+    } catch (err) {
+      note.style.color = "var(--danger)"; note.textContent = err.message;
+      toast(err.message, true);
+      btn.disabled = false; btn.textContent = "Generate preset";
+    }
+  };
+}
+
 // ------------------------------------------------------------------ presets page
 
 async function viewPresets(focusId) {
@@ -2814,13 +2938,14 @@ async function viewPresets(focusId) {
   const SLIDER_ORDER = ["temperature", "tint", "exposure", "contrast", "highlights", "shadows", "whites", "blacks", "vibrance", "saturation"];
   const fine = (k) => k === "exposure";
   const summary = (s) => Object.entries(s).map(([k, v]) =>
-    k === "curve" ? "tone curve" : k === "warp" ? `colour warper (${v.length})` : k === "kelvin" ? (v ? `${v} K` : "WB as shot")
+    k === "lut" ? "learned LUT" : k === "lut_amount" ? `LUT amount ${v}%`
+      : k === "curve" ? "tone curve" : k === "warp" ? `colour warper (${v.length})` : k === "kelvin" ? (v ? `${v} K` : "WB as shot")
       : `${(LABEL[k] || k).toLowerCase()} ${v > 0 ? "+" : ""}${v}`).join(" · ");
 
   const cats = {};
   presets.forEach((p) => (cats[p.favourite ? "★ Favourites" : p.category] ||= []).push(p));
   main.innerHTML = `<div class="page-head"><div><h1>Presets</h1><p>Compare a preset on one of your photos, then spin off your own version. Apply presets in Develop.</p></div>
-      <div class="row"><button class="btn" id="pr-import">Import…</button><button class="btn" id="pr-export">Export all</button><input type="file" id="pr-file" accept=".json,application/json" hidden></div></div>
+      <div class="row"><button class="btn btn--primary" id="pr-learn" title="Create a LUT + preset from before/after example photos (e.g. a Pixieset AI Style)">Learn from before/after...</button><button class="btn" id="pr-import">Import…</button><button class="btn" id="pr-export">Export all</button><input type="file" id="pr-file" accept=".json,application/json" hidden></div></div>
     <div class="presets-page">
       <div class="panel presets-list">${Object.entries(cats).map(([cat, list]) => `<div class="presets-cat label">${esc(cat)}</div>
         ${list.map((p) => `<div class="preset-row ${p.id === st.id ? "is-selected" : ""}" data-sel="${p.id}" tabindex="0">
@@ -3006,6 +3131,7 @@ async function viewPresets(focusId) {
     a.download = "accurova-flow-presets.json"; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
+  $("#pr-learn").onclick = () => openLearnStyleDialog((presetId) => viewPresets(presetId || st.id));
   $("#pr-import").onclick = () => $("#pr-file").click();
   $("#pr-file").onchange = async (e) => {
     const file = e.target.files[0];
