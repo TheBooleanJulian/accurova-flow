@@ -279,6 +279,12 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Flow` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
 - **Verified:** built locally on Windows; launching `Accurova Flow.exe --mode none` answered `/api/health` with `app: Accurova Flow`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
 
+<a id="d43"></a>
+## D43. Bridge Pixieset/Lightroom cloud looks with learned `.cube` LUTs (accepted, 2026-12-21)
+
+- Pixieset AI Styles are proprietary cloud models and cannot be exported as presets/XMP/LUTs. Instead, `scripts/learn_lut.py` fits a degree-3 RGB polynomial (20 terms, ridge-stabilised least squares) between aligned BEFORE pixels (neutral Flow exports) and AFTER pixels (styled exports of the same frames), evaluates it on an N^3 grid (default 33) in `.cube` order (blue, green, red axes) and writes a normal 3D `.cube` LUT that Flow's existing `develop/luts.py` parser/renderer imports and applies in display space.
+- Script takes repeatable `--pair BEFORE AFTER`, resizes same-aspect outputs, centre-crops differing aspects with a note, samples up to 120k pixels deterministically and reports MAE/RMSE/p95 fit error. It captures global colour grading/tone only, not Pixieset's local masks/retouch/grain. A Flow preset can include the resulting LUT (LUT group) for batch apply. Tests cover synthetic known-grade recovery, identity, multiple pairs, aspect/size handling and CLI.
+
 <a id="d42"></a>
 ## D42. Project archive hides work; project delete removes catalogue records only (accepted, 2026-12-20)
 

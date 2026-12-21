@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.0 (2026-12-21)
+
+- **Learn a Flow LUT from before/after style images:** new `scripts/learn_lut.py` fits the colour/tone transform between neutral Flow exports and the same photos styled in Pixieset Photo Editor (AI Styles) or any other service, then writes a standard 3D `.cube` LUT for Flow's LUT importer. Supports multiple image pairs, automatic size/aspect alignment with warnings, fit-error report (MAE/RMSE/p95), and configurable LUT size. Guide: `docs/PIXIESET_STYLES.md` (Pixieset AI Styles are cloud looks and cannot be exported directly; this bridges them into Flow as reusable LUTs/presets).
+
 ## 0.37.0 (2026-12-21)
 
 - **Clearer Cull toolbar:** reorganised into two labelled rows ? Import, Show & filter, Grid, Cull, Apply edits, Metadata, Organise & deliver. Buttons use clearer names (Culling profile, Group bursts, Pick best, Read Lightroom XMP, Save ratings to XMP, etc.), dynamic counts (`Add N to batch`, `Batch apply (N)`), disabled states when there is nothing to act on (Add to batch when no batch exists or no photos), plus a **? Toolbar guide** dialog and a one-line hint of mouse/keyboard actions.
