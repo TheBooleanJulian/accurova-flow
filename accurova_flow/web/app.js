@@ -380,8 +380,13 @@ function pickFolder(start, opts = {}) {
         catch (err) { $("#fs-note", dlg).innerHTML = `<span style="color:var(--danger)">${esc(err.message)}</span>`; }
       };
     };
-    dlg.onclose = () => { clearTimeout(timer); resolve(null); };
-    render().then(() => { if (!dlg.open) dlg.showModal(); $("#fs-path", dlg)?.focus(); });
+    render().then(() => {
+      if (!dlg.open) dlg.showModal();
+      // Attach after the picker owns the dialog, so a close event still queued from a
+      // dialog the caller just closed cannot cancel the picker.
+      dlg.onclose = () => { clearTimeout(timer); resolve(null); };
+      $("#fs-path", dlg)?.focus();
+    });
   });
 }
 
@@ -3406,7 +3411,7 @@ function renderPlan(planRun, settings, projects) {
         const existingTarget = el.querySelector("[data-existing]").value;
         const dest = existingTarget
           ? `${existingTarget.replaceAll("/", "\\")}\\RAW`
-          : g.days.map((d) => `${d.slice(0, 7)}\\${d}${name ? " " + name : ""}\\RAW`).join("   ");
+          : [...new Set(g.shoots.flatMap((j) => shoots[j].days || []))].map((d) => `${d.slice(0, 7)}\\${d}${name ? " " + name : ""}\\RAW`).join("   ");
         el.querySelector("[data-dest]").textContent = `? ${dest}`;
         el.querySelector("[data-project]").placeholder = name || `${shoots[i].start.slice(0, 10)} shoot`;
         el.querySelector("[data-newname]").hidden = el.querySelector("[data-target]").value !== "new";
@@ -3485,7 +3490,9 @@ async function openIngestSettings(draft = {}) {
     copy_paired_jpgs: form.copy_paired_jpgs.checked, eject: form.eject.checked });
   $("#set-dest", dlg).onclick = async () => {
     const draft = values();
-    dlg.close();
+    // Keep the dialog open: pickFolder reuses it. Closing it here queued a "close" event
+    // that fired the picker's own onclose, so the picker resolved null at once and this
+    // dialog reopened, which made Browse look dead.
     const p = await pickFolder(draft.dest || null, { title: "Vault folder", ok: "Use this folder", hint: "Cards are copied into dated folders inside it." });
     openIngestSettings(p ? { ...draft, dest: p } : draft);
   };
