@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix: double-clicking a photo in Cull opens it in Develop.** The first click rebuilt the grid, so the browser never reported a double-click.
+- **Fix: the Develop tab opens the project being worked on.** It kept pointing at the previous project after another one was opened in Cull, Deliver or Develop. If the last project was deleted, the tab opens Projects.
 - **Retry failed card files:** when a card ingest copies some files but fails on others, the run now lists them and offers **Retry N failed files**. The retry copies only those files, into the same projects, and verifies the whole card before it says **Safe to format**. Files that already copied are not read from the card again. New `POST /api/card-ingests/{id}/retry-failed`; failed files are also stored by path in the run's result (`failed_paths`).
 
 ## 0.39.0 (2026-12-21)
