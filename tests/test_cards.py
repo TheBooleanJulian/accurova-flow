@@ -346,3 +346,42 @@ def test_manual_merge_across_midnight_uses_one_folder(client, ctx, vault, tmp_pa
     assert folders == ["2026_10_07 Late Show"]
     jpgs = sorted(p.name for p in (vault / "2026_10" / "2026_10_07 Late Show" / "RAW" / "JPG").iterdir() if p.is_file())
     assert jpgs == ["800_0001.JPG", "800_0002.JPG"]
+
+
+def test_retry_failed_copies_only_the_files_that_failed(client, ctx, card, vault, monkeypatch):
+    from accurova_flow.vault import ingest as ingest_mod
+
+    real_copy = ingest_mod.copy_file_atomic
+    failures = {"850_8881.JPG"}   # fails on the first attempt only, like a flaky card read
+
+    def flaky_copy(src, target, cancel, add):
+        if src.name in failures:
+            failures.discard(src.name)
+            raise OSError("[Errno 22] Invalid argument")
+        return real_copy(src, target, cancel, add)
+
+    monkeypatch.setattr(ingest_mod, "copy_file_atomic", flaky_copy)
+    plan = _run(client, ctx, "/api/card-ingests/dry-run", {"card_root": str(card)})
+    first = _run(client, ctx, "/api/card-ingests/live", {"plan_id": plan["id"], "options": {
+        "split": False, "names": [], "imports": [{"shoots": [0, 1], "mode": "new", "name": "Retry shoot"}]}})
+    assert first["status"] == "done" and first["safe_to_format"] is False
+    assert first["result"]["failed"] == ["850_8881.JPG"]
+    assert len(first["result"]["failed_paths"]) == 1
+    project = first["result"]["imports"][0]["project_id"]
+    assert len(client.get(f"/api/projects/{project}/assets").json()) == 4
+
+    r = client.post(f"/api/card-ingests/{first['id']}/retry-failed")
+    assert r.status_code == 202, r.text
+    jobs.run_pending(ctx)
+    retry = client.get(f"/api/card-ingests/{r.json()['id']}").json()
+    assert retry["status"] == "done", retry["log"][-5:]
+    res = retry["result"]
+    assert res["files_total"] == 1 and res["copied"] == 1 and res["duplicates"] == 0 and res["failed"] == []
+    assert retry["safe_to_format"] is True                        # verified against the whole card
+    assert [i["project_id"] for i in res["imports"]] == [project]  # joins the same project, nothing new
+    assert res["imports"][0]["photos"] == 1
+    assert (vault / "2026_10" / "2026_10_07" / "RAW" / "JPG" / "850_8881.JPG").is_file()
+    assert len(client.get(f"/api/projects/{project}/assets").json()) == 5
+
+    # Nothing left to retry on a clean run.
+    assert client.post(f"/api/card-ingests/{retry['id']}/retry-failed").status_code == 400

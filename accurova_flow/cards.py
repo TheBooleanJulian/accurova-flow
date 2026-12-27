@@ -323,6 +323,39 @@ def start_live(conn: sqlite3.Connection, plan_id: str, options: dict[str, Any]) 
     return _create(conn, "live", card, settings, opts, plan_id=plan_id)
 
 
+def start_retry_failed(conn: sqlite3.Connection, ingest_id: str) -> str:
+    """Copy only the files an earlier live ingest failed to copy. Everything else on the card is
+    left alone; the files join the same projects as before, and verification still covers the card."""
+    row = get_row(conn, ingest_id)
+    if row["kind"] != "live":
+        raise Invalid("Only a card ingest can be retried.")
+    if row["status"] in ("queued", "running"):
+        raise Invalid("Wait for this ingest to finish first.")
+    result = db.loads(row["result_json"], {}) or {}
+    failed = result.get("failed_paths") or []
+    if not failed:
+        raise Invalid("No files failed in this ingest.")
+    settings = get_settings(conn)
+    if settings["dest"] != row["dest"]:
+        raise Invalid("The vault folder changed since this ingest. Run the ingest again.")
+    card = check_card(row["card_root"])
+    options = db.loads(row["options_json"], {}) or {}
+    # Files from a group that was already imported go into that project; a group that imported
+    # nothing the first time (all its files failed) creates its project now.
+    imported = {tuple(i["shoots"]): i["project_id"] for i in result.get("imports") or []}
+    imports = []
+    for group in options.get("imports") or []:
+        group = dict(group)
+        project_id = imported.get(tuple(sorted({int(i) for i in group.get("shoots") or []})))
+        if project_id and group.get("mode") in ("new", "existing"):
+            group.update({"mode": "existing", "project_id": project_id})
+        imports.append(group)
+    opts = {**{k: v for k, v in options.items() if k != "settings"}, "imports": imports,
+            "retry_paths": failed, "retry_of": ingest_id}
+    run_settings = {**settings, **(options.get("settings") or {})}
+    return _create(conn, "live", card, run_settings, opts, plan_id=row["plan_id"])
+
+
 def cancel(conn: sqlite3.Connection, ingest_id: str) -> bool:
     row = get_row(conn, ingest_id)
     if row["status"] not in ("queued", "running"):
@@ -593,10 +626,13 @@ def _run_live(conn: sqlite3.Connection, cfg: Config, row: sqlite3.Row, options: 
         if all(i >= 0 for i in group_of_shoot):
             plan = FolderPlan(names=names, group_of_shoot=group_of_shoot, targets=targets)
     hooks = LiveHooks(options["split"], options["names"], options["allow_low_space"], folder_plan=plan)
-    res = run_ingest(cfg, row["card_root"], False, rep, hooks, token, eject=options["eject"], preview=False)
+    only = frozenset(Path(p) for p in options["retry_paths"]) if options.get("retry_paths") else None
+    res = run_ingest(cfg, row["card_root"], False, rep, hooks, token, eject=options["eject"], preview=False,
+                     only=only)
     result: dict[str, Any] = {
         "aborted": res.aborted, "files_total": res.files_total, "bytes_total": res.bytes_total,
-        "copied": res.copied, "duplicates": res.duplicates, "failed": res.failed, "ejected": res.ejected,
+        "copied": res.copied, "duplicates": res.duplicates, "failed": res.failed,
+        "failed_paths": [str(p) for p in res.failed_paths], "ejected": res.ejected,
         "elapsed": round(res.elapsed, 1),
         "verify": None if res.verify is None else {
             "total": res.verify.total, "size_ok": res.verify.size_ok, "tagged": res.verify.tagged,

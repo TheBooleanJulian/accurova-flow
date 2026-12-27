@@ -85,6 +85,7 @@ class IngestResult:
     copied: int = 0
     duplicates: int = 0
     failed: list[str] = field(default_factory=list)
+    failed_paths: list[Path] = field(default_factory=list)  # card paths of `failed`, for a retry
     verify: VerifyResult | None = None
     elapsed: float = 0.0
     log_path: Path | None = None
@@ -102,7 +103,10 @@ class IngestResult:
 
 
 def run_ingest(cfg: Config, drive_root: str, dry_run: bool, rep: Reporter, hooks: Hooks,
-               cancel: CancelToken, eject: bool = False, preview: bool = True) -> IngestResult:
+               cancel: CancelToken, eject: bool = False, preview: bool = True,
+               only: frozenset[Path] | None = None) -> IngestResult:
+    """`only` copies just those card files (a retry of earlier failures). Verification still
+    checks every file on the card, so the result says whether the whole card is safe."""
     result = IngestResult(dry_run=dry_run)
     started = time.monotonic()
     if not dry_run and cfg.log_dir.strip():
@@ -116,7 +120,7 @@ def run_ingest(cfg: Config, drive_root: str, dry_run: bool, rep: Reporter, hooks
     ahead = ReadAhead(cancel)
     checker = WriteChecker(cfg.exiftool, cancel)
     try:
-        _ingest(cfg, drive_root, rep, hooks, cancel, eject, result, exif, ahead, checker, preview)
+        _ingest(cfg, drive_root, rep, hooks, cancel, eject, result, exif, ahead, checker, preview, only)
     except Cancelled:
         result.cancelled = True
         rep.log("[WARN]  Stopped by user.", "error")
@@ -135,7 +139,7 @@ def _abort(result: IngestResult, rep: Reporter, message: str) -> None:
 
 def _ingest(cfg: Config, drive_root: str, rep: Reporter, hooks: Hooks, cancel: CancelToken,
             eject: bool, result: IngestResult, exif: ExifTool, ahead: ReadAhead,
-            checker: WriteChecker, preview: bool = True) -> None:
+            checker: WriteChecker, preview: bool = True, only: frozenset[Path] | None = None) -> None:
     dry_run = result.dry_run
     if not cfg.dest.strip():
         return _abort(result, rep, "Vault destination path is empty.")
@@ -164,8 +168,10 @@ def _ingest(cfg: Config, drive_root: str, rep: Reporter, hooks: Hooks, cancel: C
     for label, files, _ in steps:
         rep.log(f"[INFO]  Found {len(files)} {label}   ({fmt_bytes(sum(f.size for f in files))})")
     to_ingest = scan.ingest_files(cfg.copy_paired_jpgs)
-    result.files_total = len(to_ingest)
-    result.bytes_total = sum(f.size for f in to_ingest)
+    copy_steps = steps if only is None else [(label, [f for f in files if f.path in only], folder)
+                                             for label, files, folder in steps]
+    result.files_total = sum(len(files) for _, files, _ in copy_steps)
+    result.bytes_total = sum(f.size for _, files, _ in copy_steps for f in files)
     rep.log(f"[INFO]  Total: {fmt_bytes(result.bytes_total)}")
     _log_not_ingested(scan, rep, cfg.copy_paired_jpgs)
     if not to_ingest:
@@ -285,7 +291,7 @@ def _ingest(cfg: Config, drive_root: str, rep: Reporter, hooks: Hooks, cancel: C
     src_md5: dict[Path, str] = {}  # image-data hash of each tagged card file, taken during the copy
     touched_days: set[Path] = set()
 
-    for label, files, folder in steps:
+    for label, files, folder in copy_steps:
         if not files:
             rep.log(f"\n[INFO]  No {label} found - skipping.", "dim")
             continue
@@ -338,6 +344,7 @@ def _ingest(cfg: Config, drive_root: str, rep: Reporter, hooks: Hooks, cancel: C
                     result.copied += 1
                 else:
                     result.failed.append(f.name)
+                    result.failed_paths.append(f.path)
             files_done[0] += 1
             rep.progress(files_done[0], result.files_total, tracker.percent, tracker.speed(), tracker.eta())
             rep.log(f"  [{fmt_bytes(tracker.done)} / {fmt_bytes(tracker.total)}]  {f.name}", "dim")
