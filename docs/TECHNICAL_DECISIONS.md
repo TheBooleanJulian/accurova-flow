@@ -279,6 +279,18 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Flow` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
 - **Verified:** built locally on Windows; launching `Accurova Flow.exe --mode none` answered `/api/health` with `app: Accurova Flow`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
 
+<a id="d45"></a>
+## D45. Local masks: source-frame geometry, applied in finish_frame, bitmaps in the cache (2026-12-27)
+
+- **Geometry** is stored as fractions of the source frame (before lens correction, perspective, straighten and crop), so a mask stays on its subject when the crop changes. `render.display_matrix` maps the displayed photo back to that frame for drawing. Lens distortion is not a homography, so Develop pauses it on screen while a mask is selected and says so; exports are not affected.
+- **Kinds.** `linear` and `radial` are computed from their params at whatever size is rendered. `brush` is rasterised from its strokes. `object_brush` and `object_lasso` snap a rough stroke or loop to the object with OpenCV GrabCut plus a guided filter: no model, no new dependency. When no edge is found, the drawn area is used and the UI says so.
+- **Bitmaps** are 8-bit PNGs at proxy size (2048 px) in `DATA_DIR/cache/<id[:2]>/<asset>_mask_<hash>.png`, written atomically, named by content and never rewritten, so undo history and virtual copies can share them. Strokes and outlines stay in `params_json`, so a cleared cache rebuilds itself. Unused bitmaps are not cleaned up yet (typically tens of KB each).
+- **Rendering.** `masks.apply` runs in `finish_frame` after portrait retouch and before lens correction, so preview, thumbnails and export share it. The adjustments are the global sliders' own maths (`render_point`), blended by the mask's alpha. They work on the rendered 8-bit frame, as retouch and LUTs do, so a negative local exposure darkens highlights but cannot recover detail the global render already clipped.
+- **1:1 zoom applies masks** to its tile: they live in the source frame, where the tile's position is known. A test compares the tile with the full-size render. Zoom still skips lens correction, perspective and retouch. Drawing happens in the fitted view only.
+- **History.** Mask changes are steps in `edit_operations`, under a `masks` key holding the changed masks before and after. Reset all removes masks; undo restores them.
+- **Sync.** Masks are not recipe settings, so Full, Adaptive, copy/paste and presets cannot carry them. Selective sync with `masks` replaces the targets' masks. Cloud sync (D38) does not include masks yet.
+- **Seam for smart masks.** `masks.create(..., kind="ai", bitmap=alpha, params={model, ...})` stores a model's alpha and everything else works unchanged. The API refuses `ai` until a model exists. A lost `ai` bitmap raises an error rather than exporting without the mask, unless the model registers in `masks.BUILDERS` to rebuild it.
+
 <a id="d44"></a>
 ## D44. Native "Learn from before/after" creates a LUT and a Learned looks preset (accepted, 2026-12-21)
 

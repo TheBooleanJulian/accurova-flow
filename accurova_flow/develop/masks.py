@@ -309,7 +309,7 @@ def _build_object_brush(source: Source, params: dict[str, Any]) -> tuple[np.ndar
     core = raster_strokes([s if s["erase"] else {**s, "feather": 0, "size": s["size"] * 0.3}
                            for s in params["strokes"]], w, h)
     widest = max(s["size"] for s in params["strokes"] if not s["erase"])
-    a, snapped = segment(_picture(source), drawn > 0.5, core > 0.5, max(2, round(widest * max(w, h) * 0.25)))
+    a, snapped = segment(_picture(source), drawn > 0.5, core > 0.5, max(2, round(widest * max(w, h) * 0.5)))
     for s in params["strokes"]:
         if s["erase"]:      # erased stays erased, even where the object would have grown back
             a = a * (1 - raster_strokes([{**s, "erase": False}], w, h))
@@ -555,15 +555,15 @@ def apply(img: np.ndarray, masks: list[dict[str, Any]] | None, region: Region | 
         e = None
         for m, r in zip(live, recipes):
             a = alpha(m, part, n, w)
-            cols = np.nonzero(a.any(axis=0))[0]
+            cols, rows = np.nonzero(a.any(axis=0))[0], np.nonzero(a.any(axis=1))[0]
             if not len(cols):
                 continue
             if e is None:
                 e = img[y:y + n].astype(np.float32) / 255
-            box = slice(cols[0], cols[-1] + 1)
-            base = e[:, box]
+            box = (slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1))   # only where the mask reaches
+            base = e[box]
             adjusted = render_point(Source(srgb_to_linear(base), 0.0, (0, 0)), r)
-            e[:, box] = base + (adjusted - base) * a[:, box, None]
+            e[box] = base + (adjusted - base) * a[box][..., None]
         if e is not None:
             out[y:y + n] = (np.clip(e, 0.0, 1.0) * 255 + 0.5).astype(np.uint8)
     return out

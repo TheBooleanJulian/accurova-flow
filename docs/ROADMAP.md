@@ -55,6 +55,7 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-13b ✅ | Develop zoom/pan with 1:1 tiles from the full-size decode | 1:1 view in under 2 s on a D850 file (sandbox, 12 MP NEF: 1.5 s first view, 0.7 s after; D850 timing with P1-20) | M |
 | P1-14 ✅ | Recipes and history tables (migration 0002), undo/redo | History survives restart | M |
 | P1-14b ? | Virtual copies (several independent recipes per photo, copies export separately as `_copyN` files, manifest copy names) ? (v0.27.0) | Each copy exports separately ? | S |
+| P1-12e ✅ (manual) | Local masks: brush, linear and radial gradients, object brush, object lasso; on/off, invert, opacity, exposure, contrast, saturation, temperature (D45). Smart masks (kind `ai`) are Phase 3 | Preview, zoom, thumbnail and export agree (tests); never synced unless chosen | L |
 | P1-12b ✅ | Develop engine v2. Part 1 ✅ (v0.10.0): HSL, colour grading wheels, clarity, texture, dehaze, vignette, grain. Part 2 ✅ (v0.11.0): crop, sharpening, noise reduction. Lens correction ✅ (v0.24.0, lensfun D23) | Golden-image tests; strip render = whole render | L |
 | P1-15 ✅ (presets; LUTs are P1-15b) | Presets and LUTs: create, categories, favourites, previews, intensity, stacking, import/export, .cube support; starter presets | Preset ≠ LUT in the data model; LUT maths tested | M |
 | P1-16 ✅ | Batch sync: Full, Selective, Adaptive (keep per-photo exposure and WB) | Crops, masks and retouches never sync unless selected | M |
@@ -78,7 +79,7 @@ Watermark renderer ? (v0.26.0); Contact sheets ? (v0.29.0); `apps/gallery` vanil
 **People (Google Photos-like) ✅ (v0.18.0):**
 - Face detection and embeddings locally (OpenCV YuNet MIT + SFace Apache-2.0, D28): background `face_scan` job, people groups with covers, rename, merge, hide, remove photo from a group, rescans only new photos.
 - **LuxSync People filter (v0.20.0, D30):** one gallery folder with an optional `_people.json` manifest (named or unnamed groups, no duplicate photos); LuxSync-v3 reads the manifest and shows face-group cards that filter the single grid for selection/download. Replaces the earlier per-person folder export.
-- Still to do: face-based culling signals (closed eyes, expression, face sharpness); person/face/skin/hair/teeth/clothing/background masks; skin smoothing with texture preservation; blemish and object removal (inpainting); eyes, teeth and hair adjustments; clothing dewrinkle that keeps texture and seams; review queue so every AI change is approved before export. Every model passes the licence check in [D11](TECHNICAL_DECISIONS.md#d11) first.
+- Still to do: face-based culling signals (closed eyes, expression, face sharpness); smart person/face/skin/hair/teeth/clothing/background masks (manual masks are done, P1-12e; smart ones plug in as kind `ai`, D45); skin smoothing with texture preservation; blemish and object removal (inpainting); eyes, teeth and hair adjustments; clothing dewrinkle that keeps texture and seams; review queue so every AI change is approved before export. Every model passes the licence check in [D11](TECHNICAL_DECISIONS.md#d11) first.
 
 ## Phase 4: cloud
 
