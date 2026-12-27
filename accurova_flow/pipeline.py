@@ -412,16 +412,20 @@ def asset_previews(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, r
         raise jobs.PermanentError(f"Original not found at {path}. Reconnect the drive and retry.")
     paths = cache_paths(ctx.settings, asset["id"])
     from .develop import edits, proxy_cache, render  # local import keeps import-time cost low
+    from .develop.masks import MissingBitmap
 
     settings = edits.recipe_for_render(conn, asset["id"])
+    local_masks = edits.masks_for_render(conn, asset["id"])
+    edited = settings is not None or bool(local_masks)
     try:
-        if settings is not None:
+        if edited:
             # Edited: thumbnails show the develop render, like Lightroom's grid.
             src = proxy_cache(ctx.settings.cache_dir).get(asset["id"], path)
-            from .develop import retouch
+            from .develop import masks, retouch
             src = dataclasses.replace(src, camera_make=asset["camera_make"], camera_model=asset["camera_model"],
                                       lens=asset["lens"], focal_length=asset["focal_length"], aperture=asset["aperture"],
-                                      faces=retouch.faces_for(conn, asset["id"]))
+                                      faces=retouch.faces_for(conn, asset["id"]),
+                                      masks=masks.ready(local_masks, ctx.settings.cache_dir, src))
             img = Image.fromarray(render.render(src, settings))
         else:
             img = imaging.open_display_image(
@@ -429,12 +433,14 @@ def asset_previews(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, r
     except imaging.DecodeError as exc:
         db.update(conn, "assets", asset["id"], {"preview_state": "failed"})
         raise jobs.PermanentError(str(exc)) from exc
+    except MissingBitmap as exc:
+        raise jobs.PermanentError(str(exc)) from exc
     imaging.save_jpeg(img, paths["preview"], ctx.settings.preview_size, quality=88)
     imaging.save_jpeg(img, paths["thumb"], ctx.settings.thumb_size, quality=80)
     db.update(conn, "assets", asset["id"], {"preview_state": "ready", "missing": 0})
-    if payload.get("edited") or settings is not None:
+    if payload.get("edited") or edited:
         # Quality scores describe the capture, so they come from the unedited image only.
-        return {"size": list(img.size), "edited": settings is not None}
+        return {"size": list(img.size), "edited": edited}
     scores = imaging.analyse(img)
     from .stacks import dhash
 

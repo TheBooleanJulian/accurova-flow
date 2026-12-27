@@ -54,6 +54,8 @@ class Source:
     aperture: float | None = None
     # Detected faces (fractions of the frame) for portrait retouch (Phase 3).
     faces: list[dict] | None = None
+    # Local masks with their bitmaps loaded (masks.ready), attached per render (D45).
+    masks: list[dict] | None = None
 
 
 def srgb_to_linear(a: np.ndarray) -> np.ndarray:

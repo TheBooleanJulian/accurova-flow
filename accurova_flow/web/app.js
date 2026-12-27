@@ -1403,7 +1403,7 @@ async function viewDevelop(projectId, assetId) {
     </div>
     <div class="dev-body">
       <div class="dev-strip" id="dv-strip"></div>
-      <div class="dev-stage" id="dv-stage"><img id="dv-img" alt=""><div class="dev-compare-layer" id="dv-compare-layer" hidden><img id="dv-before-img" alt=""><div class="dev-compare-line"></div><span class="compare__tag compare__tag--l">Before</span><span class="compare__tag compare__tag--r">After</span><input type="range" class="compare__drag" id="dv-compare-split" min="0" max="100" value="${st.compareSplit}" aria-label="Before/after split"></div><img id="dv-zoom" alt="" hidden><div class="dev-status mono" id="dv-status">Decoding RAW…</div>
+      <div class="dev-stage" id="dv-stage"><img id="dv-img" alt=""><div class="dev-compare-layer" id="dv-compare-layer" hidden><img id="dv-before-img" alt=""><div class="dev-compare-line"></div><span class="compare__tag compare__tag--l">Before</span><span class="compare__tag compare__tag--r">After</span><input type="range" class="compare__drag" id="dv-compare-split" min="0" max="100" value="${st.compareSplit}" aria-label="Before/after split"></div><img id="dv-zoom" alt="" hidden><div class="mask-overlay" id="dv-mask-ov" hidden></div><canvas class="mask-canvas" id="dv-mask-cv" hidden></canvas><div class="dev-status mono" id="dv-status">Decoding RAW…</div>
         <div class="crop-layer" id="dv-crop" hidden><div class="crop-box" id="dv-cropbox">
           <i class="crop-third crop-third--v1"></i><i class="crop-third crop-third--v2"></i><i class="crop-third crop-third--h1"></i><i class="crop-third crop-third--h2"></i>
           ${["nw", "n", "ne", "e", "se", "s", "sw", "w"].map((h) => `<b class="crop-h crop-h--${h}" data-h="${h}"></b>`).join("")}</div></div>
@@ -1424,6 +1424,15 @@ async function viewDevelop(projectId, assetId) {
         <h3 class="dev-h3row">Presets <span><button class="btn btn--sm btn--ghost" id="dv-savepreset" title="Save this photo's settings as a preset">Save…</button></span></h3>
         <div class="dev-slider" title="How strongly a preset is applied"><label for="dv-amount">Amount</label><input type="range" id="dv-amount" min="0" max="150" step="5" value="100"><span class="mono dev-num" id="dv-amount-num" style="border:0">100%</span></div>
         <div class="dev-presets" id="dv-presets"></div>
+        <h3 class="dev-h3row">Masks <span><button class="btn btn--sm btn--ghost" id="dv-mask-show" title="Show where the selected mask applies (O)">Show</button></span></h3>
+        <div class="mask-add" id="dv-mask-add">
+          <button class="btn btn--sm" data-mask-add="brush" title="Paint a mask (K)">Brush</button>
+          <button class="btn btn--sm" data-mask-add="linear" title="Linear gradient (M)">Linear</button>
+          <button class="btn btn--sm" data-mask-add="radial" title="Radial gradient (Shift+M)">Radial</button>
+          <button class="btn btn--sm" data-mask-add="object_brush" title="Paint roughly over an object; the mask snaps to its edges">Object brush</button>
+          <button class="btn btn--sm" data-mask-add="object_lasso" title="Draw a loop around an object; the mask snaps to its edges">Object lasso</button></div>
+        <div id="dv-mask-list"></div>
+        <div id="dv-mask-edit" hidden></div>
         <div id="dv-sliders"></div>
         <h3>Tone curve</h3>
         <canvas id="dv-curve" width="512" height="512" class="dev-curve" title="Drag points. Click to add. Double-click a point to remove it."></canvas>
@@ -1809,6 +1818,7 @@ async function viewDevelop(projectId, assetId) {
       r.closest(".dev-slider").classList.toggle("is-changed", st.settings[key] !== spec.default);
     }
     drawWarp();
+    renderMasks();
     for (const [title, list] of SLIDER_GROUPS) {
       const changed = list.some(([key]) => sl[key] && st.settings[key] !== sl[key].default) || (title === "White balance" && !!st.settings.kelvin)
         || (title === "Geometry" && isCropped(st.settings));
@@ -1830,6 +1840,7 @@ async function viewDevelop(projectId, assetId) {
 
   // ---- rendering: at most one request in flight; the latest settings always win
   async function rerender() {
+    drawMask(); refreshOverlay();
     if (st.inflight) { st.dirty = true; return; }
     st.inflight = true; st.dirty = false;
     const a = assets[idx];
@@ -1840,6 +1851,7 @@ async function viewDevelop(projectId, assetId) {
         const dpr = window.devicePixelRatio || 1;
         const z = await api(`/api/assets/${a.id}/zoom`, { method: "POST", body: {
           settings: st.before ? { crop: st.settings.crop, rotate: st.settings.rotate } : st.settings,
+          copy_id: st.copyId, before: st.before, masks: maskChanges(),
           cx: st.zoom.cx, cy: st.zoom.cy, scale: st.zoom.scale,
           width: Math.min(4096, Math.round(stage.clientWidth * dpr)), height: Math.min(4096, Math.round(stage.clientHeight * dpr)) } });
         if (!st.alive || assets[idx].id !== a.id || !st.zoom) return;
@@ -1850,7 +1862,7 @@ async function viewDevelop(projectId, assetId) {
           + `${z.decode_ms > 300 ? ` · full-size decode ${(z.decode_ms / 1000).toFixed(1)} s` : ""} · ${z.render_ms} ms · Z or Esc to fit`;
         return;
       }
-      const shown = st.cropping ? { ...st.settings, crop: [0, 0, 1, 1] } : st.settings;
+      const shown = shownSettings(), paused = lensPaused();
       const wantBefore = st.compare && !st.cropping && !st.before;
       const beforeReq = wantBefore
         ? ((st.beforeCache && st.beforeCache.id === a.id && st.beforeCache.width === width)
@@ -1859,14 +1871,15 @@ async function viewDevelop(projectId, assetId) {
               .then((r) => ({ id: a.id, width, image: r.image })))
         : Promise.resolve(null);
       const [out, bOut] = await Promise.all([
-        api(`/api/assets/${a.id}/render`, { method: "POST", body: { settings: shown, width, before: st.before && !st.cropping } }),
+        api(`/api/assets/${a.id}/render`, { method: "POST", body: { settings: shown, width, before: st.before && !st.cropping, copy_id: st.copyId, masks: maskChanges() } }),
         beforeReq,
       ]);
       if (!st.alive || assets[idx].id !== a.id) return;
       if (bOut) { st.beforeCache = bOut; setBeforeImage(bOut.image); } else { st.beforeReady = false; }
+      mk.frame = { m: out.to_source, inv: inv3(out.to_source), w: out.full_size[0], h: out.full_size[1] };
       $("#dv-img").src = out.image;
       placeCompareLayer();
-      $("#dv-status").textContent = `${st.before ? "BEFORE · " : ""}${out.render_ms} ms · baseline ${out.baseline_ev >= 0 ? "+" : ""}${out.baseline_ev.toFixed(2)} EV`;
+      $("#dv-status").textContent = `${st.before ? "BEFORE · " : ""}${out.render_ms} ms · baseline ${out.baseline_ev >= 0 ? "+" : ""}${out.baseline_ev.toFixed(2)} EV${paused ? " · lens correction paused while a mask is selected" : ""}`;
       drawHistogram(out.histogram);
       st.scope = { data: Uint8Array.from(atob(out.scope), (c) => c.charCodeAt(0)), size: out.scope_size };
       if (out.as_shot_kelvin !== st.asShot) { st.asShot = out.as_shot_kelvin; syncControls(); } else drawWarp();
@@ -1890,6 +1903,7 @@ async function viewDevelop(projectId, assetId) {
   function applyMeta(meta) {
     st.meta = { ...st.meta, ...meta };
     st.settings = meta.settings;
+    if (mk.sel && !maskById(mk.sel)) { mk.sel = null; mk.tool = null; }
     if (meta.recipe_id !== undefined) st.copyId = meta.recipe_id;
     syncControls();
   }
@@ -1921,6 +1935,7 @@ async function viewDevelop(projectId, assetId) {
     $("#dv-before").classList.remove("is-active"); $("#dv-compare").classList.remove("is-active");
     if ($("#dv-compare-layer")) $("#dv-compare-layer").hidden = true;
     st.copyId = null;
+    Object.assign(mk, { sel: null, tool: null, live: {}, frame: null, drag: null, pending: [] });
     st.meta = await api(`/api/assets/${a.id}/recipe`);
     st.settings = st.meta.settings;
     st.asShot = null; st.scope = null; setPicking(false);
@@ -1929,6 +1944,344 @@ async function viewDevelop(projectId, assetId) {
     syncCopyOptions();
     rerender();
   }
+
+  // ---- local masks: drawn on the fitted photo, kept as fractions of the source frame so a crop doesn't move them
+  const mk = { sel: null, tool: null, show: false, erase: false, size: 8, feather: 50, live: {}, frame: null, drag: null,
+    hover: null, pending: [], chain: Promise.resolve(), overlayBusy: false, overlayDirty: false, overlayUrl: null, editKey: null };
+  const isBrush = (kind) => kind === "brush" || kind === "object_brush";
+  const maskList = () => (st.meta && st.meta.masks) || [];
+  const maskById = (id) => maskList().find((m) => m.id === id) || null;
+  // A mask as it looks right now, including slider and handle moves that are not saved yet.
+  const maskNow = (id) => {
+    const m = maskById(id), l = mk.live[id];
+    return m && l ? { ...m, ...l, adjustments: { ...m.adjustments, ...(l.adjustments || {}) } } : m;
+  };
+  const maskChanges = () => Object.entries(mk.live).map(([id, c]) => ({ id, ...c }));
+  const maskOn = () => !!(mk.tool && st.settings && !st.zoom && !st.cropping && !st.before && !st.picking);
+  // Lens distortion bends the frame, so it pauses while a mask is drawn; crop, angle and perspective stay.
+  const lensPaused = () => maskOn() && !!(st.settings.lens_distortion || st.settings.lens_ca);
+  const shownSettings = () => (st.cropping ? { ...st.settings, crop: [0, 0, 1, 1] }
+    : lensPaused() ? { ...st.settings, lens_distortion: 0, lens_ca: 0 } : st.settings);
+
+  // Saves run one after another, so quick strokes, undo and copy switches never overtake each other.
+  const queueMask = (fn) => (mk.chain = mk.chain.then(fn).catch((err) => toast(err.message, true)));
+  async function sendMask(aid, path, method, body) {
+    const meta = await api(`/api/assets/${aid}/masks${path}`, { method, body });
+    const a = assets.find((x) => x.id === aid);
+    if (a) { a.has_recipe = 1; a._v = Date.now(); }
+    if (st.alive && assets[idx].id === aid) { applyMeta(meta); syncCopyOptions(); }
+    if (meta.snapped === false) toast("No clear object edge there, so the mask is the area you drew.");
+    return meta;
+  }
+  function setLive(id, changes) {
+    const old = mk.live[id] || {};
+    mk.live[id] = { ...old, ...changes, ...(changes.adjustments ? { adjustments: { ...old.adjustments, ...changes.adjustments } } : {}) };
+  }
+  function saveMask(id, changes) {
+    const aid = assets[idx].id;
+    if (!changes.params || !isBrush(maskById(id).kind)) setLive(id, changes);
+    const sent = mk.live[id];
+    return queueMask(async () => {
+      try { await sendMask(aid, `/${id}`, "PATCH", changes); }
+      finally { if (mk.live[id] === sent) delete mk.live[id]; renderMasks(); rerender(); }
+    });
+  }
+  function createMask(tool, params, done) {
+    const aid = assets[idx].id;
+    return queueMask(async () => {
+      try {
+        const meta = await sendMask(aid, "", "POST", { kind: tool.kind, params, copy_id: st.copyId });
+        tool.id = meta.mask_id;
+        if (mk.tool === tool) mk.sel = tool.id;
+      } finally { if (done) done(); renderMasks(); rerender(); }
+    });
+  }
+  function addStroke(stroke) {
+    const aid = assets[idx].id, tool = mk.tool;
+    mk.pending.push(stroke);
+    const done = () => { mk.pending = mk.pending.filter((s) => s !== stroke); };
+    queueMask(async () => {
+      const saved = tool.id && assets[idx].id === aid ? maskById(tool.id)?.params.strokes : tool.strokes;
+      let meta;
+      try {
+        meta = tool.id && saved
+          ? await sendMask(aid, `/${tool.id}`, "PATCH", { params: { strokes: [...saved, stroke] } })
+          : await sendMask(aid, "", "POST", { kind: tool.kind, params: { strokes: [stroke] }, copy_id: st.copyId });
+        tool.id = meta.mask_id;
+        tool.strokes = meta.masks.find((m) => m.id === tool.id).params.strokes;
+        if (mk.tool === tool) mk.sel = tool.id;
+      } finally { done(); renderMasks(); rerender(); }
+    });
+  }
+  function useMaskTool(kind) {        // start a new mask
+    if (st.cropping) cropCancel();
+    setPicking(false);
+    if (st.before) $("#dv-before").click();
+    mk.tool = { kind, id: null }; mk.sel = null; mk.erase = false;
+    renderMasks();
+    if (st.zoom) setZoom("fit"); else rerender();
+  }
+  function selectMask(id) {
+    const m = id && maskById(id);
+    mk.sel = m ? id : null;
+    mk.tool = m ? { kind: m.kind, id, strokes: m.params.strokes } : null;
+    mk.erase = false; mk.drag = null;
+    renderMasks();
+    if (m && st.zoom) setZoom("fit"); else rerender();
+  }
+  function deleteMask(id) {
+    const aid = assets[idx].id;
+    if (mk.sel === id) selectMask(null);
+    queueMask(async () => { await sendMask(aid, `/${id}`, "DELETE"); delete mk.live[id]; rerender(); });
+  }
+
+  const hom = (m, [x, y]) => {
+    const w = m[2][0] * x + m[2][1] * y + m[2][2];
+    return [(m[0][0] * x + m[0][1] * y + m[0][2]) / w, (m[1][0] * x + m[1][1] * y + m[1][2]) / w];
+  };
+  const inv3 = ([[a, b, c], [d, e, f], [g, h, i]]) => {
+    const A = e * i - f * h, B = f * g - d * i, C = d * h - e * g, det = a * A + b * B + c * C;
+    return [[A, c * h - b * i, b * f - c * e], [B, a * i - c * g, c * d - a * f], [C, b * g - a * h, a * e - b * d]].map((r) => r.map((v) => v / det));
+  };
+  const mcv = $("#dv-mask-cv");
+  const toScreen = (p) => { const [x, y] = hom(mk.frame.inv, p); return [x * mcv.clientWidth, y * mcv.clientHeight]; };
+  const toSource = (e) => { const r = mcv.getBoundingClientRect(); return hom(mk.frame.m, [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]); };
+  const longEdge = () => Math.max(mk.frame.w, mk.frame.h);
+  const near = (p, e) => { const r = mcv.getBoundingClientRect(), s = toScreen(p); return Math.hypot(s[0] - e.clientX + r.left, s[1] - e.clientY + r.top) < 14; };
+  // Screen pixels per source pixel around a source point.
+  const scaleAt = ([x, y]) => { const d = longEdge() * 0.01, a = toScreen([x, y]), b = toScreen([x + d / mk.frame.w, y]); return Math.hypot(b[0] - a[0], b[1] - a[1]) / d; };
+  function radialPoints(p) {
+    const { w, h } = mk.frame, a = p.angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    const at = (u, v) => [p.cx + (u * p.rx * w * c - v * p.ry * h * s) / w, p.cy + (u * p.rx * w * s + v * p.ry * h * c) / h];
+    return { at, centre: at(0, 0), rx: at(1, 0), ry: at(0, 1) };
+  }
+
+  function placeOver(el) {
+    const im = img();
+    Object.assign(el.style, { left: `${im.offsetLeft}px`, top: `${im.offsetTop}px`, width: `${im.offsetWidth}px`, height: `${im.offsetHeight}px` });
+  }
+  function drawMask() {
+    const on = maskOn() && !!mk.frame && img().offsetWidth > 0;
+    mcv.hidden = !on;
+    if (!on) return;
+    placeOver(mcv);
+    const dpr = window.devicePixelRatio || 1, g = mcv.getContext("2d"), css = getComputedStyle(document.documentElement);
+    const token = (n) => css.getPropertyValue(n).trim();
+    mcv.width = Math.round(mcv.clientWidth * dpr); mcv.height = Math.round(mcv.clientHeight * dpr);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.lineCap = g.lineJoin = "round";
+    const path = (pts, close) => { g.beginPath(); pts.map(toScreen).forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); if (close) g.closePath(); };
+    // Two passes, dark then bright, so lines read on any photo.
+    const line = (pts, close, dash = []) => {
+      path(pts, close);
+      g.setLineDash([]); g.lineWidth = 3; g.strokeStyle = token("--scrim"); g.stroke();
+      g.setLineDash(dash); g.lineWidth = 1.5; g.strokeStyle = token("--cyan"); g.stroke(); g.setLineDash([]);
+    };
+    const handle = (p) => {
+      const [x, y] = toScreen(p);
+      g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2);
+      g.fillStyle = token("--on-accent"); g.fill(); g.lineWidth = 2; g.strokeStyle = token("--cyan"); g.stroke();
+    };
+    const kind = mk.tool.kind, m = maskNow(mk.sel), d = mk.drag;
+    if (isBrush(kind)) {
+      [...mk.pending, d && d.stroke].filter(Boolean).forEach((s) => {
+        g.globalAlpha = 0.4; g.lineWidth = Math.max(1, s.size * longEdge() * scaleAt(s.points[0]));
+        g.strokeStyle = token(s.erase ? "--ink-muted" : "--magenta");
+        path(s.points.length > 1 ? s.points : [s.points[0], s.points[0]]); g.stroke(); g.globalAlpha = 1;
+      });
+      if (mk.hover) {
+        const [x, y] = toScreen(mk.hover), r = mk.size / 200 * longEdge() * scaleAt(mk.hover);
+        for (const [w, c] of [[3, "--scrim"], [1.5, mk.erase ? "--ink-muted" : "--cyan"]]) {
+          g.beginPath(); g.arc(x, y, Math.max(1, r), 0, Math.PI * 2); g.lineWidth = w; g.strokeStyle = token(c); g.stroke();
+        }
+      }
+    } else if (kind === "object_lasso") {
+      const pts = d ? d.points : m && m.params.points;
+      if (pts && pts.length > 1) line(pts, !d, [5, 4]);
+    } else {
+      const p = d && d.params ? d.params : m && m.params;
+      if (p && kind === "linear") {
+        const { w, h } = mk.frame, a = [p.x0, p.y0], b = [p.x1, p.y1], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        const dx = (b[0] - a[0]) * w, dy = (b[1] - a[1]) * h, n = Math.hypot(dx, dy) || 1, L = longEdge() * 2;
+        const across = ([x, y]) => [[x - dy / n * L / w, y + dx / n * L / h], [x + dy / n * L / w, y - dx / n * L / h]];
+        line(across(a)); line(across(mid), false, [5, 4]); line(across(b)); line([a, b]);
+        [a, mid, b].forEach(handle);
+      } else if (p) {
+        const r = radialPoints(p), ring = (k) => Array.from({ length: 72 }, (_, i) => r.at(k * Math.cos(i * Math.PI / 36), k * Math.sin(i * Math.PI / 36)));
+        line(ring(1), true);
+        if (p.feather > 0 && p.feather < 100) line(ring(1 - p.feather / 100), true, [5, 4]);
+        [r.centre, r.rx, r.ry].forEach(handle);
+      }
+    }
+  }
+
+  // Where the selected mask applies, tinted over the photo: when asked for, and while it has no effect to see yet.
+  async function refreshOverlay() {
+    const box = $("#dv-mask-ov"), m = maskNow(mk.sel);
+    if (!maskOn() || !m || !(mk.show || !Object.values(m.adjustments).some(Boolean))) { box.hidden = true; return; }
+    if (mk.overlayBusy) { mk.overlayDirty = true; return; }
+    mk.overlayBusy = true; mk.overlayDirty = false;
+    const aid = assets[idx].id;
+    try {
+      const r = await fetch(`/api/assets/${aid}/masks/overlay`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mask_id: m.id, settings: shownSettings(), copy_id: st.copyId, masks: maskChanges(), width: 1024 }) });
+      if (r.ok && st.alive && assets[idx].id === aid && mk.sel === m.id && maskOn()) {
+        const url = URL.createObjectURL(await r.blob());
+        box.style.maskImage = box.style.webkitMaskImage = `url(${url})`;
+        if (mk.overlayUrl) URL.revokeObjectURL(mk.overlayUrl);
+        mk.overlayUrl = url;
+        placeOver(box); box.hidden = false;
+      }
+    } finally {
+      mk.overlayBusy = false;
+      if (mk.overlayDirty && st.alive) refreshOverlay();
+    }
+  }
+
+  const MASK_HINT = {
+    brush: "Paint on the photo. Hold Alt to erase.", linear: "Drag on the photo: full effect at the start, none at the end.",
+    radial: "Drag outwards from the centre of the area.",
+    object_brush: "Paint roughly over one object. The mask snaps to its edges after each stroke. Hold Alt to erase.",
+    object_lasso: "Draw a loose loop around one object. The mask snaps to its edges.",
+  };
+  const maskSlider = (key, label, min, max, step, title) => `<div class="dev-slider" data-mkey="${key}">
+    <label title="${title || "Double-click to reset"}">${label}</label><input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}"><input class="input input--mono dev-num" aria-label="${label} value"></div>`;
+  function maskValue(key) {
+    if (key === "brush_size") return mk.size;
+    if (key === "brush_feather") return mk.feather;
+    const m = maskNow(mk.sel);
+    return key === "opacity" ? m.opacity : key === "feather" ? m.params.feather : m.adjustments[key];
+  }
+  function renderMasks() {
+    if (!st.meta) return;
+    $("#dv-mask-add").querySelectorAll("button").forEach((b) => b.classList.toggle("is-active", !!mk.tool && !mk.tool.id && mk.tool.kind === b.dataset.maskAdd));
+    $("#dv-mask-show").classList.toggle("is-active", mk.show);
+    $("#dv-mask-list").innerHTML = maskList().map((s) => maskNow(s.id)).map((m) => `<div class="mask-row ${m.id === mk.sel ? "is-selected" : ""} ${m.enabled ? "" : "is-off"}" data-id="${m.id}">
+      <input type="checkbox" data-act="on" ${m.enabled ? "checked" : ""} title="Mask on or off" aria-label="${esc(m.name)} on or off">
+      <button class="mask-name" data-act="select" title="Select this mask">${esc(m.name)}</button>
+      <button class="btn btn--sm btn--ghost dev-mini ${m.invert ? "is-active" : ""}" data-act="invert" aria-pressed="${m.invert}" title="Apply everywhere except this area">Invert</button>
+      <button class="btn btn--sm btn--ghost dev-mini" data-act="delete" title="Delete this mask (undo brings it back)">Delete</button></div>`).join("");
+    const box = $("#dv-mask-edit"), m = maskNow(mk.sel), kind = mk.tool && mk.tool.kind;
+    box.hidden = !kind;
+    const key = kind ? `${kind}:${m ? m.id : ""}` : null;
+    if (key !== mk.editKey) {
+      mk.editKey = key;
+      const ranges = st.meta.sliders;
+      box.innerHTML = !kind ? "" : `<p class="muted dev-note">${MASK_HINT[kind]}</p>`
+        + (isBrush(kind) ? maskSlider("brush_size", "Brush size", 0.5, 50, 0.5, "[ and ] change it") + (kind === "brush" ? maskSlider("brush_feather", "Brush edge", 0, 100, 1, "Softness of the next strokes") : "")
+          + `<div class="row mask-tools"><button class="btn btn--sm btn--ghost" id="dv-mask-erase" title="Erase from the mask (or hold Alt)">Erase</button></div>` : "")
+        + (m ? (kind === "radial" ? maskSlider("feather", "Feather", 0, 100, 1) : "") + maskSlider("opacity", "Opacity", 0, 100, 1)
+          + [["exposure", "Exposure"], ["contrast", "Contrast"], ["saturation", "Saturation"], ["temperature", "Temp"]]
+            .map(([k, l]) => maskSlider(k, l, ranges[k].min, ranges[k].max, FINE_KEYS[k] ? FINE_KEYS[k][0] : 1)).join("") : "");
+      if ($("#dv-mask-erase")) $("#dv-mask-erase").onclick = () => { mk.erase = !mk.erase; renderMasks(); drawMask(); };
+    }
+    if ($("#dv-mask-erase")) $("#dv-mask-erase").classList.toggle("is-active", mk.erase);
+    box.querySelectorAll("[data-mkey]").forEach((row) => {
+      const k = row.dataset.mkey, v = maskValue(k), [r, n] = row.querySelectorAll("input");
+      r.value = v; n.value = k === "exposure" ? Number(v).toFixed(2) : v;
+      row.classList.toggle("is-changed", k in st.meta.sliders && v !== 0);
+    });
+  }
+  const maskChange = (key, v) => (key === "opacity" ? { opacity: v } : key === "feather" ? { params: { ...maskNow(mk.sel).params, feather: v } } : { adjustments: { [key]: v } });
+  function setMaskValue(key, v, save) {
+    if (Number.isNaN(v)) { renderMasks(); return; }
+    if (key.startsWith("brush_")) {
+      if (key === "brush_size") mk.size = Math.max(0.5, Math.min(50, v)); else mk.feather = Math.max(0, Math.min(100, Math.round(v)));
+      renderMasks(); drawMask();
+      return;
+    }
+    if (save) { saveMask(mk.sel, maskChange(key, v)); return; }
+    setLive(mk.sel, maskChange(key, v));
+    renderMasks(); rerender();
+  }
+  {
+    const box = $("#dv-mask-edit"), keyOf = (e) => e.target.closest("[data-mkey]")?.dataset.mkey;
+    box.addEventListener("input", (e) => { if (e.target.type === "range") setMaskValue(keyOf(e), Number(e.target.value), false); });
+    box.addEventListener("change", (e) => { if (keyOf(e)) setMaskValue(keyOf(e), Number(e.target.value), true); });
+    box.addEventListener("dblclick", (e) => {
+      const k = keyOf(e);
+      if (k && e.target.type !== "text") setMaskValue(k, { brush_size: 8, brush_feather: 50, feather: 50, opacity: 100 }[k] ?? 0, true);
+    });
+    $("#dv-mask-add").onclick = (e) => {
+      const kind = e.target.closest("[data-mask-add]")?.dataset.maskAdd;
+      if (!kind) return;
+      if (mk.tool && !mk.tool.id && mk.tool.kind === kind) selectMask(null); else useMaskTool(kind);
+    };
+    $("#dv-mask-show").onclick = () => { mk.show = !mk.show; renderMasks(); refreshOverlay(); };
+    $("#dv-mask-list").onclick = (e) => {
+      const id = e.target.closest(".mask-row")?.dataset.id, act = e.target.closest("[data-act]")?.dataset.act;
+      if (!id || !act) return;
+      if (act === "select") selectMask(mk.sel === id ? null : id);
+      else if (act === "delete") deleteMask(id);
+      else saveMask(id, act === "on" ? { enabled: e.target.checked } : { invert: !maskNow(id).invert });
+    };
+  }
+
+  mcv.onpointerdown = (e) => {
+    if (e.button !== 0 || !mk.frame) return;
+    e.preventDefault();
+    const p = toSource(e), tool = mk.tool, m = maskNow(mk.sel);
+    if (isBrush(tool.kind)) {
+      const erase = mk.erase || e.altKey;
+      if (erase && !tool.id && !mk.pending.length) { toast("Paint before you erase."); return; }
+      mk.drag = { stroke: { points: [p], size: mk.size / 100, feather: tool.kind === "brush" ? mk.feather : 0, erase } };
+    } else if (tool.kind === "object_lasso") mk.drag = { points: [p] };
+    else if (!tool.id) mk.drag = { from: p, params: null };
+    else if (m) {
+      const q = m.params, r = tool.kind === "radial" ? radialPoints(q) : null;
+      const spots = r ? { rx: r.rx, ry: r.ry, move: r.centre }
+        : { start: [q.x0, q.y0], end: [q.x1, q.y1], move: [(q.x0 + q.x1) / 2, (q.y0 + q.y1) / 2] };
+      const hit = Object.keys(spots).find((k) => near(spots[k], e));
+      if (!hit) return;
+      mk.drag = { from: p, handle: hit, start: q, params: q };
+    } else return;
+    mcv.setPointerCapture(e.pointerId);
+    drawMask();
+  };
+  mcv.onpointermove = (e) => {
+    if (!mk.frame || !mk.tool) return;
+    const p = toSource(e), d = mk.drag, { w, h } = mk.frame;
+    mk.hover = p;
+    if (d) {
+      const apart = (a) => Math.hypot((p[0] - a[0]) * w, (p[1] - a[1]) * h) / longEdge();
+      const pts = d.stroke ? d.stroke.points : d.points;
+      if (pts) {
+        if (apart(pts[pts.length - 1]) > (d.stroke ? Math.max(0.001, d.stroke.size * 0.1) : 0.003) && pts.length < 2000) pts.push(p);
+      } else if (mk.tool.kind === "linear") {
+        const s = d.start, dx = p[0] - d.from[0], dy = p[1] - d.from[1];
+        d.params = !d.handle ? { x0: d.from[0], y0: d.from[1], x1: p[0], y1: p[1] }
+          : d.handle === "start" ? { ...s, x0: p[0], y0: p[1] } : d.handle === "end" ? { ...s, x1: p[0], y1: p[1] }
+          : { x0: s.x0 + dx, y0: s.y0 + dy, x1: s.x1 + dx, y1: s.y1 + dy };
+      } else {
+        const s = d.start || { cx: d.from[0], cy: d.from[1], angle: 0, feather: 50 };
+        const dx = (p[0] - s.cx) * w, dy = (p[1] - s.cy) * h, a = s.angle * Math.PI / 180;
+        if (!d.handle) d.params = { ...s, rx: Math.max(0.005, Math.abs(dx) / w), ry: Math.max(0.005, Math.abs(dy) / h) };
+        else if (d.handle === "move") d.params = { ...s, cx: s.cx + p[0] - d.from[0], cy: s.cy + p[1] - d.from[1] };
+        else if (d.handle === "rx") d.params = { ...s, rx: Math.max(0.005, Math.hypot(dx, dy) / w), angle: Math.round(Math.atan2(dy, dx) * 1800 / Math.PI) / 10 };
+        else d.params = { ...s, ry: Math.max(0.005, Math.abs(dy * Math.cos(a) - dx * Math.sin(a)) / h) };
+      }
+      if (d.handle) { setLive(mk.sel, { params: d.params }); rerender(); }
+    }
+    drawMask();
+  };
+  const endMaskDrag = (e, cancelled) => {
+    const d = mk.drag, tool = mk.tool;
+    mk.drag = null;
+    if (!d || !tool || cancelled) { drawMask(); return; }
+    const moved = d.from && Math.hypot((d.params ? toSource(e)[0] - d.from[0] : 0) * mk.frame.w, (d.params ? toSource(e)[1] - d.from[1] : 0) * mk.frame.h) / longEdge() > 0.005;
+    if (d.stroke) addStroke(d.stroke);
+    else if (d.points) {
+      if (d.points.length < 3) toast("Draw a loop around the object.");
+      else if (tool.id) saveMask(tool.id, { params: { points: d.points } });
+      else createMask(tool, { points: d.points });
+    } else if (d.handle) { if (moved) saveMask(mk.sel, { params: d.params }); }
+    else if (moved) createMask(tool, d.params);
+    drawMask();
+  };
+  mcv.onpointerup = (e) => endMaskDrag(e, false);
+  mcv.onpointercancel = (e) => endMaskDrag(e, true);
+  mcv.onpointerleave = () => { if (!mk.drag) { mk.hover = null; drawMask(); } };
+  img().addEventListener("load", () => { drawMask(); if (!$("#dv-mask-ov").hidden) placeOver($("#dv-mask-ov")); });
 
   // ---- slider events
   $("#dv-sliders").addEventListener("input", (e) => {
@@ -1982,6 +2335,7 @@ async function viewDevelop(projectId, assetId) {
   $("#dv-asshot").onclick = () => { st.settings = { ...st.settings, kelvin: null }; save({ kelvin: null }, "kelvin"); rerender(); };
   function setPicking(on) {
     st.picking = on;
+    drawMask();
     $("#dv-stage").classList.toggle("is-picking", on);
     $("#dv-pick").classList.toggle("is-active", on);
     if (on) $("#dv-status").textContent = "Click a neutral grey or white. Esc cancels.";
@@ -2352,12 +2706,12 @@ async function viewDevelop(projectId, assetId) {
     const n = st.selected.size;
     const groups = [["white_balance", "White balance"], ["exposure", "Exposure"], ["tone", "Tone"], ["presence", "Presence"],
       ["curve", "Tone curve"], ["hsl", "HSL"], ["color_grading", "Colour grading"], ["color_warper", "Colour warper"], ["effects", "Vignette and grain"],
-      ["geometry", "Straightening"]];
+      ["geometry", "Straightening"], ["masks", "Masks (replaces theirs, same place in the frame)"]];
     dlg.innerHTML = `<form method="dialog"><div class="dialog__body">
         <h2 class="panel__title" style="margin:0">Sync ${esc(assets[idx].original_filename)} to ${n ? `${n} selected photo${n === 1 ? "" : "s"}` : `all ${assets.length - 1} other photos in the strip`}</h2>
         <label><input type="radio" name="mode" value="adaptive" checked> <strong>Adaptive</strong>: the look (tone, colour, curve, warper); each photo keeps its own exposure and white balance</label>
         <label style="padding-left:24px"><input type="checkbox" name="match"> and match each photo's brightness to this one</label>
-        <label><input type="radio" name="mode" value="full"> <strong>Full</strong>: everything except straightening</label>
+        <label><input type="radio" name="mode" value="full"> <strong>Full</strong>: everything except geometry, lens correction, masks and retouching</label>
         <label><input type="radio" name="mode" value="selective"> <strong>Selective</strong>: only these</label>
         <div class="dev-checks" style="padding-left:24px">${groups.map(([g, l]) => `<label><input type="checkbox" name="g" value="${g}"> ${l}</label>`).join("")}</div>
         <p class="muted" style="margin:0">Each photo gets its own undoable history step. Ctrl+click photos in the strip to choose them.</p>
@@ -2381,7 +2735,7 @@ async function viewDevelop(projectId, assetId) {
 
   // ---- buttons and keys
   const copyQuery = () => (st.copyId ? `?copy_id=${encodeURIComponent(st.copyId)}` : "");
-  const step = async (kind) => { applyMeta(await api(`/api/assets/${assets[idx].id}/${kind}${copyQuery()}`, { method: "POST" })); syncCopyOptions(); assets[idx]._v = Date.now(); rerender(); };
+  const step = (kind) => queueMask(async () => { mk.live = {}; applyMeta(await api(`/api/assets/${assets[idx].id}/${kind}${copyQuery()}`, { method: "POST" })); syncCopyOptions(); assets[idx]._v = Date.now(); rerender(); });
   $("#dv-undo").onclick = () => step("undo");
   $("#dv-redo").onclick = () => step("redo");
   $("#dv-before").onclick = () => {
@@ -2402,9 +2756,11 @@ async function viewDevelop(projectId, assetId) {
     try { localStorage.setItem("flow_dev_compare_split", String(st.compareSplit)); } catch (err) {}
     $("#dv-compare-layer").style.setProperty("--split", `${st.compareSplit}%`);
   };
-  $("#dv-reset").onclick = async () => { applyMeta(await api(`/api/assets/${assets[idx].id}/reset`, { method: "POST", body: { copy_id: st.copyId } })); syncCopyOptions(); rerender(); };
+  $("#dv-reset").onclick = () => queueMask(async () => { applyMeta(await api(`/api/assets/${assets[idx].id}/reset`, { method: "POST", body: { copy_id: st.copyId } })); syncCopyOptions(); rerender(); });
   $("#dv-copy-sel").onchange = async (e) => {
-    st.copyId = e.target.value || null;
+    const id = e.target.value || null;
+    await mk.chain;
+    st.copyId = id;
     await refreshMeta();
     rerender();
   };
@@ -2433,7 +2789,7 @@ async function viewDevelop(projectId, assetId) {
   const copy = () => {
     saveClipboard(st.settings);
     $("#dv-paste").disabled = false;
-    toast("Edits copied. Geometry, crops, lens correction and retouching are never copied.");
+    toast("Edits copied. Masks, geometry, crops, lens correction and retouching are never copied.");
   };
   const paste = async () => {
     if (!clipboard) return;
@@ -2483,6 +2839,12 @@ async function viewDevelop(projectId, assetId) {
     else if (st.cropping && (k === "x" || k === "X") && !ctrl) cropFlip();
     else if ((k === "r" || k === "R") && !ctrl) (st.cropping ? cropDone() : (setZoom("fit"), cropStart()));
     else if (k === "Escape" && st.picking) setPicking(false);
+    else if ((k === "k" || k === "K") && !ctrl) useMaskTool("brush");
+    else if ((k === "m" || k === "M") && !ctrl) useMaskTool(e.shiftKey ? "radial" : "linear");
+    else if ((k === "o" || k === "O") && !ctrl) $("#dv-mask-show").click();
+    else if (mk.tool && isBrush(mk.tool.kind) && (k === "[" || k === "]")) setMaskValue("brush_size", k === "]" ? mk.size * 1.2 : mk.size / 1.2, false);
+    else if (mk.sel && (k === "Delete" || k === "Backspace") && e.target.type !== "range") deleteMask(mk.sel);
+    else if (k === "Escape" && maskOn()) selectMask(null);
     else if ((k === "z" || k === "Z") && !ctrl) setZoom(st.zoom ? "fit" : 1);
     else if (k === "Escape" && st.zoom) setZoom("fit");
     else if (k === "ArrowRight" && e.target.type !== "range") open(idx + 1);
@@ -2492,9 +2854,9 @@ async function viewDevelop(projectId, assetId) {
     e.preventDefault();
   };
   document.addEventListener("keydown", onKey);
-  const onResize = () => { placeCompareLayer(); rerender(); };
+  const onResize = () => { placeCompareLayer(); if (!$("#dv-mask-ov").hidden) placeOver($("#dv-mask-ov")); rerender(); };
   window.addEventListener("resize", onResize);
-  teardown = () => { st.alive = false; document.removeEventListener("keydown", onKey); window.removeEventListener("resize", onResize); };
+  teardown = () => { st.alive = false; if (mk.overlayUrl) URL.revokeObjectURL(mk.overlayUrl); document.removeEventListener("keydown", onKey); window.removeEventListener("resize", onResize); };
 
   await Promise.all([open(idx), loadPresets(), loadLuts()]);
 }

@@ -202,6 +202,7 @@ def delete_project(conn: sqlite3.Connection, project_id: str) -> dict[str, Any]:
         conn.execute("DELETE FROM face_scans WHERE project_id = ? OR asset_id IN (" + asset_sub + ")",
                      (project_id, project_id))
         conn.execute("DELETE FROM people WHERE project_id = ?", (project_id,))
+        conn.execute(f"DELETE FROM masks WHERE recipe_id IN ({recipe_sub})", (project_id,))
         conn.execute(f"DELETE FROM edit_operations WHERE recipe_id IN ({recipe_sub})", (project_id,))
         conn.execute(f"DELETE FROM edit_recipes WHERE asset_id IN ({asset_sub})", (project_id,))
         conn.execute(f"DELETE FROM batch_assets WHERE batch_id IN ({batch_sub}) OR asset_id IN ({asset_sub})",

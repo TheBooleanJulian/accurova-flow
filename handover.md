@@ -46,6 +46,7 @@ _Last updated: 2026-12-17_
 - D9 decided vanilla JS for Phase 2 gallery. D11 face parsing approach chosen (MediaPipe Face Landmarker + Selfie Multiclass masks + landmark mouth polygon teeth; avoid CelebAMask-HQ weights).
 - Documentation: README has a screenshot table; `docs/screenshots/` and `docs/SCREENSHOTS.md` cover Dashboard, Cull, Develop, Deliver, People, Presets and Ingest (captured from v0.18.0–v0.19.0 with public-domain demo photos, no client data).
 - Culling profiles (v0.19.0): `culling.py`, migration 0011, `GET/PUT /api/culling-profiles`, Cull → Profile… dialog, sort select (Capture / Best first / Softest), rank & score on assets and in the inspector.
+- Local masks (P1-12e, D45): `develop/masks.py` + migration 0018; Develop **Masks** panel; `/api/assets/{id}/masks`; tests in `tests/test_masks.py`. Not done: smart masks (kind `ai`), painting while zoomed, cloud sync of masks, cleanup of unused mask bitmaps. Not tried on a real D850 NEF.
 - Not verified: real D850 files, a real card on a slow reader, imports of 1,000+ files, external HDD unplug (simulated in tests only).
 
 ## Next tickets
