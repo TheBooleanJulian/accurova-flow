@@ -12,9 +12,8 @@ nothing new, and a later preset replaces an earlier one's overlapping settings.
 - colour warper: the preset's node moves, scaled.
 
 Batch sync copies one photo's settings to others in three modes:
-- full: everything except geometry (straightening is per photo; crops, masks and
-  retouching too, once they exist);
-- selective: only the chosen settings or groups;
+- full: everything except geometry, lens correction, masks and retouching (they are per photo);
+- selective: only the chosen settings or groups, and masks when "masks" is chosen;
 - adaptive: the look (tone, colour, curve, warper) but each photo keeps its own exposure and
   white balance; optionally each target's exposure is matched to the source's brightness.
 """
@@ -26,12 +25,14 @@ from typing import Any
 
 from .. import db
 from . import edits
+from . import masks as M
 from . import recipe as R
 
 NON_SYNCED = ("rotate", "crop", "perspective_vertical", "perspective_horizontal",
               "lens_distortion", "lens_ca", "lens_vignette",
               "retouch_skin", "retouch_blemish", "retouch_teeth", "retouch_eyes",
               "retouch_person", "retouch_approved")  # per-photo geometry/lens/retouch never synced unless selected
+MASKS = "masks"   # not a recipe setting, so only Selective sync with this key copies masks
 ADAPTIVE_KEEP = ("exposure", "kelvin", "temperature", "tint", "rotate", "crop",
                  "perspective_vertical", "perspective_horizontal",
                  "lens_distortion", "lens_ca", "lens_vignette",
@@ -234,19 +235,24 @@ def import_json(conn: sqlite3.Connection, data: dict[str, Any]) -> dict[str, int
 def sync(conn: sqlite3.Connection, source_id: str, target_ids: list[str], mode: str,
          keys: list[str] | None = None, match_exposure: bool = False, render_source=None) -> int:
     """Copy settings from one photo to others. render_source(asset_id) -> Source is needed only
-    for match_exposure. Returns photos changed."""
+    for match_exposure. Returns photos changed.
+
+    Masks are drawn for one photo, so they are copied only when keys includes "masks". They then
+    replace the target's masks, at the same place in the frame."""
+    with_masks = mode == "selective" and MASKS in (keys or [])
     src = edits.get(conn, source_id)["settings"]
     if mode == "full":
         payload = {k: v for k, v in src.items() if k not in ("process", *NON_SYNCED)}
     elif mode == "selective":
         if not keys:
             raise InvalidPreset("Choose which settings to sync.")
-        payload = R.pick(src, keys)
+        payload = R.pick(src, [k for k in keys if k != MASKS])
     elif mode == "adaptive":
         payload = {k: v for k, v in src.items() if k not in ("process", *ADAPTIVE_KEEP)}
     else:
         raise InvalidPreset("Sync mode must be full, selective or adaptive.")
     targets = [t for t in target_ids if t != source_id]
+    source_masks = edits.masks_for_render(conn, source_id) if with_masks else []
     label = {"full": "Sync (full)", "selective": "Sync (selective)", "adaptive": "Sync (adaptive)"}[mode]
     target_mean = None
     if match_exposure and mode == "adaptive" and render_source is not None:
@@ -261,8 +267,11 @@ def sync(conn: sqlite3.Connection, source_id: str, target_ids: list[str], mode: 
         if target_mean is not None:
             new["exposure"] = _match(render_source(aid), new, target_mean)
         delta = R.diff(current, new)
-        if delta:
-            edits.apply(conn, aid, delta, label=label)
+        masks = None
+        if with_masks:
+            masks = {**{m["id"]: None for m in edits.masks_for_render(conn, aid)}, **M.copied(source_masks)}
+        if delta or masks:
+            edits.apply(conn, aid, delta, label=label, masks=masks)
             changed += 1
     return changed
 

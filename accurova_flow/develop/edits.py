@@ -11,6 +11,7 @@ import sqlite3
 from typing import Any
 
 from .. import db, jobs
+from . import masks as M
 from . import recipe as R
 
 # Saving an edit moves a photo into "editing" from these states only.
@@ -39,20 +40,20 @@ def _row(conn: sqlite3.Connection, asset_id: str, recipe_id: str | None = None) 
         (asset_id,)).fetchone()
 
 
-def _copy_summary(row: sqlite3.Row) -> dict[str, Any]:
+def _copy_summary(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
     settings = R.normalize(db.loads(row["settings_json"]))
     return {
         "id": row["id"],
         "name": row["name"] or ("Master" if not row["is_copy"] else "Copy"),
         "is_primary": not bool(row["is_copy"]),
-        "edited": not R.is_default(settings),
+        "edited": not R.is_default(settings) or bool(M.for_recipe(conn, row["id"])),
     }
 
 
 def list_copies(conn: sqlite3.Connection, asset_id: str) -> list[dict[str, Any]]:
     if not conn.execute("SELECT 1 FROM assets WHERE id = ?", (asset_id,)).fetchone():
         raise NotFound("Photo not found.")
-    return [_copy_summary(r) for r in _rows(conn, asset_id)]
+    return [_copy_summary(conn, r) for r in _rows(conn, asset_id)]
 
 
 def get(conn: sqlite3.Connection, asset_id: str, recipe_id: str | None = None) -> dict[str, Any]:
@@ -61,13 +62,13 @@ def get(conn: sqlite3.Connection, asset_id: str, recipe_id: str | None = None) -
         raise NotFound("Photo not found.")
     rows = _rows(conn, asset_id)
     row = _row(conn, asset_id, recipe_id)
-    copies = [_copy_summary(r) for r in rows]
+    copies = [_copy_summary(conn, r) for r in rows]
     if not copies:
         copies = [{"id": None, "name": "Master", "is_primary": True, "edited": False}]
-    current = _copy_summary(row) if row is not None else copies[0]
+    current = _copy_summary(conn, row) if row is not None else copies[0]
     if row is None:
         return {"settings": R.default(), "can_undo": False, "can_redo": False, "edited": False, "history": [],
-                "recipe_id": None, "copy_name": "Master", "is_primary": True, "copies": copies}
+                "masks": [], "recipe_id": None, "copy_name": "Master", "is_primary": True, "copies": copies}
     settings = R.normalize(db.loads(row["settings_json"]))
     ops = conn.execute(
         "SELECT seq, label, undone, created_at FROM edit_operations WHERE recipe_id = ? ORDER BY seq",
@@ -76,8 +77,9 @@ def get(conn: sqlite3.Connection, asset_id: str, recipe_id: str | None = None) -
         "settings": settings,
         "can_undo": any(not o["undone"] for o in ops),
         "can_redo": any(o["undone"] for o in ops),
-        "edited": not R.is_default(settings),
+        "edited": current["edited"],
         "history": [dict(o) for o in ops[-50:]],
+        "masks": [M.public(m) for m in M.for_recipe(conn, row["id"])],
         "recipe_id": row["id"],
         "copy_name": current["name"],
         "is_primary": current["is_primary"],
@@ -128,6 +130,8 @@ def create_copy(conn: sqlite3.Connection, asset_id: str, from_recipe_id: str | N
             "id": rid, "asset_id": asset_id, "process_version": R.PROCESS_VERSION,
             "settings_json": db.dumps(source_settings), "name": label, "is_copy": 1,
             "created_at": now, "updated_at": now})
+        if source is not None:
+            M.store(conn, rid, M.copied(M.for_recipe(conn, source["id"])))
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
@@ -155,6 +159,7 @@ def delete_copy(conn: sqlite3.Connection, asset_id: str, recipe_id: str) -> dict
         raise R.InvalidRecipe("The primary recipe can't be deleted; rename it or delete a copy instead.")
     conn.execute("BEGIN IMMEDIATE")
     try:
+        conn.execute("DELETE FROM masks WHERE recipe_id = ?", (row["id"],))
         conn.execute("DELETE FROM edit_operations WHERE recipe_id = ?", (row["id"],))
         conn.execute("DELETE FROM edit_recipes WHERE id = ?", (row["id"],))
         conn.execute("COMMIT")
@@ -179,21 +184,28 @@ def _after_change(conn: sqlite3.Connection, asset_id: str) -> None:
 
 
 def apply(conn: sqlite3.Connection, asset_id: str, changes: dict[str, Any], label: str | None = None,
-          recipe_id: str | None = None) -> dict[str, Any]:
-    """Merge changes into the recipe and record one history step. No-op changes record nothing."""
+          recipe_id: str | None = None, masks: dict[str, dict[str, Any] | None] | None = None) -> dict[str, Any]:
+    """Merge changes into the recipe and record one history step. No-op changes record nothing.
+
+    masks are new mask states by id (None deletes), recorded in the same step as "masks"."""
     current = get(conn, asset_id, recipe_id)["settings"]
     new = R.normalize(changes, base=current)
     delta = R.diff(current, new)
-    if not delta:
+    if not delta and not masks:
         return get(conn, asset_id, recipe_id)
+    before, after = {k: current[k] for k in delta}, dict(delta)
     conn.execute("BEGIN IMMEDIATE")
     try:
         rid = _store(conn, asset_id, new, recipe_id)
+        if masks:
+            old = {m["id"]: m for m in M.for_recipe(conn, rid)}
+            before["masks"], after["masks"] = {i: old.get(i) for i in masks}, masks
+            M.store(conn, rid, masks)
         conn.execute("DELETE FROM edit_operations WHERE recipe_id = ? AND undone = 1", (rid,))  # drop redo branch
         seq = conn.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM edit_operations WHERE recipe_id = ?", (rid,)).fetchone()[0]
         db.insert(conn, "edit_operations", {
             "id": db.new_id(), "recipe_id": rid, "seq": seq, "label": label or ", ".join(sorted(delta)),
-            "before_json": db.dumps({k: current[k] for k in delta}), "after_json": db.dumps(delta),
+            "before_json": db.dumps(before), "after_json": db.dumps(after),
             "undone": 0, "created_at": db.now_iso()})
         _after_change(conn, asset_id)
         conn.execute("COMMIT")
@@ -217,8 +229,11 @@ def _step(conn: sqlite3.Connection, asset_id: str, undo: bool, recipe_id: str | 
         return get(conn, asset_id, row["id"])
     current = R.normalize(db.loads(row["settings_json"]))
     patch = db.loads(op["before_json"] if undo else op["after_json"])
+    masks = patch.pop("masks", None)
     conn.execute("BEGIN IMMEDIATE")
     try:
+        if masks:
+            M.store(conn, row["id"], masks)
         _store(conn, asset_id, R.normalize(patch, base=current), row["id"])
         conn.execute("UPDATE edit_operations SET undone = ? WHERE id = ?", (1 if undo else 0, op["id"]))
         _after_change(conn, asset_id)
@@ -239,11 +254,12 @@ def redo(conn: sqlite3.Connection, asset_id: str, recipe_id: str | None = None) 
 
 def reset(conn: sqlite3.Connection, asset_id: str, keys: list[str] | None = None,
           recipe_id: str | None = None) -> dict[str, Any]:
-    """Reset named settings (or groups), or everything. Recorded in history, so it can be undone."""
+    """Reset named settings (or groups), or everything including masks. Recorded in history, so it can be undone."""
     d = R.default()
     changes = R.pick(d, keys) if keys else {k: v for k, v in d.items() if k != "process"}
+    masks = None if keys else {m["id"]: None for m in masks_for_render(conn, asset_id, recipe_id)}
     return apply(conn, asset_id, changes, label="Reset" + (f" {', '.join(keys)}" if keys else " all"),
-                 recipe_id=recipe_id)
+                 recipe_id=recipe_id, masks=masks)
 
 
 def paste(conn: sqlite3.Connection, asset_ids: list[str], settings: dict[str, Any], label: str = "Paste settings") -> int:
@@ -289,6 +305,12 @@ def settings_for_recipe(conn: sqlite3.Connection, recipe_id: str | None, asset_i
     if asset_id:
         return recipe_for_render(conn, asset_id)
     return None
+
+
+def masks_for_render(conn: sqlite3.Connection, asset_id: str, recipe_id: str | None = None) -> list[dict[str, Any]]:
+    """The masks of a copy (default: the primary recipe), as stored. masks.ready() loads their bitmaps."""
+    row = _row(conn, asset_id, recipe_id)
+    return M.for_recipe(conn, row["id"]) if row is not None else []
 
 
 def copies_for_export(conn: sqlite3.Connection, asset_id: str) -> list[dict[str, Any]]:

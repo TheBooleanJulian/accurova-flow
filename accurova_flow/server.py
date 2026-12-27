@@ -133,6 +133,7 @@ class RenderIn(BaseModel):
     copy_id: str | None = None               # saved recipe when settings is None
     width: int = Field(default=1600, ge=200, le=4096)
     before: bool = False                     # render the default recipe instead
+    masks: list[dict[str, Any]] | None = None   # unsaved mask changes by id; others render as saved
 
 
 class RecipeIn(BaseModel):
@@ -148,6 +149,34 @@ class CopyIn(BaseModel):
 
 class CopyPatch(BaseModel):
     name: str
+
+
+class MaskIn(BaseModel):
+    kind: str
+    name: str | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
+    adjustments: dict[str, Any] = Field(default_factory=dict)
+    enabled: bool = True
+    invert: bool = False
+    opacity: float = 100
+    copy_id: str | None = None
+
+
+class MaskPatch(BaseModel):
+    name: str | None = None
+    params: dict[str, Any] | None = None
+    adjustments: dict[str, Any] | None = None
+    enabled: bool | None = None
+    invert: bool | None = None
+    opacity: float | None = None
+
+
+class MaskOverlayIn(BaseModel):
+    mask_id: str
+    settings: dict[str, Any] | None = None   # geometry to show it in; None = the saved recipe
+    copy_id: str | None = None
+    masks: list[dict[str, Any]] | None = None
+    width: int = Field(default=1024, ge=200, le=4096)
 
 
 class LutIn(BaseModel):
@@ -176,6 +205,8 @@ class ZoomIn(BaseModel):
     scale: float = Field(default=1.0, gt=0, le=4)    # output pixels per full-resolution pixel
     width: int = Field(default=1600, ge=16, le=4096)
     height: int = Field(default=1000, ge=16, le=4096)
+    before: bool = False                     # leave the local masks out
+    masks: list[dict[str, Any]] | None = None
 
 
 class PickIn(BaseModel):
@@ -662,6 +693,7 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
     # ------------------------------------------------------------------ develop
 
     from .develop import edits, proxy_cache
+    from .develop import masks as masks_mod
     from .develop import recipe as recipe_mod
     from .develop import render as render_mod
     from .develop import warp as warp_mod
@@ -678,6 +710,16 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
             raise HTTPException(404, str(exc)) from exc
         except recipe_mod.InvalidRecipe as exc:
             raise HTTPException(400, str(exc)) from exc
+        except masks_mod.MissingBitmap as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    def with_masks(conn, src: Source, asset_id: str, copy_id: str | None, overrides=None, keep=None) -> Source:
+        """src for one render with this copy's masks. A new object: sources are shared between requests."""
+        saved = develop_guard(edits.masks_for_render, conn, asset_id, copy_id)
+        if not saved:
+            return src
+        return dataclasses.replace(src, masks=develop_guard(masks_mod.ready, saved, settings.cache_dir, src,
+                                                            overrides, keep))
 
     def source_for(conn, asset_id: str, width: int) -> Source:
         asset = guard(catalogue.get_asset, conn, asset_id)
@@ -792,6 +834,8 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         decoded = time.perf_counter()
         h, w = full.shape[:2]
         view = zoom_mod.plan_view(w, h, settings_, body.cx, body.cy, body.scale, body.width, body.height)
+        if not body.before:
+            proxy = with_masks(conn, proxy, asset_id, body.copy_id, body.masks)
         img = zoom_mod.render_view(full, proxy, settings_, view)
         buf = io.BytesIO()
         Image.fromarray(img).save(buf, "JPEG", quality=90)
@@ -836,6 +880,47 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
     def delete_copy(asset_id: str, copy_id: str, conn: sqlite3.Connection = Conn):
         return develop_guard(edits.delete_copy, conn, asset_id, copy_id)
 
+    @app.get("/api/assets/{asset_id}/masks")
+    def list_masks(asset_id: str, copy_id: str | None = None, conn: sqlite3.Connection = Conn):
+        out = develop_guard(edits.get, conn, asset_id, copy_id)
+        return {"masks": out["masks"], "recipe_id": out["recipe_id"],
+                "kinds": {k: masks_mod.NAMES[k] for k in masks_mod.MANUAL_KINDS},
+                "adjustments": {k: dict(zip(("default", "min", "max"), recipe_mod.SLIDERS[k]))
+                                for k in masks_mod.ADJUSTMENTS}}
+
+    @app.post("/api/assets/{asset_id}/masks", status_code=201)
+    def create_mask(asset_id: str, body: MaskIn, conn: sqlite3.Connection = Conn):
+        """Add a mask. Brush and object masks are rasterised (and snapped) here, on the 2048 px proxy."""
+        if body.kind not in masks_mod.MANUAL_KINDS:
+            raise HTTPException(400, f"Mask kind must be one of {', '.join(masks_mod.MANUAL_KINDS)}.")
+        src = source_for(conn, asset_id, 4096) if body.kind in masks_mod.BUILDERS else None
+        fields = {k: v for k, v in body.model_dump(exclude={"kind", "params", "copy_id"}, exclude_unset=True).items()
+                  if v is not None}
+        return develop_guard(masks_mod.create, conn, settings.cache_dir, asset_id, body.kind, body.params, src,
+                             body.copy_id, **fields)
+
+    @app.patch("/api/assets/{asset_id}/masks/{mask_id}")
+    def patch_mask(asset_id: str, mask_id: str, body: MaskPatch, conn: sqlite3.Connection = Conn):
+        changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+        src = source_for(conn, asset_id, 4096) if "params" in changes else None
+        return develop_guard(masks_mod.update, conn, settings.cache_dir, asset_id, mask_id, changes, src)
+
+    @app.delete("/api/assets/{asset_id}/masks/{mask_id}")
+    def delete_mask(asset_id: str, mask_id: str, conn: sqlite3.Connection = Conn):
+        return develop_guard(masks_mod.delete, conn, asset_id, mask_id)
+
+    @app.post("/api/assets/{asset_id}/masks/overlay")
+    def mask_overlay(asset_id: str, body: MaskOverlayIn, conn: sqlite3.Connection = Conn):
+        """Where a mask applies, as a PNG with alpha, in the geometry of the displayed photo."""
+        src = source_for(conn, asset_id, body.width)
+        recipe = develop_guard(recipe_mod.normalize, body.settings) if body.settings is not None \
+            else develop_guard(edits.get, conn, asset_id, body.copy_id)["settings"]
+        shown = with_masks(conn, src, asset_id, body.copy_id, body.masks, keep=body.mask_id).masks or []
+        mask = next((m for m in shown if m["id"] == body.mask_id), None)
+        if mask is None:
+            raise HTTPException(404, "Mask not found.")
+        return Response(masks_mod.overlay_png(mask, src, recipe), media_type="image/png")
+
     @app.post("/api/assets/{asset_id}/undo")
     def undo(asset_id: str, copy_id: str | None = None, conn: sqlite3.Connection = Conn):
         return develop_guard(edits.undo, conn, asset_id, copy_id)
@@ -869,6 +954,8 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
             settings_ = develop_guard(recipe_mod.normalize, body.settings)
         else:
             settings_ = edits.get(conn, asset_id, body.copy_id)["settings"]
+        if not body.before:
+            src = with_masks(conn, src, asset_id, body.copy_id, body.masks)
         t = time.perf_counter()
         img = render_mod.render(src, settings_)
         ms = (time.perf_counter() - t) * 1000
@@ -877,6 +964,7 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
         return {
             "image": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode(),
             "width": img.shape[1], "height": img.shape[0], "render_ms": round(ms),
+            "to_source": render_mod.display_matrix(src.rgb.shape[1], src.rgb.shape[0], settings_).tolist(),
             "baseline_ev": src.baseline_ev, "full_size": list(src.full_size),
             "histogram": render_mod.histogram(img),
             "scope": base64.b64encode(warp_mod.vectorscope(img).tobytes()).decode(), "scope_size": 128,

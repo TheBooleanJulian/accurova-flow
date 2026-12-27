@@ -19,7 +19,7 @@ Order of operations (fixed for process 1):
 9. Dehaze, clarity, texture   against blurred guide maps of the proxy, so strips match
 10. Noise reduction, sharpening   at full resolution; export strips overlap by local.HALO rows
 11. Output             sRGB, 8-bit
-   -- steps 12-15 run once on the whole frame (finish_frame) --
+   -- steps 12-15 run once on the whole frame (finish_frame), after retouch and local masks --
 12. Lens / perspective  lensfun correction, keystone homography
 13. Geometry           rotation (straighten), cropped to the largest rectangle of the
                        original aspect ratio that has no empty corners
@@ -167,12 +167,28 @@ def apply_perspective(img: np.ndarray, r: dict[str, Any]) -> np.ndarray:
 
 
 def finish_frame(img: np.ndarray, recipe: dict[str, Any], source=None) -> np.ndarray:
-    """Steps 12-16 on a whole rendered frame: portrait retouch, lens correction, perspective, straighten, crop, effects, LUT."""
+    """Steps 12-16 on a whole rendered frame: portrait retouch, local masks, lens correction, perspective,
+    straighten, crop, effects, LUT."""
     r = normalize(recipe)
     if source is not None:
-        from . import lens, retouch
+        from . import masks, retouch
 
         img = retouch.apply(img, r, getattr(source, "faces", None))
+        img = masks.apply(img, getattr(source, "masks", None))
+    img = apply_geometry(img, r, source)
+    img = local.finish(img, r)
+    if r.get("lut"):
+        from . import luts
+
+        img = luts.apply(img, r)
+    return img
+
+
+def apply_geometry(img: np.ndarray, r: dict[str, Any], source=None) -> np.ndarray:
+    """Lens correction, perspective, straighten and crop: from the source frame to the finished one."""
+    if source is not None:
+        from . import lens
+
         img = lens.apply(img, r, source)
     if r["perspective_vertical"] or r["perspective_horizontal"]:
         img = apply_perspective(img, r)
@@ -180,11 +196,6 @@ def finish_frame(img: np.ndarray, recipe: dict[str, Any], source=None) -> np.nda
         img = rotate_crop(img, r["rotate"])
     if r["crop"] != [0.0, 0.0, 1.0, 1.0]:
         img = crop_box(img, r["crop"])
-    img = local.finish(img, r)
-    if r.get("lut"):
-        from . import luts
-
-        img = luts.apply(img, r)
     return img
 
 
@@ -213,6 +224,25 @@ def display_to_source(x: float, y: float, w: int, h: int, recipe: dict[str, Any]
     sx = cx + dx * math.cos(a) + dy * math.sin(a)
     sy = cy - dx * math.sin(a) + dy * math.cos(a)
     return min(1.0, max(0.0, sx / w)), min(1.0, max(0.0, sy / h))
+
+
+def display_matrix(w: int, h: int, recipe: dict[str, Any] | None) -> np.ndarray:
+    """3x3 homography from the displayed photo to the source frame of w x h pixels, both as fractions:
+    crop, straighten and perspective undone. For drawing masks on the photo. Lens correction is not a
+    homography, so the UI pauses it while a mask is being drawn."""
+    r = normalize(recipe)
+    x0, y0, x1, y1 = r["crop"]
+    s = inscribed_scale(w, h, r["rotate"]) if r["rotate"] else 1.0
+    to_px = np.array([[(x1 - x0) * s * w, 0, (w - s * w) / 2 + x0 * s * w],
+                      [0, (y1 - y0) * s * h, (h - s * h) / 2 + y0 * s * h], [0, 0, 1]], dtype=np.float64)
+    a = math.radians(r["rotate"])
+    ca, sa, cx, cy = math.cos(a), math.sin(a), w / 2, h / 2
+    turn_back = np.array([[ca, sa, cx - ca * cx - sa * cy], [-sa, ca, cy + sa * cx - ca * cy], [0, 0, 1]])
+    m = turn_back @ to_px
+    keystone = perspective_matrix(w, h, r)
+    if keystone is not None:
+        m = np.linalg.inv(keystone) @ m
+    return np.diag([1 / w, 1 / h, 1.0]) @ m
 
 
 def guide_maps(proxy: Source, recipe: dict[str, Any] | None) -> dict[str, np.ndarray] | None:

@@ -7,7 +7,8 @@ rotation itself), so the zoomed view lines up exactly with the fitted preview an
 
 Only the source rectangle under the view (plus a margin for sharpening and noise reduction)
 goes through the pipeline, with the proxy's guide maps and the tile's position, exactly as an
-export strip does. The full-size decode is kept for the photo being looked at (FullCache).
+export strip does. Local masks are applied to the tile too, since they are placed in the source
+frame; lens correction, perspective and retouch are not. The full-size decode is kept for the photo being looked at (FullCache).
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from . import local
+from . import local, masks
 from .local import HALO, Frame, Region
 from .recipe import normalize
 from .render import guide_maps, inscribed_scale, render
@@ -145,6 +146,7 @@ def render_view(full: np.ndarray, proxy: Source, recipe: dict[str, Any] | None, 
     tile = full[ty0:ty1, tx0:tx1].astype(np.float32) / 65535.0
     maps = guide_maps(proxy, r)
     rendered = render(dataclasses.replace(proxy, rgb=tile), r, maps, Region(ty0, h, w, x0=tx0), finish=False)
+    rendered = masks.apply(rendered, proxy.masks, Region(ty0, h, w, x0=tx0))
     if view.scale == 1.0 and not r["rotate"] and abs(a - 1) < 1e-9 and abs(e - 1) < 1e-9:
         ox, oy = int(round(c)) - tx0, int(round(f)) - ty0   # 100 %, not rotated: a plain cut
         out = np.zeros((view.out_h, view.out_w, 3), dtype=np.uint8)

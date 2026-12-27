@@ -487,11 +487,17 @@ def export_item(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, runn
         settings = edits.settings_for_recipe(conn, item["recipe_id"], asset["id"])
         if edits.retouch_pending(settings):
             raise jobs.PermanentError("AI retouch has not been approved. Review it in Develop and approve it before exporting.")
-        from .develop import retouch
+        from .develop import masks, retouch
+        local_masks = masks.for_recipe(conn, item["recipe_id"]) if item["recipe_id"] \
+            else edits.masks_for_render(conn, asset["id"])
         proxy = proxy_cache(ctx.settings.cache_dir).get(asset["id"], original)
         proxy = dataclasses.replace(proxy, camera_make=asset["camera_make"], camera_model=asset["camera_model"],
                                     lens=asset["lens"], focal_length=asset["focal_length"], aperture=asset["aperture"],
                                     faces=retouch.faces_for(conn, asset["id"]))
+        try:
+            proxy = dataclasses.replace(proxy, masks=masks.ready(local_masks, ctx.settings.cache_dir, proxy))
+        except masks.MissingBitmap as exc:
+            raise jobs.PermanentError(str(exc)) from exc
         running.progress(0.05)
         with _render_slots:
             pixels = render_full(original, settings, proxy)
@@ -513,6 +519,9 @@ def export_item(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, runn
             _fail(conn, item["id"], f"{type(exc).__name__}: {exc}", job["id"])
         raise
 
+    recorded = dict(settings or {})
+    if local_masks:
+        recorded["masks"] = [masks.public(m) for m in local_masks]
     digest = hashlib.sha256(data).hexdigest()
     now = db.now_iso()
     version_id = db.new_id()
@@ -523,7 +532,7 @@ def export_item(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, runn
                                            "file_size": len(data), "created_at": now})
         conn.execute("UPDATE export_items SET status = 'done', error = NULL, asset_version_id = ?, width = ?, height = ?,"
                      " bytes = ?, sha256 = ?, recipe_json = ?, filename = ?, updated_at = ? WHERE id = ?",
-                     (version_id, w, h, len(data), digest, db.dumps(settings or {}), target.name, now, item["id"]))
+                     (version_id, w, h, len(data), digest, db.dumps(recorded), target.name, now, item["id"]))
         conn.execute("UPDATE assets SET status = 'exported', updated_at = ? WHERE id = ? AND status NOT IN "
                      "('published','delivered')", (now, asset["id"]))
         conn.execute("COMMIT")
