@@ -24,7 +24,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 4. **Local-first.** Processing happens on the workstation. Cloud stores metadata and deliverables, never the RAW library.
 5. **Modular.** Imaging, AI, editing, workflow, storage and delivery are separate modules with narrow interfaces.
 
-Plus the house rules in tbj-brand `AGENTS.md`: low maintenance, few dependencies, Python first, Julian Unified UI.
+Plus the house rules in thebooleanjulian-brand `AGENTS.md`: low maintenance, few dependencies, Python first, Julian Unified UI.
 
 ## 4. Users and situations
 

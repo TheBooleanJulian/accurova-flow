@@ -5,7 +5,7 @@ Each decision records the context, the choice and what would make us revisit it.
 <a id="d1"></a>
 ## D1. Python engine with a local web UI, not Tauri + React + Rust (accepted, Julian, 2026-12-12)
 
-**Context.** The brief prefers Tauri 2, React, TypeScript, Vite, Tailwind and Rust modules. tbj-brand `AGENTS.md` defaults to Python with the standard library first, and vanilla HTML/JS without a build step. Every existing Accurova tool is Python. The heavy work (LibRaw, OpenCV, ONNX Runtime) is equally available from Python, and NumPy covers per-pixel maths.
+**Context.** The brief prefers Tauri 2, React, TypeScript, Vite, Tailwind and Rust modules. thebooleanjulian-brand `AGENTS.md` defaults to Python with the standard library first, and vanilla HTML/JS without a build step. Every existing Accurova tool is Python. The heavy work (LibRaw, OpenCV, ONNX Runtime) is equally available from Python, and NumPy covers per-pixel maths.
 
 **Decision.** `accurova_flow/` is a Python package. A FastAPI server bound to 127.0.0.1 serves a vanilla JS UI and runs the job workers in the same process. This is the same "local studio driven from a browser" pattern as accurova-rhenium.
 
