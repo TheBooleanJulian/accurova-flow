@@ -1,6 +1,6 @@
 # AGENTS.md (accurova-flow)
 
-Follow the global `AGENTS.md` in TheBooleanJulian/tbj-brand. This file adds what is specific to this repository and takes precedence here.
+Follow the global `AGENTS.md` in TheBooleanJulian/thebooleanjulian-brand. This file adds what is specific to this repository and takes precedence here.
 
 ## Read first
 
@@ -15,7 +15,7 @@ Follow the global `AGENTS.md` in TheBooleanJulian/tbj-brand. This file adds what
 5. **No fake features.** An unbuilt workspace stays greyed out with its ticket or phase. A feature is done when it works on real files and has tests, not when its UI exists.
 6. **AI models:** check the licence of the code and the weights for commercial use before adding a model (D11). Record the result in `TECHNICAL_DECISIONS.md`.
 7. **Dependencies:** the runtime set is listed in D13. OpenCV and onnxruntime are pre-justified but still need Julian's go-ahead when the ticket arrives.
-8. **UI:** vanilla JS, no build step, Julian Unified UI tokens (`accurova_flow/web/tokens.css` is generated from tbj-brand `tokens/unified.json`; regenerate rather than hand-edit). Keyboard-first.
+8. **UI:** vanilla JS, no build step, Julian Unified UI tokens (`accurova_flow/web/tokens.css` is generated from thebooleanjulian-brand `tokens/unified.json`; regenerate rather than hand-edit). Keyboard-first.
 9. **Client data** (names, emails, photos, comments) never goes into the repository, tests or fixtures. Tests make synthetic images.
 
 ## Run and test
