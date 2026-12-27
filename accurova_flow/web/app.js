@@ -13,7 +13,11 @@ async function api(path, opts = {}) {
     body: opts.body && typeof opts.body !== "string" ? JSON.stringify(opts.body) : opts.body,
   });
   const data = res.status === 204 ? null : await res.json().catch(() => null);
-  if (!res.ok) throw new Error((data && (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail))) || res.statusText);
+  if (!res.ok) {
+    const err = new Error((data && (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail))) || res.statusText);
+    err.status = res.status;
+    throw err;
+  }
   return data;
 }
 
@@ -48,14 +52,41 @@ let lastProject = null;
 try { lastProject = localStorage.getItem("flow_last_project"); } catch (e) {}
 let teardown = null;
 
-async function route() {
-  if (teardown) { teardown(); teardown = null; }
-  const [view, arg] = location.hash.replace(/^#\/?/, "").split("/");
-  document.querySelectorAll(".nav[data-view]").forEach((a) => a.classList.toggle("is-active", a.dataset.view === (view || "dashboard")));
+function syncNav() {
   $("#nav-cull").href = lastProject ? `#/cull/${lastProject}` : "#/projects";
   $("#nav-people").href = lastProject ? `#/people/${lastProject}` : "#/projects";
   $("#nav-develop").href = lastProject ? `#/develop/${lastProject}` : "#/projects";
   $("#nav-deliver").href = lastProject ? `#/deliver/${lastProject}` : "#/deliver";
+}
+
+// The project being worked on: the sidebar tabs open it, also after a restart.
+function setLastProject(id) {
+  lastProject = id;
+  try { if (id) localStorage.setItem("flow_last_project", id); else localStorage.removeItem("flow_last_project"); } catch (e) {}
+  syncNav();
+}
+
+// Load a project and make it the one being worked on. Returns null after sending the user to
+// Projects when the remembered project no longer exists.
+async function openProject(id) {
+  try {
+    const project = await api(`/api/projects/${id}`);
+    setLastProject(id);
+    return project;
+  } catch (err) {
+    if (err.status !== 404 || id !== lastProject) throw err;
+    setLastProject(null);
+    toast("The last project is no longer in Flow. Choose another one.", true);
+    location.hash = "#/projects";
+    return null;
+  }
+}
+
+async function route() {
+  if (teardown) { teardown(); teardown = null; }
+  const [view, arg] = location.hash.replace(/^#\/?/, "").split("/");
+  document.querySelectorAll(".nav[data-view]").forEach((a) => a.classList.toggle("is-active", a.dataset.view === (view || "dashboard")));
+  syncNav();
   main.classList.remove("main--flush");
   $("#context").textContent = "";
   try {
@@ -243,6 +274,7 @@ function openDeleteProject(p) {
     go.disabled = true;
     try {
       const r = await api(`/api/projects/${p.id}`, { method: "DELETE" });
+      if (p.id === lastProject) setLastProject(null);
       dlg.close();
       toast(`Deleted "${r.name}" from Flow (${fmt.n(r.assets)} photos; originals and exported files untouched).`);
       viewProjects();
@@ -394,12 +426,8 @@ function pickFolder(start, opts = {}) {
 
 async function viewCull(projectId) {
   if (!projectId) { location.hash = "#/projects"; return; }
-  let project;
-  try { project = await api(`/api/projects/${projectId}`); }
-  catch (err) { lastProject = null; try { localStorage.removeItem("flow_last_project"); } catch (e) {} throw err; }
-  lastProject = projectId;
-  try { localStorage.setItem("flow_last_project", projectId); } catch (e) {}
-  $("#nav-cull").href = `#/cull/${projectId}`;
+  const project = await openProject(projectId);
+  if (!project) return;
   $("#context").textContent = `${project.name}${project.client_name ? " · " + project.client_name : ""}${project.event_date ? " · " + fmt.day(project.event_date) : ""}`;
   main.classList.add("main--flush");
 
@@ -775,9 +803,16 @@ async function viewCull(projectId) {
       state.anchor = i;
     }
     state.focus = i;
-    renderGrid();
+    // Keep the tiles: the browser sends no dblclick when the first click replaced the clicked one.
+    grid.querySelectorAll(".thumb").forEach((t) => {
+      t.classList.toggle("is-selected", state.selected.has(state.assets[+t.dataset.i].id));
+      t.classList.toggle("is-focus", +t.dataset.i === i);
+    });
+    renderCount();
+    renderInspector();
   });
   grid.addEventListener("dblclick", (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.target.closest("[data-stack]")) return;
     const el = e.target.closest(".thumb");
     if (!el) return;
     const a = state.assets[+el.dataset.i];
@@ -1125,13 +1160,8 @@ async function viewCull(projectId) {
 
 async function viewPeople(projectId, personId) {
   if (!projectId) { location.hash = "#/projects"; return; }
-  const project = await api(`/api/projects/${projectId}`);
-  lastProject = projectId;
-  try { localStorage.setItem("flow_last_project", projectId); } catch (e) {}
-  $("#nav-people").href = `#/people/${projectId}`;
-  $("#nav-cull").href = `#/cull/${projectId}`;
-  $("#nav-develop").href = `#/develop/${projectId}`;
-  $("#nav-deliver").href = `#/deliver/${projectId}`;
+  const project = await openProject(projectId);
+  if (!project) return;
   $("#context").textContent = `${project.name} · People`;
   main.classList.remove("main--flush");
   let alive = true;
@@ -1333,9 +1363,8 @@ function saveClipboard(settings) {
 
 async function viewDevelop(projectId, assetId) {
   if (!projectId) { location.hash = "#/projects"; return; }
-  const project = await api(`/api/projects/${projectId}`);
-  lastProject = projectId;
-  try { localStorage.setItem("flow_last_project", projectId); } catch (e) {}
+  const project = await openProject(projectId);
+  if (!project) return;
   main.classList.add("main--flush");
   let showPicks = false;
   try { showPicks = localStorage.getItem("flow_dev_picks") === "1"; } catch (e) {}
@@ -2838,7 +2867,7 @@ async function viewDeliver(projectId, batchId) {
   const projects = await api("/api/projects");
   if (!projects.length) { main.innerHTML = `<div class="panel empty">Create a project and import photos first.</div>`; return; }
   projectId = projectId && projects.some((p) => p.id === projectId) ? projectId : projects[0].id;
-  lastProject = projectId;
+  setLastProject(projectId);
   const [project, prof, peopleInfo] = await Promise.all([
     api(`/api/projects/${projectId}`), api("/api/export-profiles"),
     api(`/api/projects/${projectId}/people`).catch(() => ({ people: [] })),
