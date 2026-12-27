@@ -1059,6 +1059,10 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
     def card_live(body: LiveIn, conn: sqlite3.Connection = Conn):
         return {"id": card_guard(cards.start_live, conn, body.plan_id, body.options)}
 
+    @app.post("/api/card-ingests/{ingest_id}/retry-failed", status_code=202)
+    def card_retry_failed(ingest_id: str, conn: sqlite3.Connection = Conn):
+        return {"id": card_guard(cards.start_retry_failed, conn, ingest_id)}
+
     @app.post("/api/card-ingests/verify", status_code=202)
     def card_verify(body: CardIn, conn: sqlite3.Connection = Conn):
         return {"id": card_guard(cards.start_verify, conn, body.card_root)}

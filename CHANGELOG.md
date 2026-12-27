@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Retry failed card files:** when a card ingest copies some files but fails on others, the run now lists them and offers **Retry N failed files**. The retry copies only those files, into the same projects, and verifies the whole card before it says **Safe to format**. Files that already copied are not read from the card again. New `POST /api/card-ingests/{id}/retry-failed`; failed files are also stored by path in the run's result (`failed_paths`).
+
 ## 0.39.0 (2026-12-21)
 
 - **Native style learning in Flow:** Presets page gains **Learn from before/after...** ? add one or more Before (neutral Flow export) / After (styled Pixieset/Lightroom export) pairs, enter a name and click **Generate preset**. Flow processes the images locally, creates a `.cube` LUT, and adds a ready-to-use preset under the **Learned looks** category with fit-error feedback. New API `POST /api/luts/learn`; core learner moved to `accurova_flow/develop/style_learn.py` (shared by UI and `scripts/learn_lut.py`). Also fixes preset **Amount** scaling for LUT presets (50% Amount now applies a newly learned LUT at 50% strength instead of 100%).

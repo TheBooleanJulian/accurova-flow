@@ -3256,7 +3256,7 @@ function followRun(run, plan, settings, projects) {
           <div class="alert__body">${r.kind === "verify" ? `Every card file matches the vault (${fmt.n(r.result.hash_verified)} by SHA-256${r.result.tagged ? `, ${fmt.n(r.result.tagged)} with your copyright written` : ""}).` : `All ${fmt.n(r.result.verify.total)} files are in the vault and checked.`}
           ${(plan?.result?.other?.count || 0) ? " Files of other types on the card were not copied: see the log." : ""}</div></div></div>`
       : `<div class="alert alert--danger"><span class="alert__icon">!</span><div><div class="alert__title">Do NOT format the card</div>
-          <div class="alert__body">${esc(r.error || "Some files are missing or do not match. See the log, then run the ingest again: it skips files already safe in the vault.")}</div></div></div>`;
+          <div class="alert__body">${esc(r.error || `Some files are missing or do not match. See the log${r.kind === "live" ? ", then retry the failed files below" : ""}.`)}</div></div></div>`;
     const res = r.result || {};
     $("#ing-run").innerHTML = `<div class="panel">
       <div class="panel__title"><span>${RUN_LABEL[r.kind]} · ${esc(r.status)}</span><span class="mono">${fmt.date(r.created_at)}</span></div>
@@ -3267,6 +3267,9 @@ function followRun(run, plan, settings, projects) {
         <div class="row" style="margin-top:var(--space-3)"><button class="btn btn--danger btn--sm" id="ing-stop">Stop</button>
           <span class="muted" style="font-size:12.5px">Stopping never leaves a half-copied file in the vault.</span></div>` : ""}
       ${verdict}
+      ${r.kind === "live" && !live && (res.failed_paths || []).length ? `<div class="row" style="margin-top:var(--space-3)">
+          <button class="btn btn--primary btn--sm" id="ing-retry">Retry ${fmt.n(res.failed_paths.length)} failed file${res.failed_paths.length === 1 ? "" : "s"}</button>
+          <span class="muted" style="font-size:12.5px">Copies only these files, into the same projects. The rest of the card is not copied again.</span></div>` : ""}
       ${r.kind === "dry_run" && r.status === "done" ? `<p class="muted" style="margin:0">Nothing was copied. ${plan && plan.id === r.id ? "Name the shoots below, then start the ingest." : "A newer dry run replaced this one."}</p>` : ""}
       ${r.kind === "live" && r.status === "done" ? `<div class="row mono muted" style="margin-top:var(--space-3);font-size:12px">
           <span>${fmt.n(res.copied)} copied</span><span>${fmt.n(res.duplicates)} already in vault</span><span>${res.failed?.length ? `<span style="color:var(--danger)">${res.failed.length} failed</span>` : "0 failed"}</span>
@@ -3280,6 +3283,10 @@ function followRun(run, plan, settings, projects) {
     pre.innerHTML = logLines.join("");
     pre.scrollTop = pre.scrollHeight;
     if ($("#ing-stop")) $("#ing-stop").onclick = async () => { await api(`/api/card-ingests/${r.id}/cancel`, { method: "POST" }); poll(); };
+    if ($("#ing-retry")) $("#ing-retry").onclick = async () => {
+      try { const x = await api(`/api/card-ingests/${r.id}/retry-failed`, { method: "POST" }); viewIngest(x.id); }
+      catch (err) { toast(err.message, true); }
+    };
   };
   const poll = async () => {
     let r;
