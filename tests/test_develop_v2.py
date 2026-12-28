@@ -7,8 +7,8 @@ import dataclasses
 import numpy as np
 import pytest
 
-from accurova_flow.develop import color, local, recipe as R, render, source
-from accurova_flow.develop.local import Region
+from accurova_platinum.develop import color, local, recipe as R, render, source
+from accurova_platinum.develop.local import Region
 
 
 def _src(lin: np.ndarray) -> source.Source:

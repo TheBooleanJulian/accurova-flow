@@ -7,7 +7,7 @@ import time
 
 from PIL import Image
 
-from accurova_flow import jobs, xmp
+from accurova_platinum import jobs, xmp
 from tests.conftest import make_jpeg
 
 ATTR = """<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 7.0">
@@ -37,7 +37,7 @@ def test_parse_attribute_and_element_forms():
     rej = xmp.parse(_xmp(rating=-1, label="", keywords=()))
     assert rej.rejected and rej.rating == 0 and rej.label is None
     assert xmp.parse(b"not xml at all").empty
-    assert xmp.parse(_xmp(label="Review")).label is None          # names Flow has no label for are ignored
+    assert xmp.parse(_xmp(label="Review")).label is None          # names Platinum has no label for are ignored
 
 
 def test_sidecar_names(tmp_path):
@@ -103,7 +103,7 @@ def test_read_lightroom_changes_later(client, ctx, tmp_path):
     changes = {c["filename"]: c["changes"] for c in client.get(f"/api/projects/{pid}/xmp").json()["changes"]}
     assert changes["850_8885.jpg"]["rating"] == {"from": 1, "to": 5}
     assert changes["850_8885.jpg"]["color_label"] == {"from": "red", "to": "purple"}
-    assert "flag" not in changes["850_8885.jpg"]                   # Flow's pick stays: Lightroom keeps picks in its catalogue
+    assert "flag" not in changes["850_8885.jpg"]                   # Platinum's pick stays: Lightroom keeps picks in its catalogue
     assert changes["850_8886.jpg"]["flag"] == {"from": "none", "to": "reject"}
     assert client.post(f"/api/projects/{pid}/xmp/apply").json() == {"read": 2, "changed": 2}
     after = {x["id"]: x for x in client.get(f"/api/projects/{pid}/assets").json()}
@@ -149,7 +149,7 @@ def test_write_sidecar_creates_updates_and_preserves_lightroom_fields(tmp_path):
 
 
 def test_xmp_write_api_updates_sidecars_and_mtime(client, conn, tmp_path):
-    from accurova_flow import db
+    from accurova_platinum import db
 
     p = client.post("/api/projects", json={"name": "XMP Write"}).json()
     raw = tmp_path / "850_8885.NEF"

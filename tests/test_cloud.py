@@ -7,8 +7,8 @@ import urllib.parse
 
 import pytest
 
-from accurova_flow import catalogue, cloud, db, export, jobs, pipeline
-from accurova_flow.develop import edits
+from accurova_platinum import catalogue, cloud, db, export, jobs, pipeline
+from accurova_platinum.develop import edits
 from tests.conftest import make_jpeg
 
 
@@ -110,7 +110,7 @@ def test_initial_push_second_sync_noop_and_version_history(conn, ctx, tmp_path):
     result = cloud.sync(conn, client)
     # Everyone pushes; the remote project pre-existed with a different value, so it is a conflict.
     assert result["conflicts"] == 1 and result["pushed"] >= 4
-    assert fake.last_headers["Accept-Profile"] == "accurova_flow"
+    assert fake.last_headers["Accept-Profile"] == "accurova_platinum"
     assert fake.records[("clients", c["id"])]["data"]["name"] == "Acme Events"
     asset_row = fake.records[("assets", aid)]["data"]
     assert asset_row["rating"] == 0 and "original_path" not in asset_row  # no local paths leave the machine

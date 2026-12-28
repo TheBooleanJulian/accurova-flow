@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-import accurova_flow
+import accurova_platinum
 
 NODE = shutil.which("node")
-APP_JS = Path(accurova_flow.__file__).parent / "web" / "app.js"
+APP_JS = Path(accurova_platinum.__file__).parent / "web" / "app.js"
 HARNESS = Path(__file__).with_name("web_harness.mjs")
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="Node is not installed")

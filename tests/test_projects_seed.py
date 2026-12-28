@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from accurova_flow import catalogue, seed
+from accurova_platinum import catalogue, seed
 
 
 def test_update_project_and_client_persist(conn):
@@ -88,7 +88,7 @@ def test_seed_command_runs_idempotently(tmp_path):
     cwd = Path(__file__).resolve().parents[1]
 
     def run():
-        return subprocess.run([sys.executable, "-m", "accurova_flow.seed"], cwd=cwd, env=env,
+        return subprocess.run([sys.executable, "-m", "accurova_platinum.seed"], cwd=cwd, env=env,
                               capture_output=True, text=True, timeout=60)
 
     first = run()

@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from accurova_flow import config, launcher
+from accurova_platinum import config, launcher
 
 
 def test_port_setting_parsing(monkeypatch, tmp_path):
@@ -39,7 +39,7 @@ def test_busy_pinned_port_falls_back_to_a_free_one(caplog):
 
 def test_a_listener_on_all_interfaces_counts_as_busy():
     # Like a dev server on 0.0.0.0 (or [::]): binding 127.0.0.1 may still succeed on Windows,
-    # so Flow must notice that something answers.
+    # so Platinum must notice that something answers.
     with socket.socket() as other:
         other.bind(("0.0.0.0", 0))
         other.listen()
@@ -59,7 +59,7 @@ def test_claimed_socket_is_listening_and_held():
 
 
 def test_deps_installs_only_when_requirements_change(tmp_path, monkeypatch):
-    from accurova_flow import deps
+    from accurova_platinum import deps
 
     req = tmp_path / "requirements.txt"
     req.write_text("pillow\n")
@@ -96,7 +96,7 @@ def _serve(body: dict):
 
 
 def test_single_instance_detects_flow_but_not_other_programs(settings):
-    flow, flow_url = _serve({"ok": True, "app": "Accurova Flow"})
+    flow, flow_url = _serve({"ok": True, "app": "Accurova Platinum"})
     other, other_url = _serve({"ok": True, "app": "something else"})
     try:
         launcher._write_lock(settings, flow_url)
@@ -118,7 +118,7 @@ def test_stale_lock_is_ignored(settings):
 def test_icon_is_drawn_from_tokens(tmp_path):
     from PIL import Image
 
-    from accurova_flow.shortcut import make_icon
+    from accurova_platinum.shortcut import make_icon
 
     ico = make_icon(tmp_path / "flow.ico")
     with Image.open(ico) as im:
@@ -126,16 +126,16 @@ def test_icon_is_drawn_from_tokens(tmp_path):
 
 
 def test_health_identifies_the_app(client):
-    assert client.get("/api/health").json()["app"] == "Accurova Flow"
+    assert client.get("/api/health").json()["app"] == "Accurova Platinum"
 
 
 def test_health_check_ignores_proxies(monkeypatch):
-    # A system or environment proxy must not decide whether Flow is the one answering.
+    # A system or environment proxy must not decide whether Platinum is the one answering.
     monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
     monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
     monkeypatch.delenv("NO_PROXY", raising=False)
     monkeypatch.delenv("no_proxy", raising=False)
-    srv, url = _serve({"ok": True, "app": "Accurova Flow"})
+    srv, url = _serve({"ok": True, "app": "Accurova Platinum"})
     try:
         assert launcher.is_flow(url)
     finally:
@@ -145,7 +145,7 @@ def test_health_check_ignores_proxies(monkeypatch):
 def test_each_launch_opens_a_fresh_address():
     a = launcher.launch_url("http://127.0.0.1:47615/")
     assert a.startswith("http://127.0.0.1:47615/?launch=")
-    srv, url = _serve({"ok": True, "app": "Accurova Flow"})
+    srv, url = _serve({"ok": True, "app": "Accurova Platinum"})
     try:
         assert launcher.is_flow(url + "?launch=1")
     finally:
@@ -171,22 +171,22 @@ def test_ui_files_are_revalidated(client):
 
 def test_starts_without_a_console(tmp_path):
     """Reproduces pythonw.exe (the .bat and the shortcuts): no stdout or stderr at all.
-    Before 0.8.2 Flow died here before opening a window, without writing an error."""
+    Before 0.8.2 Platinum died here before opening a window, without writing an error."""
     import os
     import subprocess
     import sys
     import time
 
     code = ("import sys, runpy; sys.stdout = None; sys.stderr = None; "
-            "sys.argv = ['accurova_flow', '--mode', 'none']; runpy.run_module('accurova_flow', run_name='__main__')")
+            "sys.argv = ['accurova_platinum', '--mode', 'none']; runpy.run_module('accurova_platinum', run_name='__main__')")
     env = {**os.environ, "FLOW_DATA_DIR": str(tmp_path), "FLOW_PORT": "auto"}
     proc = subprocess.Popen([sys.executable, "-c", code], env=env, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL)
-    log = tmp_path / "flow.log"
+    log = tmp_path / "platinum.log"
     try:
         url = None
         for _ in range(150):
-            lock = tmp_path / "flow.instance.json"
+            lock = tmp_path / "platinum.instance.json"
             if lock.is_file():
                 url = json.loads(lock.read_text())["url"]
                 if launcher.is_flow(url):
@@ -194,7 +194,7 @@ def test_starts_without_a_console(tmp_path):
             assert proc.poll() is None, log.read_text() if log.exists() else "no log"
             time.sleep(0.2)
         assert url and launcher.is_flow(url), log.read_text()
-        assert "starting Accurova Flow" in log.read_text()
+        assert "starting Accurova Platinum" in log.read_text()
     finally:
         proc.terminate()
         proc.wait(10)

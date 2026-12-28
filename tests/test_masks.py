@@ -11,9 +11,9 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from accurova_flow import catalogue, db, export, jobs, pipeline
-from accurova_flow.develop import edits, masks, presets, recipe, render, source, zoom
-from accurova_flow.develop.local import Region
+from accurova_platinum import catalogue, db, export, jobs, pipeline
+from accurova_platinum.develop import edits, masks, presets, recipe, render, source, zoom
+from accurova_platinum.develop.local import Region
 from tests.conftest import make_jpeg
 
 LINEAR = {"x0": 0.25, "y0": 0.5, "x1": 0.75, "y1": 0.5}

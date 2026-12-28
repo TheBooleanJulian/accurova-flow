@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from accurova_flow import catalogue, jobs, paths
+from accurova_platinum import catalogue, jobs, paths
 from tests.conftest import make_jpeg
 
 

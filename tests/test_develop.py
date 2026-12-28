@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from accurova_flow import catalogue, jobs, pipeline
-from accurova_flow.develop import edits, recipe as R, render, source
+from accurova_platinum import catalogue, jobs, pipeline
+from accurova_platinum.develop import edits, recipe as R, render, source
 from tests.conftest import make_jpeg
 
 
@@ -231,7 +231,7 @@ def test_develop_api(client, ctx, conn, tmp_path):
 
 # --------------------------------------------------------------------------- white balance (Kelvin, eyedropper)
 
-from accurova_flow.develop import warp, wb  # noqa: E402
+from accurova_platinum.develop import warp, wb  # noqa: E402
 
 SHOT_XY = wb.planck_xy(5500)
 
@@ -366,7 +366,7 @@ def test_api_reports_as_shot_kelvin_for_raw_at_any_width(sample_raw, client, ctx
 
 from PIL import ImageDraw  # noqa: E402
 
-from accurova_flow.develop import auto  # noqa: E402
+from accurova_platinum.develop import auto  # noqa: E402
 
 
 def _lines(tilt: float, horizontal: bool = False, size=(1024, 700)) -> np.ndarray:

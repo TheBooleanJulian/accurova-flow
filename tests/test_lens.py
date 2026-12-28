@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from PIL import Image
 
-from accurova_flow import catalogue, imaging, jobs, pipeline
-from accurova_flow.vault.exiftool import ExifTool
+from accurova_platinum import catalogue, imaging, jobs, pipeline
+from accurova_platinum.vault.exiftool import ExifTool
 
 
 def test_exiftool_lens_reads_lens_id_and_falls_back_to_lens_model(tmp_path, monkeypatch):

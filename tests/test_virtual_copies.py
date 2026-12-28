@@ -8,8 +8,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from accurova_flow import catalogue, export, jobs, pipeline
-from accurova_flow.develop import edits, recipe
+from accurova_platinum import catalogue, export, jobs, pipeline
+from accurova_platinum.develop import edits, recipe
 from tests.conftest import make_jpeg
 
 

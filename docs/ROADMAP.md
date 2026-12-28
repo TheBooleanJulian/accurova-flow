@@ -33,7 +33,7 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 
 | # | Ticket | Acceptance | Size |
 |---|---|---|---|
-| P1-01 ✅ | Repository, CI, local server, UI shell (Unified UI, dark/light) | `python -m accurova_flow` opens the app; CI runs pytest | S |
+| P1-01 ✅ | Repository, CI, local server, UI shell (Unified UI, dark/light) | `python -m accurova_platinum` opens the app; CI runs pytest | S |
 | P1-02 ✅ | Catalogue schema and migration runner | Migrations apply once, additively; UTC timestamps | S |
 | P1-03 ✅ | Projects and clients: create, list, archive | Dashboard and project cards show counts | S |
 | P1-03b ✅ | Edit and rename projects and clients; seed command | Edits persist; seed is idempotent | S |
@@ -63,14 +63,14 @@ Benchmark first, because D850 numbers decide the proxy size and worker count. Ca
 | P1-18 ✅ | Batch rename (Exifinator port), including the event preset | Preview before apply; never renames originals, only exports | S |
 | P1-19 ✅ | Dashboard: per-batch progress, recent exports, active jobs | Matches catalogue counts | S |
 | P1-20 | Benchmark on real D850 NEFs; 1,000-photo acceptance run | Numbers recorded in `docs/benchmarks.md` | S |
-| P1-21 ✅ | Windows: standalone window, automatic free port, single instance, Desktop/Start shortcuts ✅; packaged `.exe` (PyInstaller, `scripts/build_exe.py`, one-folder `dist/Accurova Flow/Accurova Flow.exe`) ✅ (v0.22.0) | Double-click starts Flow in its own window | S |
-| P1-22 ✅ | XMP sidecar read/write for rating, label, flag and keywords (Lightroom-compatible). Read ✅ (v0.13.0); RAW sidecar write ✅ (v0.23.0, D25) | Lightroom reads Flow ratings and the reverse | M |
+| P1-21 ✅ | Windows: standalone window, automatic free port, single instance, Desktop/Start shortcuts ✅; packaged `.exe` (PyInstaller, `scripts/build_exe.py`, one-folder `dist/Accurova Platinum/Accurova Platinum.exe`) ✅ (v0.22.0) | Double-click starts Platinum in its own window | S |
+| P1-22 ✅ | XMP sidecar read/write for rating, label, flag and keywords (Lightroom-compatible). Read ✅ (v0.13.0); RAW sidecar write ✅ (v0.23.0, D25) | Lightroom reads Platinum ratings and the reverse | M |
 
 ## Phase 2: client delivery
 
 **Acceptance:** deliver one batch while another is unfinished.
 
-Watermark renderer ? (v0.26.0); Contact sheets ? (v0.29.0); `apps/gallery` vanilla-JS frontend + Worker/R2/Supabase backend + Flow gallery publishing/finals ? (v0.30.0); `DeliveryTarget` interface (Phase 5) and LuxSync delivery link for finals (Phase 5) still to wire.
+Watermark renderer ? (v0.26.0); Contact sheets ? (v0.29.0); `apps/gallery` vanilla-JS frontend + Worker/R2/Supabase backend + Platinum gallery publishing/finals ? (v0.30.0); `DeliveryTarget` interface (Phase 5) and LuxSync delivery link for finals (Phase 5) still to wire.
 
 ## Phase 3: AI retouching
 
@@ -83,7 +83,7 @@ Watermark renderer ? (v0.26.0); Contact sheets ? (v0.29.0); `apps/gallery` vanil
 
 ## Phase 4: cloud
 
-Supabase schema `accurova_flow` with a least-privilege role; metadata sync (recipes, ratings, batches, statuses) ? (v0.32.0; selections/comments stay in the gallery Worker schema); conflict detection + resolution ?; version history ?; offline editing ? (local SQLite first); device management ?; remote review remains gallery-side. Built and deployed to workers.dev + R2 (v0.32.1); Supabase keys still needed for the optional hosted store and Phase 4 sync.
+Supabase schema `accurova_platinum` with a least-privilege role; metadata sync (recipes, ratings, batches, statuses) ? (v0.32.0; selections/comments stay in the gallery Worker schema); conflict detection + resolution ?; version history ?; offline editing ? (local SQLite first); device management ?; remote review remains gallery-side. Built and deployed to workers.dev + R2 (v0.32.1); Supabase keys still needed for the optional hosted store and Phase 4 sync.
 
 ## Phase 5: automation
 

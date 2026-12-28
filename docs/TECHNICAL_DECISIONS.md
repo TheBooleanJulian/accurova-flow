@@ -7,7 +7,7 @@ Each decision records the context, the choice and what would make us revisit it.
 
 **Context.** The brief prefers Tauri 2, React, TypeScript, Vite, Tailwind and Rust modules. thebooleanjulian-brand `AGENTS.md` defaults to Python with the standard library first, and vanilla HTML/JS without a build step. Every existing Accurova tool is Python. The heavy work (LibRaw, OpenCV, ONNX Runtime) is equally available from Python, and NumPy covers per-pixel maths.
 
-**Decision.** `accurova_flow/` is a Python package. A FastAPI server bound to 127.0.0.1 serves a vanilla JS UI and runs the job workers in the same process. This is the same "local studio driven from a browser" pattern as accurova-rhenium.
+**Decision.** `accurova_platinum/` is a Python package. A FastAPI server bound to 127.0.0.1 serves a vanilla JS UI and runs the job workers in the same process. This is the same "local studio driven from a browser" pattern as accurova-rhenium.
 
 **Consequences.**
 - One language for engine, API and tests. No Node toolchain to maintain.
@@ -30,7 +30,7 @@ Each decision records the context, the choice and what would make us revisit it.
 <a id="d3"></a>
 ## D3. Browse from embedded previews, develop from the RAW (accepted)
 
-Culling uses the camera's embedded JPEG (D850: full size), decoded at reduced scale with libjpeg DCT scaling, so 1,000 previews take minutes rather than an hour. Develop and export use a real LibRaw decode into a linear 16-bit buffer and Flow's own pipeline. Consequence: the culling preview shows the camera's Picture Control look, while Develop starts from a neutral render. The UI must say which one you are looking at. This is the usual "look jump" that Lightroom also has.
+Culling uses the camera's embedded JPEG (D850: full size), decoded at reduced scale with libjpeg DCT scaling, so 1,000 previews take minutes rather than an hour. Develop and export use a real LibRaw decode into a linear 16-bit buffer and Platinum's own pipeline. Consequence: the culling preview shows the camera's Picture Control look, while Develop starts from a neutral render. The UI must say which one you are looking at. This is the usual "look jump" that Lightroom also has.
 
 <a id="d4"></a>
 ## D4. SQLite catalogue now, Postgres-compatible later (accepted)
@@ -40,7 +40,7 @@ One SQLite file per machine in WAL mode. IDs are UUID text, timestamps are ISO 8
 <a id="d5"></a>
 ## D5. Job queue ported from accurova-pixelrelay (accepted)
 
-Jobs are rows claimed with `UPDATE ... RETURNING` and a lease. An expired lease means the worker died, so the job is claimed again on the next run. Added for Flow: priority (thumbnails before hashes), progress, pause/resume, cancel and manual retry. Handlers must be idempotent. Worker threads run in the server process. NumPy, Pillow and LibRaw release the GIL for the heavy parts, so threads scale across cores. If they stop scaling, the same queue can be served by worker processes (`python -m accurova_flow.worker`, as PixelRelay does).
+Jobs are rows claimed with `UPDATE ... RETURNING` and a lease. An expired lease means the worker died, so the job is claimed again on the next run. Added for Platinum: priority (thumbnails before hashes), progress, pause/resume, cancel and manual retry. Handlers must be idempotent. Worker threads run in the server process. NumPy, Pillow and LibRaw release the GIL for the heavy parts, so threads scale across cores. If they stop scaling, the same queue can be served by worker processes (`python -m accurova_platinum.worker`, as PixelRelay does).
 
 <a id="d6"></a>
 ## D6. Duplicate detection by fingerprint, full hash in the background (accepted)
@@ -50,7 +50,7 @@ A full SHA-256 of 1,000 × 50 MB NEFs on an external HDD takes many minutes and 
 <a id="d7"></a>
 ## D7. Originals by reference, derivatives in a cache folder (accepted)
 
-Assets record the absolute path of the original. Flow opens originals read-only and never writes beside them. Thumbnails (400 px) and previews (2048 px) are written atomically to `DATA_DIR/cache/<id[:2]>/`. No image bytes are stored in the database (brief rule 14). If a drive is not connected, the asset is flagged `missing` and jobs fail with "Reconnect the drive and retry". Nothing is deleted.
+Assets record the absolute path of the original. Platinum opens originals read-only and never writes beside them. Thumbnails (400 px) and previews (2048 px) are written atomically to `DATA_DIR/cache/<id[:2]>/`. No image bytes are stored in the database (brief rule 14). If a drive is not connected, the asset is flagged `missing` and jobs fail with "Reconnect the drive and retry". Nothing is deleted.
 
 Relinking a moved folder updates the path and version row in place (D26).
 
@@ -60,26 +60,26 @@ Relinking a moved folder updates the path and version row in place (D26).
 The server listens on 127.0.0.1 only and has no login. To stop a web page in the same browser from driving it, the server refuses requests whose `Host` is not local (DNS rebinding) and requests whose `Origin` is another site (CSRF). The folder listing is read-only. All destructive operations remain unimplemented until they come with an explicit confirmation step (brief rule 16).
 
 <a id="d9"></a>
-## D9. Proofing gallery in Flow, LuxSync for final delivery (accepted, Julian, 2026-12-12)
+## D9. Proofing gallery in Platinum, LuxSync for final delivery (accepted, Julian, 2026-12-12)
 
 **Context.** LuxSync-v3 is live and good at delivery: a Drive or Dropbox folder becomes a gallery with an R2 mirror and zip downloads. It has no gallery records, passwords, expiry, watermarks, favourites, comments or selection limits. Its whole "publishing model" is the URL `?provider=drive&source=<folderId>`. Admin hooks: `/api/admin/prepare` (mirror a gallery into R2) and watched folders.
 
-**Decision.** Phase 2 builds a new gallery app in `apps/gallery/` of this repository for Preview and Proofing modes, with gallery and image identities owned by Flow, so final files can replace previews without losing comments or selections. Delivery mode reuses LuxSync: Flow uploads finals to Drive, verifies them, builds the LuxSync URL and optionally calls `prepare`. This goes behind a `DeliveryTarget` adapter interface, so another target can be added later.
+**Decision.** Phase 2 builds a new gallery app in `apps/gallery/` of this repository for Preview and Proofing modes, with gallery and image identities owned by Platinum, so final files can replace previews without losing comments or selections. Delivery mode reuses LuxSync: Platinum uploads finals to Drive, verifies them, builds the LuxSync URL and optionally calls `prepare`. This goes behind a `DeliveryTarget` adapter interface, so another target can be added later.
 
 **Hosting** follows the house rule: Cloudflare Workers, Supabase (own schema, least-privilege role) and R2. No Zeabur.
 
 **Decided (Julian, 2026-12-19): vanilla JS** for `apps/gallery` (house default), not React. No build step/Node toolchain; static app on Workers + Supabase + R2.
 
 <a id="d10"></a>
-## D10. Flow absorbs VaultFlow Ingest, Exifinator and PhotoVault Tracker (accepted, Julian, 2026-12-12)
+## D10. Platinum absorbs VaultFlow Ingest, Exifinator and PhotoVault Tracker (accepted, Julian, 2026-12-12)
 
-| Existing tool | What moves into Flow | Where |
+| Existing tool | What moves into Platinum | Where |
 |---|---|---|
-| vaultflow-ingest v1.8 | Card detection, shoot splitting by time gap, atomic copy, SHA-256 verify, copyright tagging, the `YYYY_MM/YYYY_MM_DD Job/RAW/...` vault layout | `accurova_flow/ingest_card.py` (P1-10) |
-| exifinator v2.4 | Metadata batch edit (Artist/Copyright across EXIF, IPTC and XMP) and rename presets, including the event naming convention | `accurova_flow/metadata_write.py`, `accurova_flow/rename.py` (P1-17, P1-18) |
-| accurova-photovault-tracker v1.8 | RAW vs processed progress per shoot | Replaced by Flow's own per-photo statuses. A Google Sheet export can be added if the Workflow Dashboard still needs it |
+| vaultflow-ingest v1.8 | Card detection, shoot splitting by time gap, atomic copy, SHA-256 verify, copyright tagging, the `YYYY_MM/YYYY_MM_DD Job/RAW/...` vault layout | `accurova_platinum/ingest_card.py` (P1-10) |
+| exifinator v2.4 | Metadata batch edit (Artist/Copyright across EXIF, IPTC and XMP) and rename presets, including the event naming convention | `accurova_platinum/metadata_write.py`, `accurova_platinum/rename.py` (P1-17, P1-18) |
+| accurova-photovault-tracker v1.8 | RAW vs processed progress per shoot | Replaced by Platinum's own per-photo statuses. A Google Sheet export can be added if the Workflow Dashboard still needs it |
 
-The code is ported with its tests, not imported as a dependency. Each tool stays usable until Flow covers its job. Then its `repos.toml` status changes to `retired`, with Flow as `successor`.
+The code is ported with its tests, not imported as a dependency. Each tool stays usable until Platinum covers its job. Then its `repos.toml` status changes to `retired`, with Platinum as `successor`.
 
 <a id="d11"></a>
 ## D11. AI models: only licences that permit commercial use (accepted as a rule; each model is checked when its ticket starts)
@@ -109,7 +109,7 @@ Originally proposed as an operation list. Built instead as a flat settings objec
 | Dependency | Why | Licence |
 |---|---|---|
 | fastapi, uvicorn | House standard for HTTP services | MIT, BSD-3 |
-| pywebview (Windows only) | Native app window over Edge WebView2, so Flow runs as a program rather than a browser tab (D17). Julian asked for this on 2026-12-13 | BSD-3 |
+| pywebview (Windows only) | Native app window over Edge WebView2, so Platinum runs as a program rather than a browser tab (D17). Julian asked for this on 2026-12-13 | BSD-3 |
 | rawpy (LibRaw) | RAW decoding (D2) | MIT (LibRaw LGPL-2.1/CDDL) |
 | Pillow | JPEG/TIFF I/O, EXIF reading, resizing | MIT-CMU |
 | numpy | Pixel maths | BSD-3 |
@@ -141,16 +141,16 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - **Not yet:** perspective (keystone) correction of converging verticals, i.e. Lightroom's "Upright: Vertical". It needs a homography and is ticket P1-12d.
 
 <a id="d17"></a>
-## D17. Flow runs as a standalone program (accepted, Julian, 2026-12-13)
+## D17. Platinum runs as a standalone program (accepted, Julian, 2026-12-13)
 
-**Context.** Port 8765 was taken by another local project, so Flow would not open, and Julian wants a program rather than a browser tab.
+**Context.** Port 8765 was taken by another local project, so Platinum would not open, and Julian wants a program rather than a browser tab.
 
 **Decision.**
-- **Port** (revised 2026-12-13 after Flow still opened Julian's stark-armoury dev server): `FLOW_PORT=auto` (the default) prefers 47615, an unusual port, else any free port. A port counts as busy if anything answers on IPv4 or IPv6 localhost, not only if a bind fails: on Windows a dev server on `[::]` or `0.0.0.0` does not stop another program binding `127.0.0.1` on the same port, which is how the window reached the other project. Flow binds with `SO_EXCLUSIVEADDRUSE` and hands that socket to the server, so nothing can take the port in between, and it only opens the window once `/api/health` says `"app": "Accurova Flow"`. A busy `FLOW_PORT` is logged and a free port used instead.
+- **Port** (revised 2026-12-13 after Platinum still opened Julian's stark-armoury dev server): `FLOW_PORT=auto` (the default) prefers 47615, an unusual port, else any free port. A port counts as busy if anything answers on IPv4 or IPv6 localhost, not only if a bind fails: on Windows a dev server on `[::]` or `0.0.0.0` does not stop another program binding `127.0.0.1` on the same port, which is how the window reached the other project. Platinum binds with `SO_EXCLUSIVEADDRUSE` and hands that socket to the server, so nothing can take the port in between, and it only opens the window once `/api/health` says `"app": "Accurova Platinum"`. A busy `FLOW_PORT` is logged and a free port used instead.
 - **Dependencies:** each start compares a hash of `requirements.txt` with the last install and runs pip only when it changed, so a `git pull` that adds a dependency (pywebview) cannot leave an old `.venv` behind.
-- **Window:** a native window through pywebview, which on Windows uses Edge WebView2 (part of Windows 10/11). Without it, a chromeless Edge/Chrome `--app` window with its own profile, so Flow knows when it closes. Last resort: a browser tab. Closing the window stops the server.
-- **Single instance:** a running Flow writes `data/flow.instance.json` with its URL. A second start checks that URL answers `/api/health` with `"app": "Accurova Flow"` (not just any program on that port) and opens a window onto it instead of starting a second server on the same catalogue.
-- **Windows launch:** `Run Accurova Flow.bat` uses `pythonw` (no console) and creates Desktop and Start menu shortcuts with the brand-mark icon on first run (`python -m accurova_flow.shortcut`). Logs go to `data/flow.log`.
+- **Window:** a native window through pywebview, which on Windows uses Edge WebView2 (part of Windows 10/11). Without it, a chromeless Edge/Chrome `--app` window with its own profile, so Platinum knows when it closes. Last resort: a browser tab. Closing the window stops the server.
+- **Single instance:** a running Platinum writes `data/platinum.instance.json` with its URL. A second start checks that URL answers `/api/health` with `"app": "Accurova Platinum"` (not just any program on that port) and opens a window onto it instead of starting a second server on the same catalogue.
+- **Windows launch:** `Run Accurova Platinum.bat` uses `pythonw` (no console) and creates Desktop and Start menu shortcuts with the brand-mark icon on first run (`python -m accurova_platinum.shortcut`). Logs go to `data/platinum.log`.
 
 **Not yet:** a single installer `.exe` (PyInstaller) with no Python setup, which is ticket P1-21.
 
@@ -192,12 +192,12 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 
 ## D21. Card ingest is VaultFlow's engine, vendored (accepted, 2026-12-14)
 
-- **Port, not rewrite.** VaultFlow Ingest 1.8.0's engine (`scan`, `files`, `verify`, `exiftool`, `ingest`, `report`, `config`, `util`) is copied into `accurova_flow/vault` with its 39 engine tests (`tests/test_vault_engine.py`). Same author and licence (AGPLv3/commercial). The only changes are listed at the top of `vault/ingest.py`: the result also records shoots, which shoot each file belongs to, and where each file landed (or which vault file it duplicates); the ExifTool thumbnail preview can be skipped. Fixes should move between the two copies until VaultFlow is retired.
+- **Port, not rewrite.** VaultFlow Ingest 1.8.0's engine (`scan`, `files`, `verify`, `exiftool`, `ingest`, `report`, `config`, `util`) is copied into `accurova_platinum/vault` with its 39 engine tests (`tests/test_vault_engine.py`). Same author and licence (AGPLv3/commercial). The only changes are listed at the top of `vault/ingest.py`: the result also records shoots, which shoot each file belongs to, and where each file landed (or which vault file it duplicates); the ExifTool thumbnail preview can be skipped. Fixes should move between the two copies until VaultFlow is retired.
 - **Behaviour kept from VaultFlow:** vault layout `YYYY_MM\YYYY_MM_DD[ Name]\RAW\{CAM_RAW,JPG,VIDEO,AUDIO,MISC}` plus empty `PX01`/`LR01`; day folder from the file's modified time (the camera's local capture time); shoots split at gaps over 30 minutes; duplicate = same name, size and SHA-256 (a same-name file with other content becomes `name_1.ext`); copies go through `.part` and keep the card's mtime; copyright written into RAW/JPG copies only, with ExifTool; verify by size, image-data hash for tagged copies, and a ~10 % re-read from disk with the OS cache bypassed; "safe to format" only when all of that passes.
-- **Flow rules on top:** a live ingest must name a finished dry run of the same card and vault (VaultFlow locks Live until a dry run), and is refused if the card's shoot count changed since. One card job at a time. Runs are jobs (`card_ingest`, migration 0007) with their log in `card_ingest_log`; a heartbeat thread keeps the job lease alive through long card reads and stops the engine mid-file on cancel.
-- **Import exactly what landed.** After the copy, Flow imports the vault paths of the copied files (and of files that were already in the vault) per shoot into a new project (named after the folder, dated from the shoot), an existing project, or nowhere. Imports gained an explicit file list for this. Videos are copied but not imported.
+- **Platinum rules on top:** a live ingest must name a finished dry run of the same card and vault (VaultFlow locks Live until a dry run), and is refused if the card's shoot count changed since. One card job at a time. Runs are jobs (`card_ingest`, migration 0007) with their log in `card_ingest_log`; a heartbeat thread keeps the job lease alive through long card reads and stops the engine mid-file on cancel.
+- **Import exactly what landed.** After the copy, Platinum imports the vault paths of the copied files (and of files that were already in the vault) per shoot into a new project (named after the folder, dated from the shoot), an existing project, or nowhere. Imports gained an explicit file list for this. Videos are copied but not imported.
 - **ExifTool stays external and optional** (as in VaultFlow): needed only for the copyright. Without it, a live ingest with a copyright is refused before it starts; without a copyright, copying and verifying work. It is not bundled, so no licence question arises (Perl Artistic/GPL, run as a separate program).
-- Not taken: VaultFlow's per-file thumbnail strip (three thumbnails per shoot instead, read by Flow, not ExifTool); its Tk GUI.
+- Not taken: VaultFlow's per-file thumbnail strip (three thumbnails per shoot instead, read by Platinum, not ExifTool); its Tk GUI.
 
 ## D22. Develop v2: per-pixel colour, and local effects from proxy guide maps (accepted, 2026-12-14)
 
@@ -213,7 +213,7 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 - **Crop** is `[left, top, right, bottom]` as fractions of the straightened frame, so changing the angle keeps the crop's framing. It is per photo: Full and Adaptive sync never copy it, only Selective with Geometry chosen.
 - **Sharpening and noise reduction are at full resolution**, radii in full-resolution pixels as in Lightroom; the preview scales them by its size, so it understates them. Luminance noise reduction is a self-guided filter (box filters, edge-preserving), colour noise reduction blurs Cb/Cr and keeps luminance, sharpening is an unsharp mask on luminance with optional edge masking. Export strips overlap by 32 rows that are trimmed; tests check strip = whole within 1 level.
 - **The eyedropper** maps a click on the displayed (straightened, cropped) photo back to the source through crop and rotation (`render.display_to_source`), tested by finding a marked pixel.
-- **Lens correction ✅ (v0.24.0, D23 approved by Julian 2026-12-19):** `lensfunpy==1.18.0` (MIT binding, LGPL lensfun shared library, CC BY-SA 3.0 lens database). Flow matches the asset's EXIF camera + lens + focal length + aperture to the lensfun database (`develop/lens.py`), applies distortion, lateral chromatic aberration and vignetting in `finish_frame` before rotate/crop, scaled by the **Lens** panel sliders 0–100. Neutral values skip lensfun entirely; unknown lenses are a no-op and the panel reports whether a profile matched. Preview, edited thumbnails and exports share the same metadata path; 1:1 zoom does not apply lens correction yet (note for the 1:1/zoom follow-up).
+- **Lens correction ✅ (v0.24.0, D23 approved by Julian 2026-12-19):** `lensfunpy==1.18.0` (MIT binding, LGPL lensfun shared library, CC BY-SA 3.0 lens database). Platinum matches the asset's EXIF camera + lens + focal length + aperture to the lensfun database (`develop/lens.py`), applies distortion, lateral chromatic aberration and vignetting in `finish_frame` before rotate/crop, scaled by the **Lens** panel sliders 0–100. Neutral values skip lensfun entirely; unknown lenses are a no-op and the panel reports whether a profile matched. Preview, edited thumbnails and exports share the same metadata path; 1:1 zoom does not apply lens correction yet (note for the 1:1/zoom follow-up).
 
 ## D24. 1:1 zoom renders a view, not tiles (accepted, 2026-12-14)
 
@@ -223,8 +223,8 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 
 ## D25. Lightroom XMP: read now, write needs a decision (accepted for reading, 2026-12-14; writing open)
 
-- **Reading** (built): the sidecar next to the original (`name.xmp`, also `name.NEF.xmp`, any case), else the XMP packet inside JPEG/TIFF/DNG. Taken: `xmp:Rating` (0..5; -1 = rejected), `xmp:Label` (the five colour names), `dc:subject` keywords, as attributes or elements. Lightroom keeps Pick flags in its catalogue only, so Flow never changes a Pick from XMP; a Lightroom un-reject clears Flow's reject. Values are taken on import; later changes are shown first (Cull → Lightroom…) and applied on confirmation. `assets.xmp_mtime` records what was read (migration 0009).
-- **Writing (built v0.23.0, approved by Julian 2026-12-19):** Julian judged overwriting XMP sidecars safe because RAW files stay untouched. Cull → **Save to XMP** (`POST /api/projects/{id}/xmp/write`) updates the existing `.xmp` sidecar or creates `<name>.xmp` beside RAW files. It merges only Flow-owned fields (`xmp:Rating`: 0–5 or -1 for rejected; `xmp:Label`; `dc:subject` keywords) and preserves all other Lightroom/Adobe fields (develop settings, copyright, creator tool…). Malformed sidecars are overwritten with a clean packet; unchanged sidecars are not touched. Writes are atomic (`.part` then `os.replace`) and update `assets.xmp_mtime` so Flow does not report its own edits. Originals are never opened for writing; JPEG/TIFF/DNG are skipped because Lightroom keeps their metadata embedded in the file.
+- **Reading** (built): the sidecar next to the original (`name.xmp`, also `name.NEF.xmp`, any case), else the XMP packet inside JPEG/TIFF/DNG. Taken: `xmp:Rating` (0..5; -1 = rejected), `xmp:Label` (the five colour names), `dc:subject` keywords, as attributes or elements. Lightroom keeps Pick flags in its catalogue only, so Platinum never changes a Pick from XMP; a Lightroom un-reject clears Platinum's reject. Values are taken on import; later changes are shown first (Cull → Lightroom…) and applied on confirmation. `assets.xmp_mtime` records what was read (migration 0009).
+- **Writing (built v0.23.0, approved by Julian 2026-12-19):** Julian judged overwriting XMP sidecars safe because RAW files stay untouched. Cull → **Save to XMP** (`POST /api/projects/{id}/xmp/write`) updates the existing `.xmp` sidecar or creates `<name>.xmp` beside RAW files. It merges only Platinum-owned fields (`xmp:Rating`: 0–5 or -1 for rejected; `xmp:Label`; `dc:subject` keywords) and preserves all other Lightroom/Adobe fields (develop settings, copyright, creator tool…). Malformed sidecars are overwritten with a clean packet; unchanged sidecars are not touched. Writes are atomic (`.part` then `os.replace`) and update `assets.xmp_mtime` so Platinum does not report its own edits. Originals are never opened for writing; JPEG/TIFF/DNG are skipped because Lightroom keeps their metadata embedded in the file.
 
 <a id="d26"></a>
 ## D26. Relinking moved originals by fingerprint (accepted, 2026-12-17)
@@ -236,7 +236,7 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 <a id="d27"></a>
 ## D27. Batch rename applies to exports only (accepted, 2026-12-18)
 
-- **Port.** Exifinator's `RenameEngine` and `plan_renames` are ported to `accurova_flow/rename.py` with the same operation order (find/replace, remove literal or regex, prepend/append, case, event preset `<date>_<event>_Photo By <photographer>_<name>` with leading underscores dropped, numbering, extension override). Invalid regexes are ignored while typing, as in Exifinator. Names are sanitised for Windows and never left empty.
+- **Port.** Exifinator's `RenameEngine` and `plan_renames` are ported to `accurova_platinum/rename.py` with the same operation order (find/replace, remove literal or regex, prepend/append, case, event preset `<date>_<event>_Photo By <photographer>_<name>` with leading underscores dropped, numbering, extension override). Invalid regexes are ignored while typing, as in Exifinator. Names are sanitised for Windows and never left empty.
 - **Scope.** Only files of a finished export (`export_items` with `status = 'done'` in that export's `dest_dir`) can be renamed. Originals are never touched. Unrelated files in the folder are left alone and block target names.
 - **Safety.** Preview (`POST /api/exports/{id}/rename/preview`) changes nothing. Apply (`POST /api/exports/{id}/rename`) plans again on the live folder, never overwrites (conflicts are auto-numbered or skipped; Exifinator's overwrite mode is not ported), updates `export_items.filename` and `asset_versions.path`, and rewrites the JSON and CSV manifest. The last applied batch is stored in `app_state` (`rename_undo`) so `POST /api/exports/{id}/rename/undo` survives restarts.
 - **UI.** Deliver → Rename… opens the options and a live Now → After preview; Undo rename appears on the export job while that batch is the last one.
@@ -265,19 +265,19 @@ Pillow reads EXIF from NEF, DNG, CR2, ARW and TIFF without ExifTool, so Phase 1 
 <a id="d30"></a>
 ## D30. Single-folder People delivery via `_people.json` (accepted, Julian, 2026-12-18)
 
-Julian: no duplicated person folders; one uploaded folder, people recognition as a bonus add-on from that gallery, and face matching stays local in Flow rather than in LuxSync-v3's Worker.
+Julian: no duplicated person folders; one uploaded folder, people recognition as a bonus add-on from that gallery, and face matching stays local in Platinum rather than in LuxSync-v3's Worker.
 
 - **One gallery folder.** `export` profiles get an optional boolean `include_people` (default false). Deliver shows **Include face groups for LuxSync (`_people.json`)**; People → **Export with people…** creates one export of all non-rejected photos with it on. No per-person folders or file copies.
-- **Manifest.** When a finished export (including after Rename/undo) has `include_people`, Flow writes `_people.json` atomically beside the photos: `{version: 1, app, generated_at, people: [{id, name|null, photos: [export filenames], cover: {file, x, y, w, h}}]}`. Every visible group is included, **named or unnamed**; hidden groups and photos not in the export are excluded. Cover boxes are fractions of the exported photo. No embeddings or biometric templates are written — only names, filenames and a cover box.
+- **Manifest.** When a finished export (including after Rename/undo) has `include_people`, Platinum writes `_people.json` atomically beside the photos: `{version: 1, app, generated_at, people: [{id, name|null, photos: [export filenames], cover: {file, x, y, w, h}}]}`. Every visible group is included, **named or unnamed**; hidden groups and photos not in the export are excluded. Cover boxes are fractions of the exported photo. No embeddings or biometric templates are written — only names, filenames and a cover box.
 - **LuxSync-v3.** Drive and Dropbox providers detect `_people.json` (shallowest first), fetch/sanitise it (max 2 MB, 300 groups, 5,000 photos/group, whitelist fields) and include `people` in the existing `/api/gallery` response. Galleries without it are unchanged; corrupt manifests are ignored. `index.html` adds a People strip of round face cards (cropped with the cover box from the existing thumbnail; unnamed groups become "Person 1", "Person 2"…) that filters the single grid; selection/zip downloads are unchanged. Worker and Python providers both support it.
 - **Privacy/security:** face detection/grouping remains on the workstation with YuNet + SFace (D28); LuxSync never runs models, and clients see only the same photos plus group membership/names.
 
 <a id="d31"></a>
 ## D31. Packaged Windows build with PyInstaller (accepted, Julian, 2026-12-18)
 
-- **PyInstaller 6.22.3**, build-only dependency (`requirements-dev.txt`, not runtime; GPLv2-or-later with the standard exception permitting distribution of bundled non-free programs). `scripts/build_exe.py` runs it against `packaging/flow_entry.py` producing a one-folder `dist/Accurova Flow/Accurova Flow.exe` (`--windowed --onedir`), collecting `accurova_flow/web`, `accurova_flow/migrations`, uvicorn submodules, rawpy, cv2 and webview.
-- **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Flow` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
-- **Verified:** built locally on Windows; launching `Accurova Flow.exe --mode none` answered `/api/health` with `app: Accurova Flow`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
+- **PyInstaller 6.22.3**, build-only dependency (`requirements-dev.txt`, not runtime; GPLv2-or-later with the standard exception permitting distribution of bundled non-free programs). `scripts/build_exe.py` runs it against `packaging/platinum_entry.py` producing a one-folder `dist/Accurova Platinum/Accurova Platinum.exe` (`--windowed --onedir`), collecting `accurova_platinum/web`, `accurova_platinum/migrations`, uvicorn submodules, rawpy, cv2 and webview.
+- **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Platinum` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
+- **Verified:** built locally on Windows; launching `Accurova Platinum.exe --mode none` answered `/api/health` with `app: Accurova Platinum`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
 
 <a id="d45"></a>
 ## D45. Local masks: source-frame geometry, applied in finish_frame, bitmaps in the cache (2026-12-27)
@@ -294,15 +294,15 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 <a id="d44"></a>
 ## D44. Native "Learn from before/after" creates a LUT and a Learned looks preset (accepted, 2026-12-21)
 
-- The learner lives in `accurova_flow/develop/style_learn.py` (shared by `scripts/learn_lut.py` and the server). `POST /api/luts/learn` accepts up to 8 pairs of base64/data-URL images, decodes them with Pillow (max 25 MB raw each), aligns sizes/aspects, fits the global colour lookup and stores a `.cube` LUT through the normal LUT table (duplicate names get `(2)`, `(3)`). When `create_preset` is true it also creates a preset in category `Learned looks` with settings `{lut: <id>, lut_amount: 100}`.
+- The learner lives in `accurova_platinum/develop/style_learn.py` (shared by `scripts/learn_lut.py` and the server). `POST /api/luts/learn` accepts up to 8 pairs of base64/data-URL images, decodes them with Pillow (max 25 MB raw each), aligns sizes/aspects, fits the global colour lookup and stores a `.cube` LUT through the normal LUT table (duplicate names get `(2)`, `(3)`). When `create_preset` is true it also creates a preset in category `Learned looks` with settings `{lut: <id>, lut_amount: 100}`.
 - Presets page -> **Learn from before/after...** is the native UI: pairs with previews, style name, LUT grid size (17/33/49), optional preset creation, local-only processing (browser resizes pairs to 1600 px JPEG before upload). On success the page reloads focused on the new preset.
 - Preset intensity scaling was fixed for LUTs: a newly applied LUT starts from 0 strength and blends to its preset amount by `Amount` (so 50% preset amount = 50% LUT), while re-applying the same LUT keeps its existing strength.
 
 <a id="d43"></a>
 ## D43. Bridge Pixieset/Lightroom cloud looks with learned `.cube` LUTs (accepted, 2026-12-21)
 
-- Pixieset AI Styles are proprietary cloud models and cannot be exported as presets/XMP/LUTs. Instead, `scripts/learn_lut.py` fits a degree-3 RGB polynomial (20 terms, ridge-stabilised least squares) between aligned BEFORE pixels (neutral Flow exports) and AFTER pixels (styled exports of the same frames), evaluates it on an N^3 grid (default 33) in `.cube` order (blue, green, red axes) and writes a normal 3D `.cube` LUT that Flow's existing `develop/luts.py` parser/renderer imports and applies in display space.
-- Script takes repeatable `--pair BEFORE AFTER`, resizes same-aspect outputs, centre-crops differing aspects with a note, samples up to 120k pixels deterministically and reports MAE/RMSE/p95 fit error. It captures global colour grading/tone only, not Pixieset's local masks/retouch/grain. A Flow preset can include the resulting LUT (LUT group) for batch apply. Tests cover synthetic known-grade recovery, identity, multiple pairs, aspect/size handling and CLI.
+- Pixieset AI Styles are proprietary cloud models and cannot be exported as presets/XMP/LUTs. Instead, `scripts/learn_lut.py` fits a degree-3 RGB polynomial (20 terms, ridge-stabilised least squares) between aligned BEFORE pixels (neutral Platinum exports) and AFTER pixels (styled exports of the same frames), evaluates it on an N^3 grid (default 33) in `.cube` order (blue, green, red axes) and writes a normal 3D `.cube` LUT that Platinum's existing `develop/luts.py` parser/renderer imports and applies in display space.
+- Script takes repeatable `--pair BEFORE AFTER`, resizes same-aspect outputs, centre-crops differing aspects with a note, samples up to 120k pixels deterministically and reports MAE/RMSE/p95 fit error. It captures global colour grading/tone only, not Pixieset's local masks/retouch/grain. A Platinum preset can include the resulting LUT (LUT group) for batch apply. Tests cover synthetic known-grade recovery, identity, multiple pairs, aspect/size handling and CLI.
 
 <a id="d42"></a>
 ## D42. Project archive hides work; project delete removes catalogue records only (accepted, 2026-12-20)
@@ -325,16 +325,16 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - Dry-run plans include `existing_folders` (dated vault folders, newest first, with RAW file counts). The Ingest screen keeps the quick "One folder per shoot" checkbox, adds per-shoot "Merge into Shoot N's folder" selects, and an existing-folder selector per folder group. The legacy `split`/`names` API still works when `folder_groups` is omitted.
 
 <a id="d38"></a>
-## D38. Phase 4 sync is offline-first against Supabase `accurova_flow.sync_records` (accepted, 2026-12-19)
+## D38. Phase 4 sync is offline-first against Supabase `accurova_platinum.sync_records` (accepted, 2026-12-19)
 
 - Local SQLite stays authoritative; `cloud.py` uses PostgREST via stdlib urllib (injectable transport) with schema headers. Fixed allow-lists of syncable columns: clients, projects, batches, assets metadata (never `original_path`), edit_recipes. Assets are never fabricated locally from remote metadata (only existing local asset rows update); parents must exist.
-- `sync_records` (local migration 0016; remote `supabase/flow_schema.sql`) stores the last synced canonical JSON, remote version and timestamps. `sync()` fetches remote rows changed since the device watermark (bounded by sync start time), pushes local rows whose canonical JSON differs, pulls remote-only changes, and records a conflict when both changed since last sync. No deletions/tombstones yet. Conflicts resolve with local (force push, version = remote_version + 1) or remote (overwrite local). Every push appends `sync_versions`; devices are registered in `sync_devices`. Credentials come from `FLOW_SUPABASE_URL`/`FLOW_SUPABASE_KEY`; not configured in this workspace, so deployment/real sync is pending keys.
+- `sync_records` (local migration 0016; remote `supabase/platinum_schema.sql`) stores the last synced canonical JSON, remote version and timestamps. `sync()` fetches remote rows changed since the device watermark (bounded by sync start time), pushes local rows whose canonical JSON differs, pulls remote-only changes, and records a conflict when both changed since last sync. No deletions/tombstones yet. Conflicts resolve with local (force push, version = remote_version + 1) or remote (overwrite local). Every push appends `sync_versions`; devices are registered in `sync_devices`. Credentials come from `FLOW_SUPABASE_URL`/`FLOW_SUPABASE_KEY`; not configured in this workspace, so deployment/real sync is pending keys.
 
 <a id="d39"></a>
 ## D39. Phase 5 delivery goes through a `DeliveryTarget` adapter with injectable HTTP transport (accepted, 2026-12-19)
 
 - `delivery.py` defines `DeliveryTarget` (available/publish/verify) and `GoogleDriveTarget`: OAuth refresh token -> access token, `ensure_path(["Accurova","Clients",client,project,"04_FINAL",batch])`, resumable upload sessions (`uploadType=resumable` + PUT), retries with backoff on 429/5xx, and per-file metadata/size verification before a delivery is marked verified. Folder/file names are sanitised.
-- `deliver_export` requires a finished (`done`) export, uploads its finished files, builds `https://luxsync-v3.accurova.com/?provider=drive&source=<folder>`, optionally calls LuxSync `/api/admin/prepare` per file with HTTP Basic admin auth (NDJSON done check), optionally sends a Telegram `sendMessage`, and stores a `deliveries` row (migration 0017) with full details and failure reason. Secrets come from env (`FLOW_GOOGLE_OAUTH_JSON`, `FLOW_DRIVE_ROOT_ID`, `FLOW_LUXSYNC_ADMIN_PASSWORD/USER`, `FLOW_TELEGRAM_*`); the LuxSync read-only OAuth token cannot upload, so Flow needs its own Drive-write OAuth JSON. No live credentials were present, so live delivery is untested; mocked transport tests cover upload, retry, verification, prepare, Telegram, failure recording and API routes.
+- `deliver_export` requires a finished (`done`) export, uploads its finished files, builds `https://luxsync-v3.accurova.com/?provider=drive&source=<folder>`, optionally calls LuxSync `/api/admin/prepare` per file with HTTP Basic admin auth (NDJSON done check), optionally sends a Telegram `sendMessage`, and stores a `deliveries` row (migration 0017) with full details and failure reason. Secrets come from env (`FLOW_GOOGLE_OAUTH_JSON`, `FLOW_DRIVE_ROOT_ID`, `FLOW_LUXSYNC_ADMIN_PASSWORD/USER`, `FLOW_TELEGRAM_*`); the LuxSync read-only OAuth token cannot upload, so Platinum needs its own Drive-write OAuth JSON. No live credentials were present, so live delivery is untested; mocked transport tests cover upload, retry, verification, prepare, Telegram, failure recording and API routes.
 
 <a id="d37"></a>
 ## D37. Phase 3 first retouch pass uses existing YuNet boxes + OpenCV heuristics, gated by approval (accepted, 2026-12-19)
@@ -344,12 +344,12 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - MediaPipe Face Landmarker/Selfie Multiclass masks and LaMa inpainting from D11 remain the planned upgrade for dewrinkle/clothing/object work when those dependencies and weights are approved; face-based culling signals are still to do. 1:1 zoom skips retouch (like lens/perspective).
 
 <a id="d36"></a>
-## D36. Phase 2 galleries: static vanilla-JS app + Worker/R2/Supabase API, Flow owns item ids (accepted, 2026-12-19)
+## D36. Phase 2 galleries: static vanilla-JS app + Worker/R2/Supabase API, Platinum owns item ids (accepted, 2026-12-19)
 
 - `apps/gallery/public` is the D9 vanilla-JS client (no build step). Local mode uses `window.ACCUROVA_GALLERY` written as `gallery.js` plus `gallery.json` and relative previews/finals; hosted mode is served at `/g/<slug>` by the Worker and calls `/api/gallery/<slug>`.
-- `accurova_flow/gallery.py` owns galleries and items (migration 0015). `create_gallery` writes previews (edited cached previews, optional watermark), config and app files; `publish_previews` keeps item ids for assets that remain; `publish_finals` copies a finished export into `finals/<item-id>.jpg` and adds `final` paths while keeping ids and store status `finals`. Item ids are never reused.
-- `apps/gallery/worker/src/index.js` serves config (stripping `password_hash`), unlock (SHA-256 compare + HMAC token), state get/put (sanitised, selection limit enforced server-side) and preview/final bytes from R2. Optional Supabase PostgREST storage (`accurova_flow.galleries` / `gallery_state`, schema in `apps/gallery/supabase/schema.sql`) is used when `SUPABASE_URL` + `SUPABASE_SERVICE_KEY` are configured; otherwise config and state are JSON in R2. Tests run with Node's built-in test runner and a mock R2 bucket (`node --test apps/gallery/worker/test/worker.test.mjs`).
-- Deployment (2026-12-19): Wrangler was already authenticated to the Accurova account, so bucket `accurova-gallery` was created, `GALLERY_TOKEN_SECRET` set, `preview_urls` disabled, and the Worker deployed to `https://accurova-gallery.juliancheung.workers.dev`. A disposable remote smoke gallery verified the end-to-end API and was deleted. Optional Supabase keys are still absent, so hosted state currently uses R2 JSON; Flow's Phase 4 cloud sync remains unconfigured until `FLOW_SUPABASE_URL`/`FLOW_SUPABASE_KEY` are provided. `scripts/publish_gallery.py` (v0.33.0) uploads a gallery folder to R2 by invoking Wrangler from `apps/gallery/worker` with `--remote`; it was smoke-tested against the live bucket with a disposable gallery.
+- `accurova_platinum/gallery.py` owns galleries and items (migration 0015). `create_gallery` writes previews (edited cached previews, optional watermark), config and app files; `publish_previews` keeps item ids for assets that remain; `publish_finals` copies a finished export into `finals/<item-id>.jpg` and adds `final` paths while keeping ids and store status `finals`. Item ids are never reused.
+- `apps/gallery/worker/src/index.js` serves config (stripping `password_hash`), unlock (SHA-256 compare + HMAC token), state get/put (sanitised, selection limit enforced server-side) and preview/final bytes from R2. Optional Supabase PostgREST storage (`accurova_platinum.galleries` / `gallery_state`, schema in `apps/gallery/supabase/schema.sql`) is used when `SUPABASE_URL` + `SUPABASE_SERVICE_KEY` are configured; otherwise config and state are JSON in R2. Tests run with Node's built-in test runner and a mock R2 bucket (`node --test apps/gallery/worker/test/worker.test.mjs`).
+- Deployment (2026-12-19): Wrangler was already authenticated to the Accurova account, so bucket `accurova-gallery` was created, `GALLERY_TOKEN_SECRET` set, `preview_urls` disabled, and the Worker deployed to `https://accurova-gallery.juliancheung.workers.dev`. A disposable remote smoke gallery verified the end-to-end API and was deleted. Optional Supabase keys are still absent, so hosted state currently uses R2 JSON; Platinum's Phase 4 cloud sync remains unconfigured until `FLOW_SUPABASE_URL`/`FLOW_SUPABASE_KEY` are provided. `scripts/publish_gallery.py` (v0.33.0) uploads a gallery folder to R2 by invoking Wrangler from `apps/gallery/worker` with `--remote`; it was smoke-tested against the live bucket with a disposable gallery.
 
 <a id="d35"></a>
 ## D35. Contact sheets are generated synchronously from cached previews (accepted, 2026-12-19)
@@ -380,4 +380,4 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 <a id="d14"></a>
 ## D14. Fonts load from Google Fonts with system fallbacks (accepted)
 
-The Unified UI stylesheet imports its fonts from Google Fonts. Offline, the UI falls back to system fonts and stays usable. If offline use turns out to be common, bundle the WOFF2 files under `accurova_flow/web/fonts/` (all three fonts are OFL).
+The Unified UI stylesheet imports its fonts from Google Fonts. Offline, the UI falls back to system fonts and stays usable. If offline use turns out to be common, bundle the WOFF2 files under `accurova_platinum/web/fonts/` (all three fonts are OFL).

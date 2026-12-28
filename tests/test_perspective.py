@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from accurova_flow.develop import presets, recipe, render
+from accurova_platinum.develop import presets, recipe, render
 
 
 def _frame():
@@ -40,7 +40,7 @@ def test_perspective_warps_and_fills_the_frame():
 
 
 def test_perspective_runs_in_finish_frame_and_strip_render_matches_whole():
-    from accurova_flow.develop.source import Source
+    from accurova_platinum.develop.source import Source
 
     rgb = _frame().astype(np.float32) / 255.0
     src = Source(rgb, 0.0, (160, 120), raw=False)

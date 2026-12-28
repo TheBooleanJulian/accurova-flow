@@ -1,6 +1,6 @@
 <div align="center">
 
-# Accurova Flow
+# Accurova Platinum
 
 **Local-first photography production pipeline for Accurova: import, cull, develop, retouch, batch, export, proof and deliver in one system.**
 
@@ -16,7 +16,7 @@
 
 ## What it does
 
-Accurova Flow takes a shoot from the card to the client. It keeps one catalogue in which every photo has a permanent ID and a status, and it delivers **batch by batch**, so highlights can go out tonight while the rest is still being edited. Originals are never modified: Flow reads them where they are and stores everything else as data.
+Accurova Platinum takes a shoot from the card to the client. It keeps one catalogue in which every photo has a permanent ID and a status, and it delivers **batch by batch**, so highlights can go out tonight while the rest is still being edited. Originals are never modified: Platinum reads them where they are and stores everything else as data.
 
 It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova's own work, and in time absorbs VaultFlow Ingest, Exifinator and PhotoVault Tracker. See [docs/PRD.md](docs/PRD.md).
 
@@ -29,7 +29,7 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 | **Ingest a memory card** (VaultFlow's engine): dry run, shoots split by time with thumbnails, dated vault folders, duplicates skipped, copyright written, verified, "safe to format" only when all files check out, then imported into new or existing projects. **Manual folder grouping** overrides the 30-minute split: merge selected shoots (even across midnight) into one named folder, or merge any shoot/group into an existing vault folder from an earlier card |
 | **Lightroom XMP read + write:** reads stars, rejects, colour labels and keywords from sidecars and embedded XMP on import/on demand; **Save to XMP** writes/merges them into RAW sidecars (`xmp:Rating`, `xmp:Label`, `dc:subject`), preserving Lightroom develop fields and never touching RAW bytes (JPEG/TIFF/DNG skipped) | Embedded metadata write-back for JPEG/TIFF/DNG (D25 keeps originals read-only) |
 | **Relink moved originals:** pick the folder they moved to in Cull → Relink…; files are matched by fingerprint (renamed files recover too), and nothing is moved or written | |
-| Projects and clients, editable in the Projects page; a cover photo per project (chosen automatically or set in Cull); **Archive/Restore** projects (hidden from active work) and **Delete** projects (removes Flow catalogue records only ? originals, vault files, sidecars and exported files are never deleted); `python -m accurova_flow.seed` ensures starter presets and export profiles | |
+| Projects and clients, editable in the Projects page; a cover photo per project (chosen automatically or set in Cull); **Archive/Restore** projects (hidden from active work) and **Delete** projects (removes Platinum catalogue records only ? originals, vault files, sidecars and exported files are never deleted); `python -m accurova_platinum.seed` ensures starter presets and export profiles | |
 | **Dashboard:** per-batch progress (picks, edited, exported), recent exports, active jobs and recent imports | |
 | Import a folder (RAW, JPEG, TIFF) by reference, with subfolders and external drives | Card ingest on a real D850 card and slow USB reader: not yet tried |
 | Resumable imports, duplicate detection, full-file hashes in the background | |
@@ -39,9 +39,9 @@ It replaces the Lightroom + Pixieset + Piufoto + Meitu combination for Accurova'
 | Sharpness and clipping scores, "soft" marker, softest-first sort; burst stacks (K) with the sharpest frame on top and "Pick best"; **culling profiles per genre** with editable sharpness / clipping / brightness weights, **Best first** profile ranking (Cull → Profile…) | AI retouching: remaining D11 model-based masks (MediaPipe/LaMa) and face culling |
 | Batches: a photo can be in several | Cloud sync needs Supabase project + keys; delivery automation needs Drive/LuxSync/Telegram credentials |
 | Job queue: progress, pause, resume, retry, cancel, recovery after restart | |
-| **LUTs (.cube):** import 3D .cube LUTs in Develop, stack them with presets, scale with Amount, preview and export identically, delete unused LUTs; **Presets ? Learn from before/after...** uploads example pairs (e.g. Pixieset AI Styles) and creates a Flow LUT + preset locally; `scripts/learn_lut.py` does the same from the command line ? see `docs/PIXIESET_STYLES.md`. **Presets:** six starters plus your own, before/after view on your photos, spin off your own version of any preset, Amount slider, hover to preview in Develop, favourites, import/export. **Batch sync:** adaptive (keeps each photo's exposure and white balance, optional brightness matching), full or selective | |
+| **LUTs (.cube):** import 3D .cube LUTs in Develop, stack them with presets, scale with Amount, preview and export identically, delete unused LUTs; **Presets ? Learn from before/after...** uploads example pairs (e.g. Pixieset AI Styles) and creates a Platinum LUT + preset locally; `scripts/learn_lut.py` does the same from the command line ? see `docs/PIXIESET_STYLES.md`. **Presets:** six starters plus your own, before/after view on your photos, spin off your own version of any preset, Amount slider, hover to preview in Develop, favourites, import/export. **Batch sync:** adaptive (keeps each photo's exposure and white balance, optional brightness matching), full or selective | |
 | **Deliver:** export a batch, the picks or the shoot at full size or resized, as JPEG/TIFF/PNG with optional text watermark named after the camera file; **virtual copies** in Develop each export separately (`850_8885.NEF` → `Accurova_850_8885.jpg`) or any template, sRGB, capture metadata and copyright; never overwrites; manifest with SHA-256; resumes after a restart | |
-| **Cloud sync (Phase 4):** offline-first metadata sync to Supabase (projects, clients, batches, photos' ratings/flags/status, recipes), conflict detection and resolution (keep local / use remote), remote version history, device registration; Dashboard Cloud sync panel + `/api/cloud/*`. Needs `FLOW_SUPABASE_URL`/`FLOW_SUPABASE_KEY` and `supabase/flow_schema.sql`. | |
+| **Cloud sync (Phase 4):** offline-first metadata sync to Supabase (projects, clients, batches, photos' ratings/flags/status, recipes), conflict detection and resolution (keep local / use remote), remote version history, device registration; Dashboard Cloud sync panel + `/api/cloud/*`. Needs `FLOW_SUPABASE_URL`/`FLOW_SUPABASE_KEY` and `supabase/platinum_schema.sql`. | |
 | **Delivery automation (Phase 5):** `DeliveryTarget` interface; **Deliver...** on a finished export uploads files to Drive at `Accurova/Clients/<Client>/<Project>/04_FINAL/<Batch>/` with retries and size verification, builds the LuxSync gallery link, optionally prepares it through LuxSync admin and sends a Telegram notification; records every delivery (`/api/deliveries`). Needs OAuth Drive write JSON, LuxSync admin password and Telegram bot credentials. | |
 | **Client galleries (Phase 2):** Deliver ? Client gallery publishes a vanilla-JS preview/proofing folder with passwords, expiry, favourites, comments and selection limits; **Publish finals** replaces previews from a finished export while keeping item ids and client choices. `apps/gallery/worker` provides the Workers + R2 + optional Supabase backend (tests in Node). | |
 | **AI portrait retouch (Phase 3):** Develop ? AI retouch with Skin smoothing, Blemish removal, Teeth whitening and Eye clarity for all detected faces or one person/face (local YuNet boxes, commercial-safe OpenCV masks, non-destructive); **Approve retouch** is required before export and the project review queue lists pending photos. | |
@@ -63,33 +63,33 @@ More views — Dashboard, Presets and Ingest — and captions are in [docs/SCREE
 
 ## Where it runs
 
-On your own PC. Flow is a local app: it reads RAW files from your drives and does the heavy image processing on your CPU, which a hosted service such as Cloudflare Workers cannot do (no LibRaw or NumPy, small memory and time limits, and every RAW would have to be uploaded). Cloudflare comes in at Phase 2 for the client proofing gallery and Phase 5 for delivery, which only handle finished, small files.
+On your own PC. Platinum is a local app: it reads RAW files from your drives and does the heavy image processing on your CPU, which a hosted service such as Cloudflare Workers cannot do (no LibRaw or NumPy, small memory and time limits, and every RAW would have to be uploaded). Cloudflare comes in at Phase 2 for the client proofing gallery and Phase 5 for delivery, which only handle finished, small files.
 
 ## Quick start
 
 Needs Python 3.11 or newer.
 
-**Windows:** double-click `Run Accurova Flow.bat`. The first run creates `.venv`, installs the requirements and adds **Accurova Flow** shortcuts to the Desktop and Start menu; after that, start it like any program. Flow opens in its own window (Edge WebView2), with no console. Closing the window stops it. Starting it again while it is open just opens another window onto the running copy. Problems are written to `data/flow.log`.
+**Windows:** double-click `Run Accurova Platinum.bat`. The first run creates `.venv`, installs the requirements and adds **Accurova Platinum** shortcuts to the Desktop and Start menu; after that, start it like any program. Platinum opens in its own window (Edge WebView2), with no console. Closing the window stops it. Starting it again while it is open just opens another window onto the running copy. Problems are written to `data/platinum.log`.
 
-Flow picks its own port (47615 when free, otherwise any free one), holds it exclusively and checks that the window shows Flow itself, so it never opens another local project. `FLOW_PORT` asks for a specific port. Every start also checks `requirements.txt` and installs anything new after a `git pull`.
+Platinum picks its own port (47615 when free, otherwise any free one), holds it exclusively and checks that the window shows Platinum itself, so it never opens another local project. `FLOW_PORT` asks for a specific port. Every start also checks `requirements.txt` and installs anything new after a `git pull`.
 
 **Packaged Windows build (no Python setup):** from the repo with the dev requirements installed:
 ```powershell
 .\.venv\Scripts\python -m pip install -r requirements-dev.txt
 .\.venv\Scripts\python scripts\build_exe.py
 ```
-This produces `dist\Accurova Flow\Accurova Flow.exe` (one-folder PyInstaller build with the UI, migrations, rawpy, OpenCV and WebView2 shell bundled; requires WebView2/Edge on Windows 10/11). Run or distribute the whole `Accurova Flow` folder.
+This produces `dist\Accurova Platinum\Accurova Platinum.exe` (one-folder PyInstaller build with the UI, migrations, rawpy, OpenCV and WebView2 shell bundled; requires WebView2/Edge on Windows 10/11). Run or distribute the whole `Accurova Platinum` folder.
 
 **Any platform:**
 
 ```bash
 python -m venv .venv
 .venv/Scripts/pip install -r requirements.txt     # macOS/Linux: .venv/bin/pip
-.venv/Scripts/python -m accurova_flow             # own window; --mode app|browser|none to choose
-.venv/Scripts/python -m accurova_flow.shortcut    # Windows: (re)create the shortcuts
+.venv/Scripts/python -m accurova_platinum             # own window; --mode app|browser|none to choose
+.venv/Scripts/python -m accurova_platinum.shortcut    # Windows: (re)create the shortcuts
 ```
 
-Without pywebview (macOS/Linux), Flow opens a chromeless Edge or Chrome app window, or a browser tab if neither is installed. Then either open **Ingest**, set your vault once (or load VaultFlow's settings), and ingest a card; or create a project, click **Import folder**, and pick a folder of NEFs (for example a vault day folder). Thumbnails appear as they render.
+Without pywebview (macOS/Linux), Platinum opens a chromeless Edge or Chrome app window, or a browser tab if neither is installed. Then either open **Ingest**, set your vault once (or load VaultFlow's settings), and ingest a card; or create a project, click **Import folder**, and pick a folder of NEFs (for example a vault day folder). Thumbnails appear as they render.
 
 Copyright tagging during ingest needs [ExifTool](https://exiftool.org/) (the same one VaultFlow uses); set its path in Vault settings. Without it, ingest still copies and verifies.
 
@@ -105,7 +105,7 @@ Copyright tagging during ingest needs [ExifTool](https://exiftool.org/) (the sam
 
 ### People and LuxSync
 
-Open **People** in the sidebar with a project selected, then click **Scan faces**. Flow detects faces and groups the same person across photos entirely on this machine. The first scan downloads two small OpenCV models (YuNet, MIT; SFace, Apache-2.0; ~39 MB total) into `DATA_DIR/models` once; after that scanning works offline.
+Open **People** in the sidebar with a project selected, then click **Scan faces**. Platinum detects faces and groups the same person across photos entirely on this machine. The first scan downloads two small OpenCV models (YuNet, MIT; SFace, Apache-2.0; ~39 MB total) into `DATA_DIR/models` once; after that scanning works offline.
 
 Click a person card to name them, merge duplicate or unnamed groups, hide them, or remove a wrong photo from their group. Naming is optional: **unnamed groups are exported too** (LuxSync shows them as "Person 1", "Person 2"…).
 
@@ -113,7 +113,7 @@ To deliver people to clients, use either:
 - **Export with people…** on the People page: one folder with all non-rejected photos once, plus `_people.json`; or
 - **Deliver → Include face groups for LuxSync** on any export (ticked by default when groups exist), so batches and picks can carry people too.
 
-Upload that one folder to Google Drive and open it in LuxSync: a **People** strip appears above the gallery. Clicking a face card filters the same grid to photos containing that person, where clients select photos or use Download Selected / Download All. Photos with several people are listed under each person but stored only once. Originals are never touched; `_people.json` holds only names (optional), filenames and cover face boxes — no face embeddings or face data leave the workstation. Face matching stays in Flow.
+Upload that one folder to Google Drive and open it in LuxSync: a **People** strip appears above the gallery. Clicking a face card filters the same grid to photos containing that person, where clients select photos or use Download Selected / Download All. Photos with several people are listed under each person but stored only once. Originals are never touched; `_people.json` holds only names (optional), filenames and cover face boxes — no face embeddings or face data leave the workstation. Face matching stays in Platinum.
 
 ### Develop keys
 
@@ -145,7 +145,7 @@ All optional, in `.env` (see [.env.example](.env.example)):
 ```
 Browser UI (vanilla JS, Julian Unified UI)
       │ JSON, 127.0.0.1 only
-FastAPI (accurova_flow/server.py)
+FastAPI (accurova_platinum/server.py)
   catalogue.py   projects, assets, culling, batches
   pipeline.py    import scan, preview and hash jobs
   develop/       recipes + history, linear proxies, process-1 renderer

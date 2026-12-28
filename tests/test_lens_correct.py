@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from accurova_flow.develop import lens, recipe, render
-from accurova_flow.develop.source import Source
+from accurova_platinum.develop import lens, recipe, render
+from accurova_platinum.develop.source import Source
 
 D850 = dict(camera_make="NIKON CORPORATION", camera_model="NIKON D850",
             lens="AF-S NIKKOR 24-70mm f/2.8E ED VR", focal_length=24.0, aperture=2.8)
@@ -52,7 +52,7 @@ def test_lens_sliders_validate_clamp_and_are_per_photo_geometry():
     r = recipe.normalize({"lens_distortion": 999, "lens_ca": -5})
     assert r["lens_distortion"] == 100 and r["lens_ca"] == 0
     assert recipe.default()["lens_vignette"] == 0
-    from accurova_flow.develop import presets
+    from accurova_platinum.develop import presets
     assert "lens_distortion" in presets.NON_SYNCED and "lens_ca" in presets.ADAPTIVE_KEEP
 
 

@@ -8,9 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from accurova_flow import db, jobs
-from accurova_flow.config import Settings
-from accurova_flow.server import create_app
+from accurova_platinum import db, jobs
+from accurova_platinum.config import Settings
+from accurova_platinum.server import create_app
 
 
 @pytest.fixture

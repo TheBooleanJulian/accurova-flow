@@ -1,4 +1,4 @@
-"""Learn a Flow .cube LUT from before/after style image pairs (Pixieset/Lightroom look bridge)."""
+"""Learn a Platinum .cube LUT from before/after style image pairs (Pixieset/Lightroom look bridge)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from accurova_flow.develop import luts
+from accurova_platinum.develop import luts
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import learn_lut as learner
@@ -64,7 +64,7 @@ def test_learned_lut_reproduces_style_and_roundtrips_through_flow(tmp_path):
     parsed = luts.parse_cube(cube.read_text(encoding="utf-8"))
     assert parsed["size"] == 17 and parsed["title"] == "Pixieset Warm Test"
     assert np.allclose(parsed["table"], table, atol=1e-4)
-    # Applying the cube through Flow's LUT renderer matches the styled image closely.
+    # Applying the cube through Platinum's LUT renderer matches the styled image closely.
     before_u8 = (before * 255 + 0.5).astype(np.uint8)
     styled_u8 = (after * 255 + 0.5).astype(np.uint8)
     out = luts.apply_table(before_u8, parsed["table"], amount=1.0)

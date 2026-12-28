@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from accurova_flow import catalogue, export, gallery, jobs, pipeline
-from accurova_flow.develop import edits
+from accurova_platinum import catalogue, export, gallery, jobs, pipeline
+from accurova_platinum.develop import edits
 from tests.conftest import make_jpeg
 
 

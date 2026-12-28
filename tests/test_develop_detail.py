@@ -8,9 +8,9 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from accurova_flow import export
-from accurova_flow.develop import local, recipe as R, render, source
-from accurova_flow.develop.local import HALO, Region
+from accurova_platinum import export
+from accurova_platinum.develop import local, recipe as R, render, source
+from accurova_platinum.develop.local import HALO, Region
 
 
 def _src(lin, full=None):
@@ -50,7 +50,7 @@ def test_crop_validation_and_render():
 
 
 def test_crop_never_syncs_unless_selected(conn):
-    from accurova_flow.develop import presets as P
+    from accurova_platinum.develop import presets as P
     assert "crop" in P.NON_SYNCED and "crop" in P.ADAPTIVE_KEEP
     assert R.pick(R.normalize({"crop": [0, 0, 0.5, 0.5]}), ["geometry"])["crop"] == [0, 0, 0.5, 0.5]
 

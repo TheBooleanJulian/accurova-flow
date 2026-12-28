@@ -5,7 +5,7 @@ SQLite locally ([D4](TECHNICAL_DECISIONS.md#d4)), designed so the same tables ca
 Conventions:
 - IDs are UUID4 text. Assets keep their ID forever.
 - Timestamps are ISO 8601 UTC strings ending in `Z` and are shown in local time by the UI. `captured_at` is UTC when the camera recorded an offset (D850 writes `OffsetTimeOriginal` when it is set). Without one, it is the camera's local clock with no `Z`.
-- Migrations are numbered SQL files in `accurova_flow/migrations/`, additive only, applied once in a transaction.
+- Migrations are numbered SQL files in `accurova_platinum/migrations/`, additive only, applied once in a transaction.
 - No image bytes in the database. Paths and storage references only.
 
 ## Entity relationships
@@ -91,4 +91,4 @@ The brief requires that replacing previews with final exports keeps gallery iden
 
 ## Seed data
 
-`python -m accurova_flow.seed` applies pending migrations and ensures the six starter presets (Corporate Neutral, Warm Event, Concert Cinematic, Natural Portrait, Clean Product, Creative / Anime Convention) and the three starter export profiles exist. It is idempotent and never overwrites existing rows. No client or project data is ever seeded.
+`python -m accurova_platinum.seed` applies pending migrations and ensures the six starter presets (Corporate Neutral, Warm Event, Concert Cinematic, Natural Portrait, Clean Product, Creative / Anime Convention) and the three starter export profiles exist. It is idempotent and never overwrites existing rows. No client or project data is ever seeded.
