@@ -15,6 +15,11 @@ def test_ui_is_served(client):
     assert client.get("/static/app.js").status_code == 200
 
 
+def test_footer_credit_is_served(client):
+    footer = client.get("/").text.split("<footer", 1)[1].split("</footer>", 1)[0]
+    assert "Built by TheBooleanJulian" in footer
+
+
 def test_refuses_non_local_host_and_cross_site_origin(client):
     assert client.get("/api/health", headers={"host": "evil.example"}).status_code == 403
     assert client.post("/api/projects", json={"name": "x"}, headers={"origin": "https://evil.example"}).status_code == 403
