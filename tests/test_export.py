@@ -167,6 +167,32 @@ def test_long_edge_resizes_and_rejects_are_skipped(conn, ctx, tmp_path):
     assert sizes == [(300, 200), (300, 200)]
 
 
+def test_upscale_setting_normalizes_and_rejects_bad_values():
+    assert export.normalize_profile(None)["upscale"] == 1
+    assert export.normalize_profile({"upscale": "2"})["upscale"] == 2
+    assert export.normalize_profile({"upscale": 4})["upscale"] == 4
+    for bad in (5, 0, "x", 1.5):
+        with pytest.raises(export.InvalidExport):
+            export.normalize_profile({"upscale": bad})
+
+
+def test_upscale_doubles_the_export_and_is_capped(conn, ctx, tmp_path, monkeypatch):
+    p, assets = _project(conn, ctx, tmp_path, n=1)
+    plain_dest = tmp_path / "plain1x"
+    up_dest = tmp_path / "up2x"
+    export.create(conn, p["id"], {"format": "png", "sharpen": "none"}, str(plain_dest))
+    job = export.create(conn, p["id"], {"format": "png", "sharpen": "none", "upscale": "2"}, str(up_dest))
+    jobs.run_pending(ctx)
+    assert export.get(conn, job["id"])["status"] == "done"
+    plain = Image.open(next(plain_dest.glob("*.png")))
+    up = Image.open(next(up_dest.glob("*.png")))
+    assert up.size == (plain.size[0] * 2, plain.size[1] * 2)
+    # The cap refuses the output before any memory is used.
+    monkeypatch.setattr(export, "UPSCALE_MAX_PIXELS", 1000)
+    with pytest.raises(export.InvalidExport, match="limit"):
+        export.encode(Image.new("RGB", (100, 100)), export.normalize_profile({"upscale": 2, "sharpen": "none"}), Image.Exif())
+
+
 def test_only_picks_and_nothing_to_export(conn, ctx, tmp_path):
     p, assets = _project(conn, ctx, tmp_path, n=2)
     with pytest.raises(export.InvalidExport, match="Nothing to export"):

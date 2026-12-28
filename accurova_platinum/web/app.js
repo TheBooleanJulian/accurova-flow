@@ -2898,6 +2898,10 @@ async function viewDeliver(projectId, batchId) {
           <label class="field"><span class="field__label label">Format</span><select class="input select" data-f="format"><option value="jpeg">JPEG</option><option value="tiff">TIFF (8-bit)</option><option value="png">PNG</option></select></label>
           <label class="field"><span class="field__label label">Quality</span><input class="input input--mono" data-f="quality" type="number" min="1" max="100"></label>
           <label class="field"><span class="field__label label">Long edge (px)</span><input class="input input--mono" data-f="long_edge" type="number" min="64" placeholder="full size"></label>
+          <label class="field"><span class="field__label label">Upscale</span><select class="input select" data-f="upscale" title="Export only. Develop previews show the frame at 1x.">
+            <optgroup label="Classical (Lanczos)"><option value="1">Off (1x)</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option></optgroup>
+            <optgroup label="AI (non-commercial use only, not built yet)"><option disabled>AI upscale: not available</option></optgroup>
+          </select></label>
           <label class="field"><span class="field__label label">Sharpen</span><select class="input select" data-f="sharpen"><option>none</option><option>low</option><option>standard</option><option>high</option></select></label>
         </div>
         <div class="row">
