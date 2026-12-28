@@ -2877,6 +2877,16 @@ async function viewDeliver(projectId, batchId) {
   const fields = { ...prof.profiles[0].settings };
   if (fields.include_people == null) fields.include_people = peopleCount > 0;
   let destTouched = false;
+  // Filename: the text goes before or after the original name. A profile saved with some other
+  // template keeps it as an extra choice, so it is not silently changed.
+  const NAME_BEFORE = "{prefix}_{original}";
+  const NAME_AFTER = "{original}_{prefix}";
+  const nameOrderOptions = [
+    `<option value="${NAME_BEFORE}">Before original name</option>`,
+    `<option value="${NAME_AFTER}">After original name</option>`,
+    ...(fields.template && ![NAME_BEFORE, NAME_AFTER].includes(fields.template)
+      ? [`<option value="${esc(fields.template)}">Saved custom: ${esc(fields.template)}</option>`] : []),
+  ].join("");
 
   main.innerHTML = `
     <div class="page-head"><div><h1>Deliver</h1><p>Export full-resolution files, one batch at a time. Originals are never changed; existing files are never overwritten.</p></div></div>
@@ -2899,26 +2909,25 @@ async function viewDeliver(projectId, batchId) {
           <label class="field"><span class="field__label label">Quality</span><input class="input input--mono" data-f="quality" type="number" min="1" max="100"></label>
           <label class="field"><span class="field__label label">Long edge (px)</span><input class="input input--mono" data-f="long_edge" type="number" min="64" placeholder="full size"></label>
           <label class="field"><span class="field__label label">Upscale</span><select class="input select" data-f="upscale" title="Export only. Develop previews show the frame at 1x.">
-            <optgroup label="Classical (Lanczos)"><option value="1">Off (1x)</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option></optgroup>
-            <optgroup label="AI (non-commercial use only, not built yet)"><option disabled>AI upscale: not available</option></optgroup>
+            <option value="1">Off (1x)</option><option value="2">Classical 2x</option><option value="3">Classical 3x</option><option value="4">Classical 4x</option>
+            <option value="ai">AI (non-commercial use only: research-only training data)</option>
           </select></label>
           <label class="field"><span class="field__label label">Sharpen</span><select class="input select" data-f="sharpen"><option>none</option><option>low</option><option>standard</option><option>high</option></select></label>
         </div>
         <div class="row">
-          <label class="field" style="flex:2"><span class="field__label label">Filename</span><input class="input input--mono" data-f="template" title="Tokens: ${prof.tokens.map((t) => "{" + t + "}").join(" ")}"></label>
-          <label class="field"><span class="field__label label">Prefix</span><input class="input input--mono" data-f="prefix"></label>
-          <label class="field"><span class="field__label label">Start at</span><input class="input input--mono" data-f="seq_start" type="number" min="0"></label>
+          <label class="field" style="flex:2"><span class="field__label label">Add text to filename</span><input class="input input--mono" data-f="prefix" placeholder="e.g. Accurova (blank = original name)"></label>
+          <label class="field"><span class="field__label label">Text goes</span><select class="input select" data-f="template">${nameOrderOptions}</select></label>
         </div>
-        <div class="muted mono deliver-tokens">Tokens: ${prof.tokens.map((t) => "{" + t + "}").join(" ")}. {date} is the project's event date.</div>
+        <div class="muted mono deliver-tokens" id="name-example"></div>
         <div class="row">
           <label class="field"><span class="field__label label">Artist</span><input class="input" data-f="artist"></label>
           <label class="field"><span class="field__label label">Copyright</span><input class="input" data-f="copyright"></label>
         </div>
         <div class="row">
           <label class="field" style="flex:2"><span class="field__label label">Watermark text (optional)</span><input class="input" data-f="watermark_text" placeholder="e.g. © Accurova 2026 — preview"></label>
-          <label class="field"><span class="field__label label">Position</span><select class="input select" data-f="watermark_position"><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option><option value="top-right">Top right</option><option value="top-left">Top left</option><option value="bottom-center">Bottom centre</option></select></label>
-          <label class="field"><span class="field__label label">Opacity %</span><input class="input input--mono" data-f="watermark_opacity" type="number" min="0" max="100"></label>
-          <label class="field"><span class="field__label label">Size %</span><input class="input input--mono" data-f="watermark_size" type="number" min="1" max="20" step="0.5"></label>
+          <label class="field wm-extra"><span class="field__label label">Position</span><select class="input select" data-f="watermark_position"><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option><option value="top-right">Top right</option><option value="top-left">Top left</option><option value="bottom-center">Bottom centre</option></select></label>
+          <label class="field wm-extra"><span class="field__label label">Opacity %</span><input class="input input--mono" data-f="watermark_opacity" type="number" min="0" max="100"></label>
+          <label class="field wm-extra"><span class="field__label label">Size %</span><input class="input input--mono" data-f="watermark_size" type="number" min="1" max="20" step="0.5"></label>
         </div>
         <label class="field"><span class="field__label label">People (optional add-on)</span>
           <span class="row" style="align-items:center;gap:var(--space-2);font-size:13px;line-height:18px">
@@ -2982,6 +2991,21 @@ async function viewDeliver(projectId, batchId) {
     return v.startsWith("batch:") ? { batch_id: v.slice(6) } : { only_picks: v === "picks" };
   };
   fillForm();
+
+  // Watermark position/opacity/size only matter once there is watermark text: hide them until then.
+  const wmText = main.querySelector('[data-f="watermark_text"]');
+  const nameExample = main.querySelector("#name-example");
+  const refreshExtras = () => {
+    main.querySelectorAll(".wm-extra").forEach((el) => { el.style.display = wmText.value.trim() ? "" : "none"; });
+    const tpl = main.querySelector('[data-f="template"]').value;
+    const ext = { jpeg: ".jpg", tiff: ".tif", png: ".png" }[main.querySelector('[data-f="format"]').value] || ".jpg";
+    const pre = main.querySelector('[data-f="prefix"]').value.trim();
+    const stem = tpl.replace("{prefix}", pre).replace("{original}", "850_8885").replace(/_{2,}/g, "_").replace(/^_+|_+$/g, "");
+    nameExample.textContent = `Example: ${stem}${ext}  (original 850_8885.NEF)`;
+  };
+  main.addEventListener("input", refreshExtras);
+  main.addEventListener("change", refreshExtras);
+  refreshExtras();
 
   let previewTimer = null;
   async function preview() {

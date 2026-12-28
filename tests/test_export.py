@@ -193,6 +193,29 @@ def test_upscale_doubles_the_export_and_is_capped(conn, ctx, tmp_path, monkeypat
         export.encode(Image.new("RGB", (100, 100)), export.normalize_profile({"upscale": 2, "sharpen": "none"}), Image.Exif())
 
 
+def test_filename_text_goes_before_or_after_the_original_name():
+    project = {"name": "Wah Qi", "event_date": None}
+    assets = [{"original_filename": "850_8885.NEF", "captured_at": None}]
+    before = export.normalize_profile({"template": "{prefix}_{original}", "prefix": "Accurova"})
+    after = export.normalize_profile({"template": "{original}_{prefix}", "prefix": "Accurova"})
+    blank = export.normalize_profile({"template": "{prefix}_{original}", "prefix": ""})
+    assert export.plan_filenames(before, project, None, assets, None) == ["Accurova_850_8885.jpg"]
+    assert export.plan_filenames(after, project, None, assets, None) == ["850_8885_Accurova.jpg"]
+    assert export.plan_filenames(blank, project, None, assets, None) == ["850_8885.jpg"]
+
+
+def test_ai_upscale_is_refused_until_built():
+    with pytest.raises(export.InvalidExport, match="not built yet"):
+        export.normalize_profile({"upscale": "ai"})
+
+
+def test_blank_watermark_fields_take_defaults():
+    out = export.normalize_profile({"watermark_position": "", "watermark_opacity": None, "watermark_size": ""})
+    assert out["watermark_position"] == "bottom-right"
+    assert out["watermark_opacity"] == 70
+    assert out["watermark_size"] == 4.0
+
+
 def test_only_picks_and_nothing_to_export(conn, ctx, tmp_path):
     p, assets = _project(conn, ctx, tmp_path, n=2)
     with pytest.raises(export.InvalidExport, match="Nothing to export"):
