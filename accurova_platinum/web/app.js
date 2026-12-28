@@ -3391,13 +3391,16 @@ async function viewPresets(focusId) {
 
   const cats = {};
   presets.forEach((p) => (cats[p.favourite ? "★ Favourites" : p.category] ||= []).push(p));
-  main.innerHTML = `<div class="page-head"><div><h1>Presets</h1><p>Compare a preset on one of your photos, then spin off your own version. Apply presets in Develop.</p></div>
+  const FOR = { Corporate: "Business and corporate work", Events: "Events and parties", Concerts: "Concerts and dark stages", Portraits: "Portraits and people", Product: "Products on plain backgrounds", Creative: "Cosplay and anime conventions" };
+  const presetFor = (p) => FOR[p.category] || p.category;
+  main.innerHTML = `<p class="muted" style="margin:0 0 var(--space-3);font-size:12.5px"><b>Next step:</b> pick a preset to compare it on one of your photos, then apply it in Develop.</p>
+    <div class="page-head"><div><h1>Presets</h1><p>Compare a preset on one of your photos, then spin off your own version. Apply presets in Develop.</p></div>
       <div class="row"><button class="btn btn--primary" id="pr-learn" title="Create a LUT + preset from before/after example photos (e.g. a Pixieset AI Style)">Learn from before/after...</button><button class="btn" id="pr-import">Import…</button><button class="btn" id="pr-export">Export all</button><input type="file" id="pr-file" accept=".json,application/json" hidden></div></div>
     <div class="presets-page">
       <div class="panel presets-list">${Object.entries(cats).map(([cat, list]) => `<div class="presets-cat label">${esc(cat)}</div>
         ${list.map((p) => `<div class="preset-row ${p.id === st.id ? "is-selected" : ""}" data-sel="${p.id}" tabindex="0">
           <div class="preset-row__text"><div class="preset-row__name">${esc(p.name)}</div>
-            <div class="muted preset-row__meta">${p.builtin ? "Starter" : esc(p.category)} · ${esc(summary(p.settings))}</div></div>
+            <div class="muted preset-row__meta">For ${esc(presetFor(p))} · ${esc(summary(p.settings))}</div></div>
           <button class="fav-btn ${p.favourite ? "is-on" : ""}" data-fav="${p.id}" title="${p.favourite ? "Remove from favourites" : "Add to favourites"}">
             <span class="fav-btn__star" aria-hidden="true">${p.favourite ? "★" : "☆"}</span><span>${p.favourite ? "Unfav" : "Fav"}</span></button>
         </div>`).join("")}`).join("")}</div>
