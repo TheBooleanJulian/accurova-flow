@@ -1,4 +1,4 @@
-"""AI upscale for Deliver: Real-ESRGAN x4plus (RRDBNet), run with PyTorch on CPU.
+﻿"""AI upscale for Deliver: Real-ESRGAN x4plus (RRDBNet), run with PyTorch on an NVIDIA GPU (fp16) when present, otherwise CPU.
 
 NON-COMMERCIAL USE ONLY. The weights were trained on DIV2K, Flickr2K and OST, which are
 research-only datasets. See docs/TECHNICAL_DECISIONS.md, D46. Shown in the UI with that caveat.
@@ -131,6 +131,10 @@ def _load(data_dir: Path):
             net = _network()
             net.load_state_dict(state.get("params_ema", state.get("params", state)))
             net.eval()
+            if torch.cuda.is_available():
+                # fp16 on an NVIDIA GPU is about 3x faster than fp32 in testing (RTX 3060 Ti: 1.0 s vs 3.0 s
+                # per 0.25 MP). CPU stays fp32, since fp16 is slow on CPU.
+                net = net.cuda().half()
             _net = net
         return _net
 
@@ -156,10 +160,11 @@ def upscale(rgb: np.ndarray, data_dir: Path, out_scale: int = NATIVE_SCALE) -> n
             y_end, x_end = min(h, y + TILE), min(w, x + TILE)
             y0, x0 = max(0, y - PAD), max(0, x - PAD)
             y1, x1 = min(h, y_end + PAD), min(w, x_end + PAD)
+            param = next(net.parameters())
             tile = torch.from_numpy(rgb[y0:y1, x0:x1].astype(np.float32) / 255.0)
-            tile = tile.permute(2, 0, 1).unsqueeze(0)
+            tile = tile.permute(2, 0, 1).unsqueeze(0).to(device=param.device, dtype=param.dtype)
             with torch.no_grad():
-                res = net(tile)[0].clamp(0, 1).permute(1, 2, 0).numpy()
+                res = net(tile)[0].float().clamp(0, 1).permute(1, 2, 0).cpu().numpy()
             res = (res * 255.0 + 0.5).astype(np.uint8)
             if s != NATIVE_SCALE:
                 from PIL import Image
@@ -170,3 +175,6 @@ def upscale(rgb: np.ndarray, data_dir: Path, out_scale: int = NATIVE_SCALE) -> n
             cy, cx = (y - y0) * s, (x - x0) * s
             out[y * s:y_end * s, x * s:x_end * s] = res[cy:cy + (y_end - y) * s, cx:cx + (x_end - x) * s]
     return out
+
+
+
