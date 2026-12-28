@@ -279,6 +279,15 @@ Julian: no duplicated person folders; one uploaded folder, people recognition as
 - **Why onedir:** native libraries (LibRaw, OpenCV, WebView2/Python.NET) and data files start faster and are more reliable unpacked than from a temporary `--onefile` archive; the `Accurova Platinum` folder is the distributable (zip or wrap in an installer later). A frozen build skips `deps.ensure()` because dependencies are already bundled.
 - **Verified:** built locally on Windows; launching `Accurova Platinum.exe --mode none` answered `/api/health` with `app: Accurova Platinum`. WebView2 (Edge) is already part of Windows 10/11; `pywebview` falls back to an Edge/Chrome app window if needed.
 
+<a id="d46"></a>
+## D46. Upscale model: Real-ESRGAN x4plus, accepted with a licence caveat; classical denoise not adopted (accepted, 2026-12-28)
+
+- **Upscale model.** Real-ESRGAN `RealESRGAN_x4plus.pth` (release v0.1.0, 67,040,989 bytes, SHA-256 `4FA0D38905F75AC06EB49A7951B426670021BE3018265FD191D2125DF9D682F1`). Code licence: BSD-3-Clause (repository LICENSE, checked 2026-12-28). Julian accepted the caveat below on 2026-12-28. Weights are downloaded on first use into `DATA_DIR/models`, checksum-pinned, as the face models are.
+- **Caveat (open).** The README and Model Zoo name no separate licence for the weights, and the training datasets' terms have not been checked. Julian accepts that risk for commercial use. Check the datasets or get a written weights licence before a wider release.
+- **Not copied.** LocalSR (HerRei/local-upscale) is AGPL-3.0. Its code is not used. Only the idea of a Quick/Best upscale flow is reused, reimplemented here.
+- **Runtime.** Inference will use onnxruntime (pre-justified in D13, go-ahead given 2026-12-28) on an ONNX export. The export tool needs PyTorch and is a one-off conversion step, not a runtime dependency. This needs its own approval before it is added.
+- **Denoise.** Classical OpenCV denoise (non-local means, bilateral) was tested on synthetic scenes and on local crops of client D850 NEFs (not committed). It removed about half the edge detail at the strengths that reduced noise, and gave little benefit on most crops. It is not adopted as a default. A learned denoiser is the candidate, and it needs its own licence check.
+
 <a id="d45"></a>
 ## D45. Local masks: source-frame geometry, applied in finish_frame, bitmaps in the cache (2026-12-27)
 
