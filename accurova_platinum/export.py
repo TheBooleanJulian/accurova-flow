@@ -94,11 +94,12 @@ def normalize_profile(p: dict[str, Any] | None) -> dict[str, Any]:
         out["long_edge"] = int(min(20000, max(64, int(out["long_edge"]))))
     if out["sharpen"] not in SHARPEN:
         raise InvalidExport("Sharpening must be none, low, standard or high.")
-    if str(out["upscale"]).strip().lower() == "ai":
-        # Real-ESRGAN 4x, non-commercial use only (D46). Needs the optional PyTorch add-on.
+    ai_scale = _ai_scale(out["upscale"])
+    if ai_scale:
+        # Real-ESRGAN, non-commercial use only (D46). Needs the optional PyTorch add-on.
         if not ai_upscale.available():
             raise InvalidExport("AI upscale needs the AI add-on. Run: pip install -r requirements-ai.txt")
-        out["upscale"] = "ai"
+        out["upscale"] = f"ai{ai_scale}"
         return _finish_profile(out)
     try:
         raw = out["upscale"]
@@ -464,17 +465,28 @@ def add_watermark(img: Image.Image, profile: dict) -> Image.Image:
 UPSCALE_MAX_PIXELS = 200_000_000
 
 
+def _ai_scale(setting: Any) -> int | None:
+    """2 or 4 for the AI settings ('ai2', 'ai4'; plain 'ai' means 4x). None for classical settings."""
+    value = str(setting).strip().lower()
+    if value in ("ai", "ai4"):
+        return 4
+    if value == "ai2":
+        return 2
+    return None
+
+
 def encode(img: Image.Image, profile: dict, exif: Image.Exif, data_dir: Path | None = None) -> bytes:
     scale_setting = profile.get("upscale", 1)
-    if scale_setting == "ai":
-        # Real-ESRGAN is always 4x; its size is checked against the same cap before any work.
+    ai_scale = _ai_scale(scale_setting)
+    if ai_scale:
+        # Checked against the same output cap before any work. A D850 frame (about 46 MP) fits at 2x, not 4x.
         w, h = img.size
-        if w * h * ai_upscale.NATIVE_SCALE ** 2 > UPSCALE_MAX_PIXELS:
-            raise InvalidExport(f"AI 4x would be {w * 4} x {h * 4} px, above the {UPSCALE_MAX_PIXELS // 1_000_000} MP limit. Use a smaller classical scale.")
+        if w * h * ai_scale ** 2 > UPSCALE_MAX_PIXELS:
+            raise InvalidExport(f"AI {ai_scale}x would be {w * ai_scale} x {h * ai_scale} px, above the {UPSCALE_MAX_PIXELS // 1_000_000} MP limit. Use AI 2x, or a smaller classical scale.")
         if data_dir is None:
             raise InvalidExport("AI upscale needs the data folder to store its model.")
-        img = Image.fromarray(ai_upscale.upscale(np.asarray(img.convert("RGB"), dtype=np.uint8), data_dir), "RGB")
-    scale = int(scale_setting or 1) if scale_setting != "ai" else 1
+        img = Image.fromarray(ai_upscale.upscale(np.asarray(img.convert("RGB"), dtype=np.uint8), data_dir, ai_scale), "RGB")
+    scale = int(scale_setting or 1) if not ai_scale else 1
     if scale > 1:
         w, h = img.size
         if w * h * scale * scale > UPSCALE_MAX_PIXELS:

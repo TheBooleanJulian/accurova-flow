@@ -53,7 +53,41 @@ def test_ai_setting_needs_the_add_on(monkeypatch):
 
 def test_ai_setting_accepted_when_installed(monkeypatch):
     monkeypatch.setattr(upscale_ai, "available", lambda: True)
-    assert export.normalize_profile({"upscale": "ai"})["upscale"] == "ai"
+    assert export.normalize_profile({"upscale": "ai2"})["upscale"] == "ai2"
+    assert export.normalize_profile({"upscale": "ai4"})["upscale"] == "ai4"
+    assert export.normalize_profile({"upscale": "ai"})["upscale"] == "ai4"  # plain 'ai' means 4x
+
+
+def test_upscale_2x_has_half_the_native_size(random_net):
+    rgb = np.random.default_rng(3).integers(0, 256, (200, 300, 3), dtype=np.uint8)
+    out = upscale_ai.upscale(rgb, random_net, out_scale=2)
+    assert out.shape == (400, 600, 3)
+
+
+def test_upscale_rejects_other_scales(random_net):
+    with pytest.raises(ValueError):
+        upscale_ai.upscale(np.zeros((8, 8, 3), np.uint8), random_net, out_scale=3)
+
+
+def test_encode_ai_2x_size(random_net, monkeypatch):
+    from PIL import Image
+
+    monkeypatch.setattr(upscale_ai, "available", lambda: True)
+    profile = export.normalize_profile({"upscale": "ai2", "sharpen": "none", "format": "png"})
+    data = export.encode(Image.new("RGB", (60, 30), (10, 90, 200)), profile, Image.Exif(), random_net)
+    assert Image.open(__import__("io").BytesIO(data)).size == (120, 60)
+
+
+def test_ai_4x_refused_above_cap_but_2x_allowed(random_net, monkeypatch):
+    from PIL import Image
+
+    monkeypatch.setattr(upscale_ai, "available", lambda: True)
+    # 40 x 30 px: 2x output is 80 x 60 = 4800 px, 4x output is 160 x 120 = 19200 px. Cap 5000 px.
+    monkeypatch.setattr(export, "UPSCALE_MAX_PIXELS", 5000)
+    img = Image.new("RGB", (40, 30))
+    export.encode(img, export.normalize_profile({"upscale": "ai2", "sharpen": "none"}), Image.Exif(), random_net)
+    with pytest.raises(export.InvalidExport, match="AI 4x"):
+        export.encode(img, export.normalize_profile({"upscale": "ai4", "sharpen": "none"}), Image.Exif(), random_net)
 
 
 def test_encode_ai_4x_size(random_net, monkeypatch):
