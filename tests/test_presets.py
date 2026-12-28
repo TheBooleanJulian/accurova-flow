@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from accurova_flow import catalogue, jobs, pipeline
-from accurova_flow.develop import edits, presets as P, recipe as R
+from accurova_platinum import catalogue, jobs, pipeline
+from accurova_platinum.develop import edits, presets as P, recipe as R
 from tests.conftest import make_jpeg
 
 WARM = "00000000-0000-4000-9000-000000000002"
@@ -129,9 +129,9 @@ def test_adaptive_sync_keeps_each_photos_exposure_and_white_balance(conn, ctx, t
 
 
 def test_adaptive_sync_can_match_brightness(conn, ctx, tmp_path, settings):
-    from accurova_flow.develop import proxy_cache
-    from accurova_flow.develop.auto import _mean_luma
-    from accurova_flow.develop.render import render
+    from accurova_platinum.develop import proxy_cache
+    from accurova_platinum.develop.auto import _mean_luma
+    from accurova_platinum.develop.render import render
     from pathlib import Path
 
     a, b, _c = _assets(conn, ctx, tmp_path, 3)

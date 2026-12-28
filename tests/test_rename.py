@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from accurova_flow import catalogue, export, jobs, pipeline, rename
+from accurova_platinum import catalogue, export, jobs, pipeline, rename
 from tests.conftest import make_jpeg
 
 

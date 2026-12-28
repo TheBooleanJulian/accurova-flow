@@ -1,6 +1,6 @@
 /* Accurova Gallery — vanilla JS client (D9: no build step, no framework).
  * Works in two modes:
- *  - local: gallery.js / gallery.json exported by Flow (state in localStorage)
+ *  - local: gallery.js / gallery.json exported by Platinum (state in localStorage)
  *  - worker: /g/<slug> served by the Cloudflare Worker (R2 + optional Supabase)
  */
 const $ = (sel) => document.querySelector(sel);

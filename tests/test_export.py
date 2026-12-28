@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from accurova_flow import catalogue, db, export, jobs, pipeline
-from accurova_flow.develop import edits
+from accurova_platinum import catalogue, db, export, jobs, pipeline
+from accurova_platinum.develop import edits
 from tests.conftest import make_jpeg
 
 

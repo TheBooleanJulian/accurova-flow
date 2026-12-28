@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from accurova_flow.develop import render, source, zoom
-from accurova_flow.develop.local import Region
+from accurova_platinum.develop import render, source, zoom
+from accurova_platinum.develop.local import Region
 from tests.conftest import make_jpeg
 
 
@@ -94,7 +94,7 @@ def test_full_cache_keeps_the_latest(tmp_path):
 
 
 def test_zoom_api(client, ctx, tmp_path):
-    from accurova_flow import jobs
+    from accurova_platinum import jobs
     shoot = tmp_path / "shoot"
     make_jpeg(shoot / "850_8885.jpg", size=(1200, 800))
     pid = client.post("/api/projects", json={"name": "Z"}).json()["id"]

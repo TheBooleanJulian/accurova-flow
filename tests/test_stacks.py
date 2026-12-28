@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from accurova_flow import catalogue, jobs, pipeline, stacks
+from accurova_platinum import catalogue, jobs, pipeline, stacks
 
 
 def _scene(kind: int, shift: int = 0, blur: float = 0.0) -> Image.Image:

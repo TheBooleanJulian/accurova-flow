@@ -1,6 +1,6 @@
 # Screenshots
 
-Captured on 2026-12-18 from **Accurova Flow v0.18.0–v0.19.0** in the dark theme, with a demo project
+Captured on 2026-12-18 from **Accurova Platinum v0.18.0–v0.19.0** in the dark theme, with a demo project
 (`Demo Gala 2026`, 4 photos, 1 batch, 1 finished export, 3 people groups). The demo
 photographs are public-domain US government portraits and a NASA Earth photograph, used only
 as test data — **no client photos or client data appear here**.
@@ -58,6 +58,6 @@ off your own version, edit, import and export. Starter presets never change.
 
 ![Ingest workspace with vault setup and card dry-run controls](screenshots/ingest.jpg)
 
-VaultFlow Ingest's engine inside Flow: choose the vault, ExifTool path and copyright; refresh
+VaultFlow Ingest's engine inside Platinum: choose the vault, ExifTool path and copyright; refresh
 cards; dry run showing shoots split by time; then live ingest with verification and "safe to
 format" only after every file checks out.

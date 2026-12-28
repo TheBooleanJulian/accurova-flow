@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from accurova_flow import jobs
-from accurova_flow.develop import edits
+from accurova_platinum import jobs
+from accurova_platinum.develop import edits
 from tests.conftest import make_jpeg
 
 

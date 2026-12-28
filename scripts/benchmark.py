@@ -20,9 +20,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from accurova_flow import catalogue, db, jobs  # noqa: E402
-from accurova_flow import pipeline  # noqa: E402,F401  (registers handlers)
-from accurova_flow.config import Settings  # noqa: E402
+from accurova_platinum import catalogue, db, jobs  # noqa: E402
+from accurova_platinum import pipeline  # noqa: E402,F401  (registers handlers)
+from accurova_platinum.config import Settings  # noqa: E402
 
 
 def main() -> None:

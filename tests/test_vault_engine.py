@@ -1,4 +1,4 @@
-"""VaultFlow Ingest's engine tests, run against the port in accurova_flow.vault.
+"""VaultFlow Ingest's engine tests, run against the port in accurova_platinum.vault.
 
 Copied from vaultflow-ingest tests/test_engine.py; only the imports and the ExifTool
 location changed. The ExifTool tests run when FLOW_EXIFTOOL is set or exiftool is on PATH.
@@ -15,16 +15,16 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
-from accurova_flow.vault.config import Config, load_config, save_config
-from accurova_flow.vault.exiftool import ExifTool
-from accurova_flow.vault.files import (ReadAhead, VaultIndex, copy_file_atomic, find_duplicate, sha256_file,
+from accurova_platinum.vault.config import Config, load_config, save_config
+from accurova_platinum.vault.exiftool import ExifTool
+from accurova_platinum.vault.files import (ReadAhead, VaultIndex, copy_file_atomic, find_duplicate, sha256_file,
                              sha256_uncached)
-from accurova_flow.vault.ingest import Hooks, run_ingest, run_verify
-from accurova_flow.vault.report import ListReporter
-from accurova_flow.vault.scan import assign_shoots, group_shoots, scan_card
-from accurova_flow.vault.util import (Cancelled, CancelToken, fmt_bytes, fmt_eta, parse_ext_list,
+from accurova_platinum.vault.ingest import Hooks, run_ingest, run_verify
+from accurova_platinum.vault.report import ListReporter
+from accurova_platinum.vault.scan import assign_shoots, group_shoots, scan_card
+from accurova_platinum.vault.util import (Cancelled, CancelToken, fmt_bytes, fmt_eta, parse_ext_list,
                             sanitize_description)
-from accurova_flow.vault.verify import (HASH, MISSING, OK, OK_TAGGED, SIZE, VerifyResult, WriteChecker,
+from accurova_platinum.vault.verify import (HASH, MISSING, OK, OK_TAGGED, SIZE, VerifyResult, WriteChecker,
                               recheck_from_disk, verify_files)
 
 REAL_EXIFTOOL = os.environ.get("FLOW_EXIFTOOL") or shutil.which("exiftool") or r"C:\exiftool\exiftool.exe"

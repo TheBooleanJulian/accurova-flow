@@ -4,7 +4,7 @@ Run from the repository root with the project's venv:
 
     .venv\\Scripts\\python scripts\\build_exe.py
 
-Output: dist/Accurova Flow/Accurova Flow.exe (a one-folder app, faster to start and
+Output: dist/Accurova Platinum/Accurova Platinum.exe (a one-folder app, faster to start and
 more reliable with rawpy/OpenCV/WebView2 than --onefile). The folder can be zipped
 or wrapped in an installer; the web UI, migrations and OpenCV/rawpy native libraries
 are bundled inside.
@@ -20,13 +20,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = "Accurova Flow"
+NAME = "Accurova Platinum"
 
 
 def build_command(dist: Path, work: Path, name: str = NAME) -> list[str]:
     sep = ";" if os.name == "nt" else ":"
-    web = ROOT / "accurova_flow" / "web"
-    migrations = ROOT / "accurova_flow" / "migrations"
+    web = ROOT / "accurova_platinum" / "web"
+    migrations = ROOT / "accurova_platinum" / "migrations"
     gallery_app = ROOT / "apps" / "gallery" / "public"
     cmd = [
         sys.executable, "-m", "PyInstaller",
@@ -34,22 +34,22 @@ def build_command(dist: Path, work: Path, name: str = NAME) -> list[str]:
         "--name", name,
         "--distpath", str(dist), "--workpath", str(work), "--specpath", str(work),
         "--paths", str(ROOT),
-        "--add-data", f"{web}{sep}accurova_flow/web",
-        "--add-data", f"{migrations}{sep}accurova_flow/migrations",
+        "--add-data", f"{web}{sep}accurova_platinum/web",
+        "--add-data", f"{migrations}{sep}accurova_platinum/migrations",
         "--add-data", f"{gallery_app}{sep}apps/gallery/public",
         "--collect-submodules", "uvicorn",
         "--collect-all", "rawpy",
         "--collect-all", "webview",
         "--collect-all", "cv2",
-        "--hidden-import", "accurova_flow.ai.faces",
+        "--hidden-import", "accurova_platinum.ai.faces",
         "--hidden-import", "PIL._tkinter_finder",
-        str(ROOT / "packaging" / "flow_entry.py"),
+        str(ROOT / "packaging" / "platinum_entry.py"),
     ]
     return cmd
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build Accurova Flow for Windows")
+    parser = argparse.ArgumentParser(description="Build Accurova Platinum for Windows")
     parser.add_argument("--dist", type=Path, default=ROOT / "dist")
     parser.add_argument("--work", type=Path, default=ROOT / "build" / "pyinstaller")
     args = parser.parse_args()
