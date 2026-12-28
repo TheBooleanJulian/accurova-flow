@@ -1168,9 +1168,16 @@ async function viewPeople(projectId, personId) {
   teardown = () => { alive = false; };
   if (personId) { await viewPersonDetail(projectId, personId, project, () => alive); return; }
 
-  const data = await api(`/api/projects/${projectId}/people`);
+  const [data, allProjects] = await Promise.all([api(`/api/projects/${projectId}/people`), api("/api/projects")]);
   const scan = data.scan, people = data.people;
+  const pickable = allProjects.filter((p) => p.status !== "archived" || p.id === projectId);
+  const nextStep = scan.scanned < scan.total ? "press Scan faces to find people in this project."
+    : people.length ? "click a person to name them. Then export with people."
+    : "no faces were found in this project's photos.";
   main.innerHTML = `
+    <div class="row" style="margin-bottom:var(--space-3);align-items:flex-end"><label class="field" style="flex:1;max-width:420px"><span class="field__label label">Project <span class="req">*</span></span>
+      <select class="input select" id="people-project">${pickable.map((p) => `<option value="${p.id}" ${p.id === projectId ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label></div>
+    <p class="muted" style="margin:0 0 var(--space-3);font-size:12.5px"><b>Next step:</b> ${nextStep}</p>
     <div class="page-head"><div><h1>People</h1><p>Photos grouped by face on this machine, named or not. Groups are published to LuxSync as one gallery with a tiny <span class="mono">_people.json</span>; photos are never duplicated.</p></div>
       <div class="row">
         <button class="btn btn--sm" id="people-scan" title="Find faces in new photos and group them into people">${scan.scanned < scan.total ? "Scan faces" : "Scan new faces"}</button>
@@ -1186,6 +1193,7 @@ async function viewPeople(projectId, personId) {
     </button>`).join("")}</div>`
       : `<div class="panel empty">${scan.scanned ? "No faces were found in the scanned photos." : "No faces scanned yet. Click Scan faces to find people in this project."}</div>`}`;
   main.querySelectorAll("[data-person]").forEach((b) => (b.onclick = () => { location.hash = `#/people/${projectId}/${b.dataset.person}`; }));
+  $("#people-project").onchange = (e) => { location.hash = `#/people/${e.target.value}`; };
 
   $("#people-scan").onclick = async () => {
     const btn = $("#people-scan");
