@@ -1,5 +1,9 @@
 ﻿# Changelog
 
+## Unreleased
+
+- **Sidebar:** removed the greyed-out "Retouch (Phase 3, not built yet)" placeholder. Retouch is in Develop's AI retouch section.
+
 ## 0.40.0 (2026-12-28)
 
 - **Renamed to Accurova Platinum.** The repo is now `accurova-platinum`, the Python package is `accurova_platinum` (`python -m accurova_platinum`), and the window, shortcuts, `Run Accurova Platinum.bat` and `dist/Accurova Platinum/` use the new name. Your catalogue (`data/flow.sqlite3`), `FLOW_*` settings and presets files (`accurova-flow-presets` format) are unchanged. Delete the old **Accurova Flow** Desktop and Start menu shortcuts and run the new `.bat` once to create the new ones. The log is now `data/platinum.log`.
