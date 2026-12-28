@@ -3611,19 +3611,24 @@ async function viewIngest(focusId) {
     ${!settings.configured ? `<div class="alert alert--info" style="margin-bottom:var(--space-5)"><span class="alert__icon">i</span><div><div class="alert__title">Set up your vault first</div>
       <div class="alert__body">Choose where cards are copied to, your camera's file types and your copyright. You can also take over VaultFlow Ingest's settings.</div></div>
       <button class="btn btn--primary btn--sm" id="ing-setup">Set up</button></div>` : ""}
+    <p class="muted" style="margin:0 0 var(--space-3);font-size:12.5px"><b>Next step:</b> ${!settings.configured ? "set up your vault (button above)." : !ingestCard ? "choose the memory card (step 1)." : "press Dry run (step 2). Nothing is copied yet."}</p>
     <div class="ingest">
       <div class="panel">
-        <div class="panel__title"><span>Card</span><button class="btn btn--sm btn--ghost" id="ing-rescan" title="Look for cards again">Refresh</button></div>
+        <div class="panel__title"><span>Step 1 · Card <span class="req">*</span></span><button class="btn btn--sm btn--ghost" id="ing-rescan" title="Look for cards again">Refresh</button></div>
         <div class="ingest-cards" id="ing-cards"><span class="muted">Looking for cards…</span></div>
         <div class="row" style="margin-top:var(--space-3)">
           <input class="input input--mono" id="ing-card" value="${esc(ingestCard || "")}" placeholder="Card drive, e.g. E:\\ (the folder that holds DCIM)">
           <button class="btn" id="ing-browse">Browse…</button>
         </div>
         <div class="row" style="margin-top:var(--space-3)">
-          <button class="btn btn--primary" id="ing-dry" ${active || !settings.configured ? "disabled" : ""}>Dry run</button>
-          <button class="btn" id="ing-verify" ${active || !settings.configured ? "disabled" : ""} title="Full SHA-256 comparison of every card file with the vault">Verify card vs vault</button>
+          <button class="btn btn--primary" id="ing-dry" ${active || !settings.configured ? "disabled" : ""}>Step 2 · Dry run</button>
           <span class="muted mono" style="font-size:11.5px">Vault: ${esc(settings.dest)}</span>
         </div>
+        <details class="deliver-adv" style="margin-top:var(--space-3)"><summary class="label" style="cursor:pointer">Advanced: full checksum verify</summary>
+          <div class="row" style="margin-top:var(--space-2)">
+            <button class="btn" id="ing-verify" ${active || !settings.configured ? "disabled" : ""} title="Full SHA-256 comparison of every card file with the vault">Verify card vs vault</button>
+          </div>
+        </details>
       </div>
       <div id="ing-run"></div>
       <div id="ing-plan"></div>
