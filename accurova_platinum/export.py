@@ -43,6 +43,7 @@ from .develop import recipe as R
 from .develop.local import HALO, Region, detail_active
 from .develop.render import finish_frame, guide_maps, render
 from .develop.source import Source, full_linear
+from .ai import upscale_ai as ai_upscale
 from .develop.upscale import SCALES as UPSCALE_SCALES
 from .develop.upscale import upscale
 
@@ -94,9 +95,11 @@ def normalize_profile(p: dict[str, Any] | None) -> dict[str, Any]:
     if out["sharpen"] not in SHARPEN:
         raise InvalidExport("Sharpening must be none, low, standard or high.")
     if str(out["upscale"]).strip().lower() == "ai":
-        # Offered in the UI with its licence caveat, but no model is built yet (needs PyTorch and a
-        # decision on research-only training data). Refuse rather than export something else.
-        raise InvalidExport("AI upscale is not built yet. Choose Off, or a classical 2x, 3x or 4x.")
+        # Real-ESRGAN 4x, non-commercial use only (D46). Needs the optional PyTorch add-on.
+        if not ai_upscale.available():
+            raise InvalidExport("AI upscale needs the AI add-on. Run: pip install -r requirements-ai.txt")
+        out["upscale"] = "ai"
+        return _finish_profile(out)
     try:
         raw = out["upscale"]
         out["upscale"] = 1 if raw in (None, "") else int(str(raw).strip())
@@ -104,6 +107,10 @@ def normalize_profile(p: dict[str, Any] | None) -> dict[str, Any]:
         raise InvalidExport("Upscale must be 1x (off), 2x, 3x or 4x.") from None
     if out["upscale"] not in (1, *UPSCALE_SCALES):
         raise InvalidExport("Upscale must be 1x (off), 2x, 3x or 4x.")
+    return _finish_profile(out)
+
+
+def _finish_profile(out: dict[str, Any]) -> dict[str, Any]:
     out["seq_digits"] = int(min(8, max(1, int(out["seq_digits"]))))
     out["seq_start"] = int(max(0, int(out["seq_start"])))
     tpl = str(out["template"]).strip()
@@ -457,8 +464,17 @@ def add_watermark(img: Image.Image, profile: dict) -> Image.Image:
 UPSCALE_MAX_PIXELS = 200_000_000
 
 
-def encode(img: Image.Image, profile: dict, exif: Image.Exif) -> bytes:
-    scale = int(profile.get("upscale", 1) or 1)
+def encode(img: Image.Image, profile: dict, exif: Image.Exif, data_dir: Path | None = None) -> bytes:
+    scale_setting = profile.get("upscale", 1)
+    if scale_setting == "ai":
+        # Real-ESRGAN is always 4x; its size is checked against the same cap before any work.
+        w, h = img.size
+        if w * h * ai_upscale.NATIVE_SCALE ** 2 > UPSCALE_MAX_PIXELS:
+            raise InvalidExport(f"AI 4x would be {w * 4} x {h * 4} px, above the {UPSCALE_MAX_PIXELS // 1_000_000} MP limit. Use a smaller classical scale.")
+        if data_dir is None:
+            raise InvalidExport("AI upscale needs the data folder to store its model.")
+        img = Image.fromarray(ai_upscale.upscale(np.asarray(img.convert("RGB"), dtype=np.uint8), data_dir), "RGB")
+    scale = int(scale_setting or 1) if scale_setting != "ai" else 1
     if scale > 1:
         w, h = img.size
         if w * h * scale * scale > UPSCALE_MAX_PIXELS:
@@ -532,7 +548,7 @@ def export_item(ctx: jobs.Context, conn: sqlite3.Connection, payload: dict, runn
         with _render_slots:
             pixels = render_full(original, settings, proxy)
         running.progress(0.7)
-        data = encode(Image.fromarray(pixels), profile, build_exif(original, profile))
+        data = encode(Image.fromarray(pixels), profile, build_exif(original, profile), ctx.settings.data_dir)
         h, w = pixels.shape[:2]
         if profile["long_edge"] and max(w, h) > profile["long_edge"]:
             s = profile["long_edge"] / max(w, h)

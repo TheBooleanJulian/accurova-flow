@@ -2910,7 +2910,7 @@ async function viewDeliver(projectId, batchId) {
           <label class="field"><span class="field__label label">Long edge (px)</span><input class="input input--mono" data-f="long_edge" type="number" min="64" placeholder="full size"></label>
           <label class="field"><span class="field__label label">Upscale</span><select class="input select" data-f="upscale" title="Export only. Develop previews show the frame at 1x.">
             <option value="1">Off (1x)</option><option value="2">Classical 2x</option><option value="3">Classical 3x</option><option value="4">Classical 4x</option>
-            <option value="ai">AI (non-commercial use only: research-only training data)</option>
+            <option value="ai">AI 4x (Real-ESRGAN): NON-COMMERCIAL USE ONLY</option>
           </select></label>
           <label class="field"><span class="field__label label">Sharpen</span><select class="input select" data-f="sharpen"><option>none</option><option>low</option><option>standard</option><option>high</option></select></label>
         </div>
