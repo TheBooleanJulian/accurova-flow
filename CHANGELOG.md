@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Cull layout:** a Next step line, and the keys (P pick, X reject, 1-5 rate, arrow keys) are shown on screen above the toolbar. The progress count stays visible. Filters and batch tools are in a collapsed Advanced section; no control was removed.
 - **Presets layout:** a **Next step** line at the top, and each preset row says what it is for in plain words (e.g. Business and corporate work) instead of its category. Use and Edit actions are unchanged.
 - **Upscale on export (classical):** Deliver's new **Upscale** setting enlarges photos 2x, 3x or 4x with Lanczos resampling, then applies the usual output sharpening. Off by default, so existing exports don't change. No AI model is used. Develop previews and 1:1 zoom still show the frame at 1x. Exports above 200 MP are refused with a message. The AI option is shown greyed out as "non-commercial use only, not built yet".
 - **Sidebar:** removed the greyed-out "Retouch (Phase 3, not built yet)" placeholder. Retouch is in Develop's AI retouch section.
