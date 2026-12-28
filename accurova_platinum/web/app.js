@@ -2892,6 +2892,7 @@ async function viewDeliver(projectId, batchId) {
     <div class="page-head"><div><h1>Deliver</h1><p>Export full-resolution files, one batch at a time. Originals are never changed; existing files are never overwritten.</p></div></div>
     <div class="deliver">
       <div class="panel form deliver-form">
+        <p class="muted" style="margin:0 0 8px;font-size:12.5px"><b>Next step:</b> choose a preset and a folder, then press Export. Advanced settings are optional.</p>
         <div class="row">
           <label class="field"><span class="field__label label">Project</span>
             <select class="input select" id="ex-project">${projects.map((p) => `<option value="${p.id}" ${p.id === projectId ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
@@ -2902,8 +2903,14 @@ async function viewDeliver(projectId, batchId) {
               <option value="all">All photos (rejects are never exported)</option>
             </select></label>
         </div>
-        <label class="field"><span class="field__label label">Preset</span>
+        <label class="field"><span class="field__label label">Step 2 · Preset</span>
           <select class="input select" id="ex-preset">${prof.profiles.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join("")}</select></label>
+        <div class="row">
+          <label class="field" style="flex:2"><span class="field__label label">Add text to filename</span><input class="input input--mono" data-f="prefix" placeholder="e.g. Accurova (blank = original name)"></label>
+          <label class="field"><span class="field__label label">Text goes</span><select class="input select" data-f="template">${nameOrderOptions}</select></label>
+        </div>
+        <div class="muted mono deliver-tokens" id="name-example"></div>
+        <details class="deliver-adv"><summary class="label" style="cursor:pointer;margin:8px 0">Advanced: format, size, sharpen, upscale, watermark, people</summary>
         <div class="row">
           <label class="field"><span class="field__label label">Format</span><select class="input select" data-f="format"><option value="jpeg">JPEG</option><option value="tiff">TIFF (8-bit)</option><option value="png">PNG</option></select></label>
           <label class="field"><span class="field__label label">Quality</span><input class="input input--mono" data-f="quality" type="number" min="1" max="100"></label>
@@ -2915,11 +2922,6 @@ async function viewDeliver(projectId, batchId) {
           </select></label>
           <label class="field"><span class="field__label label">Sharpen</span><select class="input select" data-f="sharpen"><option>none</option><option>low</option><option>standard</option><option>high</option></select></label>
         </div>
-        <div class="row">
-          <label class="field" style="flex:2"><span class="field__label label">Add text to filename</span><input class="input input--mono" data-f="prefix" placeholder="e.g. Accurova (blank = original name)"></label>
-          <label class="field"><span class="field__label label">Text goes</span><select class="input select" data-f="template">${nameOrderOptions}</select></label>
-        </div>
-        <div class="muted mono deliver-tokens" id="name-example"></div>
         <div class="row">
           <label class="field"><span class="field__label label">Artist</span><input class="input" data-f="artist"></label>
           <label class="field"><span class="field__label label">Copyright</span><input class="input" data-f="copyright"></label>
@@ -2934,10 +2936,12 @@ async function viewDeliver(projectId, batchId) {
           <span class="row" style="align-items:center;gap:var(--space-2);font-size:13px;line-height:18px">
             <input type="checkbox" data-f="include_people"> Include face groups for LuxSync (<span class="mono">_people.json</span>)</span>
           <span class="muted" style="font-size:12px">${peopleCount ? `${fmt.n(peopleCount)} group${peopleCount === 1 ? "" : "s"} scanned in People — clients see face-group cards in LuxSync, every photo appears once.` : "No face groups scanned yet — open People → Scan faces first."}</span></label>
-        <label class="field"><span class="field__label label">Export to folder (created if needed)</span>
+        </details>
+        <label class="field"><span class="field__label label">Step 3 · Folder (created if needed) <span class="req">*</span></span>
           <div class="row"><input class="input input--mono" id="ex-dest" style="flex:1"><button class="btn btn--sm" id="ex-browse" type="button">Browse…</button></div></label>
         <div class="deliver-preview mono" id="ex-preview"></div>
         <div class="row"><button class="btn btn--primary" id="ex-start" type="button">Export</button></div>
+        <details class="deliver-adv" style="margin-top:var(--space-4)"><summary class="label" style="cursor:pointer;margin:8px 0">Share: contact sheet and client gallery (after an export)</summary>
         <div style="border-top:1px solid var(--line);margin:var(--space-4) 0 var(--space-2);padding-top:var(--space-3)">
           <div class="panel__title" style="margin:0 0 4px">Contact sheet</div>
           <p class="muted" style="margin:0 0 8px;font-size:12.5px">Numbered PDF and self-contained web sheet with filenames, ratings, quality markers and optional QR codes. Writes to the export folder above (or beside the shoot).</p>
@@ -2969,6 +2973,7 @@ async function viewDeliver(projectId, batchId) {
           <div class="row" style="align-items:center"><button class="btn" id="gal-build" type="button">Publish gallery</button><span id="gal-result" class="mono muted" style="font-size:12px"></span></div>
           <div id="gal-list" class="muted" style="font-size:12px;margin-top:8px"></div>
         </div>
+        </details>
       </div>
       <div class="panel deliver-jobs"><div class="panel__title">Exports</div><div id="ex-jobs"></div></div>
     </div>`;
