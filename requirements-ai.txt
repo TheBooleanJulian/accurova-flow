@@ -1,6 +1,6 @@
-# Optional AI add-on (Deliver > Upscale > AI). Not needed for the app to run.
+﻿# Optional AI add-on (Deliver > Upscale > AI). Not needed for the app to run.
 # Install: pip install -r requirements-ai.txt
 # Used for the Real-ESRGAN upscale, which is NON-COMMERCIAL USE ONLY (D46).
-# CPU build of PyTorch, so no GPU or CUDA download is needed.
---extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.16.0+cpu
+# CUDA build of PyTorch: uses an NVIDIA GPU when one is present (fp16), and falls back to CPU otherwise.
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128

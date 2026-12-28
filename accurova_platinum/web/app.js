@@ -118,7 +118,11 @@ async function viewDashboard() {
   const stat = (label, value) => `<div class="panel"><div class="panel__title">${label}</div><div class="stat">${fmt.n(value)}</div></div>`;
   const pct = (n, total) => `${total ? Math.round((n / total) * 100) : 0}%`;
   const batches = d.batches || [], exports = d.recent_exports || [], activeJobs = d.active_jobs || [];
+  const dashNext = d.active_projects === 0 ? "create your first project (New project), then import a card (Ingest)."
+    : batches.length ? "open a batch below to continue its next step."
+    : "import a card (Ingest) or open a project to continue.";
   main.innerHTML = `
+    <p class="muted" style="margin:0 0 var(--space-3);font-size:12.5px"><b>Next step:</b> ${dashNext}</p>
     <div class="page-head"><div><h1>Dashboard</h1><p>Active work across every project on this machine.</p></div>
       <div class="row"><a class="btn" href="#/ingest">Ingest card</a><a class="btn btn--primary" href="#/projects/new">New project</a></div></div>
     <div class="stats">
@@ -217,7 +221,12 @@ async function viewProjects(showNew) {
         <button class="btn btn--sm btn--danger" data-delete-project="${p.id}" title="Delete this project's records from Platinum (originals are never deleted)">Delete</button>
       </div>
     </div>`;
+  const noPhotos = projects.find((p) => !p.asset_count);
+  const projectNext = !projects.length ? "create your first project (New project)."
+    : noPhotos ? `import photos for ${noPhotos.name} (Ingest).`
+    : "open a project card to continue with its next step.";
   main.innerHTML = `
+    <p class="muted" style="margin:0 0 var(--space-3);font-size:12.5px"><b>Next step:</b> ${projectNext}</p>
     <div class="page-head"><div><h1>Projects</h1><p>One project per shoot or event. Archiving hides a project; deleting removes its Platinum records. <strong>Originals and exported files are never deleted.</strong></p></div>
       <button class="btn btn--primary" id="new-project">New project</button></div>
     ${projects.length ? `<div class="cards">${projects.map(activeCard).join("")}</div>`
@@ -435,6 +444,8 @@ async function viewCull(projectId) {
   let alive = true;
 
   main.innerHTML = `
+    <p class="muted" style="margin:0 0 4px;font-size:12.5px"><b>Next step:</b> press P to pick a shot, X to reject, 1-5 to rate.</p>
+    <p class="mono muted" style="margin:0 0 6px;font-size:11.5px"><span class="kbd">P</span> pick &nbsp; <span class="kbd">X</span> reject &nbsp; <span class="kbd">1</span>-<span class="kbd">5</span> rate &nbsp; <span class="kbd">&larr;</span> <span class="kbd">&rarr;</span> move</p>
     <div class="cull-toolbar cull-toolbar--grouped">
       <div class="cull-toolbar__row">
         <div class="toolbar-group">
@@ -442,17 +453,6 @@ async function viewCull(projectId) {
           <div class="toolbar-group__actions">
             <button class="btn btn--primary btn--sm" id="import" title="Import all photos from a folder on this PC or an external drive (originals stay where they are)">Import folder</button>
             <button class="btn btn--sm" id="relink" title="Originals moved? Point Platinum at their new folder; files are matched by fingerprint and only read.">Relink...</button>
-          </div>
-        </div>
-        <div class="toolbar-group">
-          <span class="toolbar-group__label">Show &amp; filter</span>
-          <div class="toolbar-group__actions">
-            <select class="input select" id="f-flag" title="Show only photos with this flag"><option value="">All photos</option><option value="pick">Picks</option><option value="none">Unflagged</option><option value="reject">Rejects</option></select>
-            <select class="input select" id="f-rating" title="Show photos with at least this star rating"><option value="0">Any rating</option>${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${"\u2605".repeat(n)}+</option>`).join("")}</select>
-            <select class="input select" id="f-batch" title="Show only photos in this batch"></select>
-            <select class="input select" id="sort-mode" title="Sort the grid">
-              <option value="capture">Sort: Capture order</option><option value="rank">Sort: Best first (profile)</option><option value="soft">Sort: Softest first</option>
-            </select>
           </div>
         </div>
         <div class="toolbar-group">
@@ -474,13 +474,6 @@ async function viewCull(projectId) {
           </div>
         </div>
         <div class="toolbar-group">
-          <span class="toolbar-group__label">Apply edits</span>
-          <div class="toolbar-group__actions">
-            <button class="btn btn--sm" id="copy-edits" title="Copy the focused photo's tone, colour, curve, effects and LUT (geometry, lens and retouch are never copied)">Copy edits</button>
-            <button class="btn btn--sm" id="batch-apply" title="Apply a preset or paste copied edits onto the selected photos (or the focused photo if none are selected)">Batch apply...</button>
-          </div>
-        </div>
-        <div class="toolbar-group">
           <span class="toolbar-group__label">Metadata</span>
           <div class="toolbar-group__actions">
             <button class="btn btn--sm" id="lr-read" title="Read ratings, rejects, colour labels and keywords that Lightroom saved to XMP sidecars or embedded XMP">Read Lightroom XMP</button>
@@ -488,17 +481,44 @@ async function viewCull(projectId) {
           </div>
         </div>
         <div class="toolbar-group">
-          <span class="toolbar-group__label">Organise &amp; deliver</span>
+          <span class="toolbar-group__label">Deliver</span>
           <div class="toolbar-group__actions">
-            <button class="btn btn--sm" id="new-batch" title="Create an empty batch (e.g. Highlights) to group photos for delivery">New batch</button>
-            <button class="btn btn--sm" id="to-batch" title="Add the selected photos, or the focused photo, to a batch (B)">Add to batch</button>
             <button class="btn btn--sm" id="to-export" title="Open Deliver for the batch currently shown, or all photos">Export...</button>
           </div>
         </div>
         <span class="queuebar__spacer"></span>
         <span class="muted mono" id="count" style="font-size:11.5px"></span>
       </div>
-      <div class="cull-toolbar__hint muted">Click a photo to focus it &middot; Ctrl/Shift+click to select several &middot; <strong>Double-click a photo to open it in Develop</strong> &middot; Space shows the loupe &middot; Keys: P pick, X reject, 0-5 rating, 6-9 colour label, K bursts.</div>
+      <details style="margin:0"><summary class="label" style="cursor:pointer">Advanced: filters, batch apply, batches</summary>
+      <div class="cull-toolbar__row" style="margin-top:6px">
+        <div class="toolbar-group">
+          <span class="toolbar-group__label">Show &amp; filter</span>
+          <div class="toolbar-group__actions">
+            <select class="input select" id="f-flag" title="Show only photos with this flag"><option value="">All photos</option><option value="pick">Picks</option><option value="none">Unflagged</option><option value="reject">Rejects</option></select>
+            <select class="input select" id="f-rating" title="Show photos with at least this star rating"><option value="0">Any rating</option>${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${"\u2605".repeat(n)}+</option>`).join("")}</select>
+            <select class="input select" id="f-batch" title="Show only photos in this batch"></select>
+            <select class="input select" id="sort-mode" title="Sort the grid">
+              <option value="capture">Sort: Capture order</option><option value="rank">Sort: Best first (profile)</option><option value="soft">Sort: Softest first</option>
+            </select>
+          </div>
+        </div>
+        <div class="toolbar-group">
+          <span class="toolbar-group__label">Apply edits</span>
+          <div class="toolbar-group__actions">
+            <button class="btn btn--sm" id="copy-edits" title="Copy the focused photo's tone, colour, curve, effects and LUT (geometry, lens and retouch are never copied)">Copy edits</button>
+            <button class="btn btn--sm" id="batch-apply" title="Apply a preset or paste copied edits onto the selected photos (or the focused photo if none are selected)">Batch apply...</button>
+          </div>
+        </div>
+        <div class="toolbar-group">
+          <span class="toolbar-group__label">Batches</span>
+          <div class="toolbar-group__actions">
+            <button class="btn btn--sm" id="new-batch" title="Create an empty batch (e.g. Highlights) to group photos for delivery">New batch</button>
+            <button class="btn btn--sm" id="to-batch" title="Add the selected photos, or the focused photo, to a batch (B)">Add to batch</button>
+          </div>
+        </div>
+      </div>
+      </details>
+      <div class="cull-toolbar__hint muted">Click a photo to focus it &middot; Ctrl/Shift+click to select several &middot; <strong>Double-click a photo to open it in Develop</strong> &middot; Space shows the loupe &middot; Keys: 0-5 rating, 6-9 colour label, K bursts.</div>
     </div>
     <div class="cull-body">
       <div class="cull-stage"><div class="grid-wrap" id="grid-wrap"><div class="thumbs" id="thumbs"></div></div></div>
@@ -1168,9 +1188,16 @@ async function viewPeople(projectId, personId) {
   teardown = () => { alive = false; };
   if (personId) { await viewPersonDetail(projectId, personId, project, () => alive); return; }
 
-  const data = await api(`/api/projects/${projectId}/people`);
+  const [data, allProjects] = await Promise.all([api(`/api/projects/${projectId}/people`), api("/api/projects")]);
   const scan = data.scan, people = data.people;
+  const pickable = allProjects.filter((p) => p.status !== "archived" || p.id === projectId);
+  const nextStep = scan.scanned < scan.total ? "press Scan faces to find people in this project."
+    : people.length ? "click a person to name them. Then export with people."
+    : "no faces were found in this project's photos.";
   main.innerHTML = `
+    <div class="row" style="margin-bottom:var(--space-3);align-items:flex-end"><label class="field" style="flex:1;max-width:420px"><span class="field__label label">Project <span class="req">*</span></span>
+      <select class="input select" id="people-project">${pickable.map((p) => `<option value="${p.id}" ${p.id === projectId ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label></div>
+    <p class="muted" style="margin:0 0 var(--space-3);font-size:12.5px"><b>Next step:</b> ${nextStep}</p>
     <div class="page-head"><div><h1>People</h1><p>Photos grouped by face on this machine, named or not. Groups are published to LuxSync as one gallery with a tiny <span class="mono">_people.json</span>; photos are never duplicated.</p></div>
       <div class="row">
         <button class="btn btn--sm" id="people-scan" title="Find faces in new photos and group them into people">${scan.scanned < scan.total ? "Scan faces" : "Scan new faces"}</button>
@@ -1186,6 +1213,7 @@ async function viewPeople(projectId, personId) {
     </button>`).join("")}</div>`
       : `<div class="panel empty">${scan.scanned ? "No faces were found in the scanned photos." : "No faces scanned yet. Click Scan faces to find people in this project."}</div>`}`;
   main.querySelectorAll("[data-person]").forEach((b) => (b.onclick = () => { location.hash = `#/people/${projectId}/${b.dataset.person}`; }));
+  $("#people-project").onchange = (e) => { location.hash = `#/people/${e.target.value}`; };
 
   $("#people-scan").onclick = async () => {
     const btn = $("#people-scan");
@@ -1414,6 +1442,7 @@ async function viewDevelop(projectId, assetId) {
           <button class="btn btn--sm btn--ghost" id="dv-crop-cancel" title="Esc">Cancel</button>
           <button class="btn btn--sm btn--primary" id="dv-crop-done" title="Enter">Done</button></div></div>
       <aside class="inspector dev-panel" id="dv-panel">
+        <p class="muted" style="margin:0 0 6px;font-size:12.5px"><b>Next step:</b> set White balance and Tone, then export from Deliver. Advanced holds the rest.</p>
         <div class="dev-scopes">
           <div><h3>Histogram</h3><canvas id="dv-hist" width="320" height="320" class="dev-hist"></canvas>
             <div class="dev-histinfo mono" id="dv-histinfo"></div></div>
@@ -1445,13 +1474,20 @@ async function viewDevelop(projectId, assetId) {
   // ---- sliders
   let collapsed = {};
   try { collapsed = JSON.parse(localStorage.getItem("flow_dev_collapsed") || "null") || { HSL: true, "Colour grading": true, Detail: true, Effects: true, Lens: true, LUT: true, "AI retouch": true }; } catch (e) {}
-  $("#dv-sliders").innerHTML = SLIDER_GROUPS.map(([title, list]) => `<h3 data-group="${title}">${title}</h3>
-    <div class="dev-group ${collapsed[title] ? "is-collapsed" : ""}" data-group="${title}">${list.map(([key, label]) => `
+  const sliderRow = ([key, label]) => `
     <div class="dev-slider" data-key="${key}" id="row-${key}">
       <label for="sl-${key}" title="Double-click to reset">${label}</label>
       <input type="range" id="sl-${key}" data-key="${key}">
       <input class="input input--mono dev-num" id="num-${key}" data-key="${key}">
-    </div>`).join("")}</div>`).join("");
+    </div>`;
+  const sliderGroup = ([title, list]) => `<h3 data-group="${title}">${title}</h3>
+    <div class="dev-group ${collapsed[title] ? "is-collapsed" : ""}" data-group="${title}">${list.map(sliderRow).join("")}</div>`;
+  // The first two groups stay visible. Saturation (in Presence) is shown with them, as the Colour set. The rest sit in one collapsed Advanced section; they stay in the DOM so values save and reset.
+  const SATURATION = SLIDER_GROUPS.find(([t]) => t === "Presence")[1].find(([k]) => k === "saturation");
+  const shown = SLIDER_GROUPS.slice(0, 2).map(([t, l]) => [t, t === "White balance" ? [...l, SATURATION] : l]);
+  const advanced = SLIDER_GROUPS.slice(2).map(([t, l]) => [t, l.filter((s) => s !== SATURATION)]);
+  $("#dv-sliders").innerHTML = shown.map(sliderGroup).join("")
+    + `<details class="dev-adv" style="margin:8px 0"><summary class="label" style="cursor:pointer">Advanced: texture, clarity, colour mixer, grading, detail, effects, geometry, lens, LUT, AI retouch</summary>${advanced.map(sliderGroup).join("")}</details>`;
   setupPanelExtras();
   const heads = [...document.querySelectorAll("#dv-sliders h3")];
   heads.forEach((h) => h.classList.add("dev-h3row"));
@@ -2892,6 +2928,7 @@ async function viewDeliver(projectId, batchId) {
     <div class="page-head"><div><h1>Deliver</h1><p>Export full-resolution files, one batch at a time. Originals are never changed; existing files are never overwritten.</p></div></div>
     <div class="deliver">
       <div class="panel form deliver-form">
+        <p class="muted" style="margin:0 0 8px;font-size:12.5px"><b>Next step:</b> choose a preset and a folder, then press Export. Advanced settings are optional.</p>
         <div class="row">
           <label class="field"><span class="field__label label">Project</span>
             <select class="input select" id="ex-project">${projects.map((p) => `<option value="${p.id}" ${p.id === projectId ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
@@ -2902,8 +2939,14 @@ async function viewDeliver(projectId, batchId) {
               <option value="all">All photos (rejects are never exported)</option>
             </select></label>
         </div>
-        <label class="field"><span class="field__label label">Preset</span>
+        <label class="field"><span class="field__label label">Step 2 · Preset</span>
           <select class="input select" id="ex-preset">${prof.profiles.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join("")}</select></label>
+        <div class="row">
+          <label class="field" style="flex:2"><span class="field__label label">Add text to filename</span><input class="input input--mono" data-f="prefix" placeholder="e.g. Accurova (blank = original name)"></label>
+          <label class="field"><span class="field__label label">Text goes</span><select class="input select" data-f="template">${nameOrderOptions}</select></label>
+        </div>
+        <div class="muted mono deliver-tokens" id="name-example"></div>
+        <details class="deliver-adv"><summary class="label" style="cursor:pointer;margin:8px 0">Advanced: format, size, sharpen, upscale, watermark, people</summary>
         <div class="row">
           <label class="field"><span class="field__label label">Format</span><select class="input select" data-f="format"><option value="jpeg">JPEG</option><option value="tiff">TIFF (8-bit)</option><option value="png">PNG</option></select></label>
           <label class="field"><span class="field__label label">Quality</span><input class="input input--mono" data-f="quality" type="number" min="1" max="100"></label>
@@ -2915,11 +2958,6 @@ async function viewDeliver(projectId, batchId) {
           </select></label>
           <label class="field"><span class="field__label label">Sharpen</span><select class="input select" data-f="sharpen"><option>none</option><option>low</option><option>standard</option><option>high</option></select></label>
         </div>
-        <div class="row">
-          <label class="field" style="flex:2"><span class="field__label label">Add text to filename</span><input class="input input--mono" data-f="prefix" placeholder="e.g. Accurova (blank = original name)"></label>
-          <label class="field"><span class="field__label label">Text goes</span><select class="input select" data-f="template">${nameOrderOptions}</select></label>
-        </div>
-        <div class="muted mono deliver-tokens" id="name-example"></div>
         <div class="row">
           <label class="field"><span class="field__label label">Artist</span><input class="input" data-f="artist"></label>
           <label class="field"><span class="field__label label">Copyright</span><input class="input" data-f="copyright"></label>
@@ -2934,10 +2972,12 @@ async function viewDeliver(projectId, batchId) {
           <span class="row" style="align-items:center;gap:var(--space-2);font-size:13px;line-height:18px">
             <input type="checkbox" data-f="include_people"> Include face groups for LuxSync (<span class="mono">_people.json</span>)</span>
           <span class="muted" style="font-size:12px">${peopleCount ? `${fmt.n(peopleCount)} group${peopleCount === 1 ? "" : "s"} scanned in People — clients see face-group cards in LuxSync, every photo appears once.` : "No face groups scanned yet — open People → Scan faces first."}</span></label>
-        <label class="field"><span class="field__label label">Export to folder (created if needed)</span>
+        </details>
+        <label class="field"><span class="field__label label">Step 3 · Folder (created if needed) <span class="req">*</span></span>
           <div class="row"><input class="input input--mono" id="ex-dest" style="flex:1"><button class="btn btn--sm" id="ex-browse" type="button">Browse…</button></div></label>
         <div class="deliver-preview mono" id="ex-preview"></div>
         <div class="row"><button class="btn btn--primary" id="ex-start" type="button">Export</button></div>
+        <details class="deliver-adv" style="margin-top:var(--space-4)"><summary class="label" style="cursor:pointer;margin:8px 0">Share: contact sheet and client gallery (after an export)</summary>
         <div style="border-top:1px solid var(--line);margin:var(--space-4) 0 var(--space-2);padding-top:var(--space-3)">
           <div class="panel__title" style="margin:0 0 4px">Contact sheet</div>
           <p class="muted" style="margin:0 0 8px;font-size:12.5px">Numbered PDF and self-contained web sheet with filenames, ratings, quality markers and optional QR codes. Writes to the export folder above (or beside the shoot).</p>
@@ -2969,6 +3009,7 @@ async function viewDeliver(projectId, batchId) {
           <div class="row" style="align-items:center"><button class="btn" id="gal-build" type="button">Publish gallery</button><span id="gal-result" class="mono muted" style="font-size:12px"></span></div>
           <div id="gal-list" class="muted" style="font-size:12px;margin-top:8px"></div>
         </div>
+        </details>
       </div>
       <div class="panel deliver-jobs"><div class="panel__title">Exports</div><div id="ex-jobs"></div></div>
     </div>`;
@@ -3369,13 +3410,16 @@ async function viewPresets(focusId) {
 
   const cats = {};
   presets.forEach((p) => (cats[p.favourite ? "★ Favourites" : p.category] ||= []).push(p));
-  main.innerHTML = `<div class="page-head"><div><h1>Presets</h1><p>Compare a preset on one of your photos, then spin off your own version. Apply presets in Develop.</p></div>
+  const FOR = { Corporate: "Business and corporate work", Events: "Events and parties", Concerts: "Concerts and dark stages", Portraits: "Portraits and people", Product: "Products on plain backgrounds", Creative: "Cosplay and anime conventions" };
+  const presetFor = (p) => FOR[p.category] || p.category;
+  main.innerHTML = `<p class="muted" style="margin:0 0 var(--space-3);font-size:12.5px"><b>Next step:</b> pick a preset to compare it on one of your photos, then apply it in Develop.</p>
+    <div class="page-head"><div><h1>Presets</h1><p>Compare a preset on one of your photos, then spin off your own version. Apply presets in Develop.</p></div>
       <div class="row"><button class="btn btn--primary" id="pr-learn" title="Create a LUT + preset from before/after example photos (e.g. a Pixieset AI Style)">Learn from before/after...</button><button class="btn" id="pr-import">Import…</button><button class="btn" id="pr-export">Export all</button><input type="file" id="pr-file" accept=".json,application/json" hidden></div></div>
     <div class="presets-page">
       <div class="panel presets-list">${Object.entries(cats).map(([cat, list]) => `<div class="presets-cat label">${esc(cat)}</div>
         ${list.map((p) => `<div class="preset-row ${p.id === st.id ? "is-selected" : ""}" data-sel="${p.id}" tabindex="0">
           <div class="preset-row__text"><div class="preset-row__name">${esc(p.name)}</div>
-            <div class="muted preset-row__meta">${p.builtin ? "Starter" : esc(p.category)} · ${esc(summary(p.settings))}</div></div>
+            <div class="muted preset-row__meta">For ${esc(presetFor(p))} · ${esc(summary(p.settings))}</div></div>
           <button class="fav-btn ${p.favourite ? "is-on" : ""}" data-fav="${p.id}" title="${p.favourite ? "Remove from favourites" : "Add to favourites"}">
             <span class="fav-btn__star" aria-hidden="true">${p.favourite ? "★" : "☆"}</span><span>${p.favourite ? "Unfav" : "Fav"}</span></button>
         </div>`).join("")}`).join("")}</div>
@@ -3606,19 +3650,24 @@ async function viewIngest(focusId) {
     ${!settings.configured ? `<div class="alert alert--info" style="margin-bottom:var(--space-5)"><span class="alert__icon">i</span><div><div class="alert__title">Set up your vault first</div>
       <div class="alert__body">Choose where cards are copied to, your camera's file types and your copyright. You can also take over VaultFlow Ingest's settings.</div></div>
       <button class="btn btn--primary btn--sm" id="ing-setup">Set up</button></div>` : ""}
+    <p class="muted" style="margin:0 0 var(--space-3);font-size:12.5px"><b>Next step:</b> ${!settings.configured ? "set up your vault (button above)." : !ingestCard ? "choose the memory card (step 1)." : "press Dry run (step 2). Nothing is copied yet."}</p>
     <div class="ingest">
       <div class="panel">
-        <div class="panel__title"><span>Card</span><button class="btn btn--sm btn--ghost" id="ing-rescan" title="Look for cards again">Refresh</button></div>
+        <div class="panel__title"><span>Step 1 · Card <span class="req">*</span></span><button class="btn btn--sm btn--ghost" id="ing-rescan" title="Look for cards again">Refresh</button></div>
         <div class="ingest-cards" id="ing-cards"><span class="muted">Looking for cards…</span></div>
         <div class="row" style="margin-top:var(--space-3)">
           <input class="input input--mono" id="ing-card" value="${esc(ingestCard || "")}" placeholder="Card drive, e.g. E:\\ (the folder that holds DCIM)">
           <button class="btn" id="ing-browse">Browse…</button>
         </div>
         <div class="row" style="margin-top:var(--space-3)">
-          <button class="btn btn--primary" id="ing-dry" ${active || !settings.configured ? "disabled" : ""}>Dry run</button>
-          <button class="btn" id="ing-verify" ${active || !settings.configured ? "disabled" : ""} title="Full SHA-256 comparison of every card file with the vault">Verify card vs vault</button>
+          <button class="btn btn--primary" id="ing-dry" ${active || !settings.configured ? "disabled" : ""}>Step 2 · Dry run</button>
           <span class="muted mono" style="font-size:11.5px">Vault: ${esc(settings.dest)}</span>
         </div>
+        <details class="deliver-adv" style="margin-top:var(--space-3)"><summary class="label" style="cursor:pointer">Advanced: full checksum verify</summary>
+          <div class="row" style="margin-top:var(--space-2)">
+            <button class="btn" id="ing-verify" ${active || !settings.configured ? "disabled" : ""} title="Full SHA-256 comparison of every card file with the vault">Verify card vs vault</button>
+          </div>
+        </details>
       </div>
       <div id="ing-run"></div>
       <div id="ing-plan"></div>
