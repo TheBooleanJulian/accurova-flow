@@ -93,6 +93,10 @@ def normalize_profile(p: dict[str, Any] | None) -> dict[str, Any]:
         out["long_edge"] = int(min(20000, max(64, int(out["long_edge"]))))
     if out["sharpen"] not in SHARPEN:
         raise InvalidExport("Sharpening must be none, low, standard or high.")
+    if str(out["upscale"]).strip().lower() == "ai":
+        # Offered in the UI with its licence caveat, but no model is built yet (needs PyTorch and a
+        # decision on research-only training data). Refuse rather than export something else.
+        raise InvalidExport("AI upscale is not built yet. Choose Off, or a classical 2x, 3x or 4x.")
     try:
         raw = out["upscale"]
         out["upscale"] = 1 if raw in (None, "") else int(str(raw).strip())
@@ -112,6 +116,10 @@ def normalize_profile(p: dict[str, Any] | None) -> dict[str, Any]:
     for k in ("prefix", "suffix", "artist", "copyright"):
         out[k] = str(out[k] or "").strip()
     out["watermark_text"] = str(out["watermark_text"] or "").strip()
+    # Blank watermark fields (hidden in the UI until there is text) take the defaults.
+    for k in ("watermark_position", "watermark_opacity", "watermark_size"):
+        if out[k] in (None, ""):
+            out[k] = DEFAULT_PROFILE[k]
     if out["watermark_position"] not in WATERMARK_POSITIONS:
         raise InvalidExport(f"Unknown watermark position {out['watermark_position']}.")
     out["watermark_opacity"] = int(min(100, max(0, int(out["watermark_opacity"]))))
