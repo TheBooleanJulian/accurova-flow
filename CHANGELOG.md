@@ -1,6 +1,6 @@
 ﻿# Changelog
 
-## Unreleased
+## 0.40.0 (2026-12-28)
 
 - **Renamed to Accurova Platinum.** The repo is now `accurova-platinum`, the Python package is `accurova_platinum` (`python -m accurova_platinum`), and the window, shortcuts, `Run Accurova Platinum.bat` and `dist/Accurova Platinum/` use the new name. Your catalogue (`data/flow.sqlite3`), `FLOW_*` settings and presets files (`accurova-flow-presets` format) are unchanged. Delete the old **Accurova Flow** Desktop and Start menu shortcuts and run the new `.bat` once to create the new ones. The log is now `data/platinum.log`.
 - **Local masks in Develop:** brush, linear gradient, radial gradient, object brush and object lasso. Each mask has on/off, invert, opacity and its own exposure, contrast, saturation and temperature. Draw on the photo and drag the handles; **Show** (O) tints where a mask applies. The object tools snap a rough stroke or loop to the object's edges, using the photo's own pixels and no AI model. Masks show in the preview, 1:1 zoom, thumbnails and exports, stay on their subject when the crop changes, are part of undo/redo, and are copied into virtual copies. Batch sync leaves them out unless **Masks** is ticked under Selective; copy/paste and presets never carry them. New routes under `/api/assets/{id}/masks`; migration 0018. **Reset all** now also removes masks (undoable).
