@@ -4007,7 +4007,50 @@ async function viewSettings() {
     <div class="panel inspector" style="border:0"><dl>
       <dt>Version</dt><dd>${esc(h.version)}</dd><dt>LibRaw</dt><dd>${esc(h.libraw)}</dd>
       <dt>Catalogue</dt><dd>${esc(h.data_dir)}</dd><dt>Worker threads</dt><dd>${h.workers}</dd></dl>
-      <p class="muted">Change these with the FLOW_DATA_DIR and FLOW_WORKERS environment variables (see .env.example).</p></div>`;
+      <p class="muted">Change these with the FLOW_DATA_DIR and FLOW_WORKERS environment variables (see .env.example).</p></div>
+    <div class="panel" style="margin-top:var(--space-4)">
+      <div class="panel__title">Updates</div>
+      <p class="muted" style="margin:0 0 var(--space-3)">Checks GitHub for a newer Windows build and downloads it into your catalogue folder. Nothing is installed automatically. The download is checked against the release's SHA-256 checksum.</p>
+      <div class="row"><button class="btn" id="upd-check">Check for updates</button><button class="btn btn--primary" id="upd-download" disabled>Download update</button></div>
+      <p class="mono muted" id="upd-result" style="margin-top:var(--space-3)"></p>
+    </div>`;
+  const result = $("#upd-result"), dl = $("#upd-download");
+  let timer = null;
+  teardown = () => clearInterval(timer);
+  $("#upd-check").onclick = async () => {
+    result.textContent = "Checking GitHub…";
+    try {
+      const info = await api("/api/update/check");
+      if (!info.newer) result.textContent = `You have the latest version (${info.current}).`;
+      else if (!info.downloadable) result.textContent = `Version ${info.latest} is out, but it has no Windows download yet.`;
+      else result.textContent = `Version ${info.latest} is available (${Math.round((info.size || 0) / 1048576)} MB). Press Download update.`;
+      dl.disabled = !info.downloadable;
+    } catch (e) {
+      result.textContent = e.message;
+      dl.disabled = true;
+    }
+  };
+  dl.onclick = async () => {
+    dl.disabled = true;
+    try {
+      await api("/api/update/download", { method: "POST" });
+    } catch (e) {
+      result.textContent = e.message;
+      dl.disabled = false;
+      return;
+    }
+    clearInterval(timer);
+    timer = setInterval(async () => {
+      const s = await api("/api/update/status");
+      if (s.status === "downloading") {
+        result.textContent = `Downloading… ${Math.round((s.done / Math.max(1, s.total)) * 100)}%`;
+        return;
+      }
+      clearInterval(timer);
+      result.textContent = s.message;
+      dl.disabled = s.status !== "error";
+    }, 1000);
+  };
 }
 
 // ------------------------------------------------------------------ queue bar

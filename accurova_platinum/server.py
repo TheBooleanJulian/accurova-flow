@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, catalogue, culling, db, imaging, jobs, pipeline
+from . import __version__, catalogue, culling, db, imaging, jobs, pipeline, updates
 from .ai import faces
 from .config import Settings
 
@@ -458,6 +458,28 @@ def create_app(settings: Settings, start_workers: bool = True) -> FastAPI:
             "data_dir": str(settings.data_dir), "workers": settings.worker_threads,
             "queue": jobs.summary(conn),
         }
+
+    @app.get("/api/update/check")
+    def update_check():
+        try:
+            info = updates.check(__version__)
+        except updates.UpdateError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        updates.remember(info)
+        return info
+
+    @app.get("/api/update/status")
+    def update_status():
+        return updates.status()
+
+    @app.post("/api/update/download")
+    def update_download():
+        # The release comes from the last check on this server; the client sends no URL.
+        try:
+            updates.start_download(settings.data_dir)
+        except updates.UpdateError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return updates.status()
 
     @app.get("/api/dashboard")
     def dashboard(conn: sqlite3.Connection = Conn):
