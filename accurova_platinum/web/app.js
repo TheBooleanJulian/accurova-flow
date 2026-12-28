@@ -1191,7 +1191,8 @@ async function viewPeople(projectId, personId) {
   const [data, allProjects] = await Promise.all([api(`/api/projects/${projectId}/people`), api("/api/projects")]);
   const scan = data.scan, people = data.people;
   const pickable = allProjects.filter((p) => p.status !== "archived" || p.id === projectId);
-  const nextStep = scan.scanned < scan.total ? "press Scan faces to find people in this project."
+  const nextStep = scan.total === 0 ? "import photos into this project first (Ingest)."
+    : scan.scanned < scan.total ? "press Scan faces to find people in this project."
     : people.length ? "click a person to name them. Then export with people."
     : "no faces were found in this project's photos.";
   main.innerHTML = `
