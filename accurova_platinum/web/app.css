@@ -24,8 +24,6 @@ body { overflow: hidden; }
 .nav--bottom { margin-top: auto; }
 .nav:hover { color: var(--ink); }
 .nav.is-active { color: var(--cyan-ink); }
-.nav--later { color: var(--ink-faint); opacity: 0.5; cursor: default; }
-.nav--later:hover { color: var(--ink-faint); }
 .nav[aria-disabled="true"] { pointer-events: none; color: var(--ink-faint); }
 
 .main { grid-area: main; overflow: auto; padding: var(--space-5); outline: none; }
