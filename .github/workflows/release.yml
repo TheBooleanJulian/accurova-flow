@@ -1,0 +1,41 @@
+﻿# Release: runs only when a version tag (v*) is pushed. Builds the Windows app, zips it, writes a
+# SHA-256 checksum, and publishes both to a GitHub release. Fails if the tag does not match
+# accurova_platinum/__init__.py, so a release always carries the version it claims.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Check the tag matches the app version
+        shell: pwsh
+        run: |
+          $app = (Select-String -Path accurova_platinum/__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          if ("v$app" -ne $env:GITHUB_REF_NAME) { Write-Error "Tag $env:GITHUB_REF_NAME does not match app version v$app"; exit 1 }
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Build the Windows app
+        run: python scripts/build_exe.py
+      - name: Zip and checksum
+        shell: pwsh
+        run: |
+          $name = "Accurova-Platinum-$env:GITHUB_REF_NAME-windows"
+          Compress-Archive -Path "dist/Accurova Platinum" -DestinationPath "$name.zip"
+          $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Set-Content -Encoding ascii "$name.zip.sha256"
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME --title "Accurova Platinum $env:GITHUB_REF_NAME" --generate-notes "Accurova-Platinum-$env:GITHUB_REF_NAME-windows.zip" "Accurova-Platinum-$env:GITHUB_REF_NAME-windows.zip.sha256"
