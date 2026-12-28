@@ -135,15 +135,21 @@ def _load(data_dir: Path):
         return _net
 
 
-def upscale(rgb: np.ndarray, data_dir: Path) -> np.ndarray:
-    """Return `rgb` (uint8 H x W x 3) enlarged 4x by Real-ESRGAN, tile by tile."""
+def upscale(rgb: np.ndarray, data_dir: Path, out_scale: int = NATIVE_SCALE) -> np.ndarray:
+    """Return `rgb` (uint8 H x W x 3) enlarged by `out_scale` (2 or 4) with Real-ESRGAN, tile by tile.
+
+    The network always makes 4x. For 2x each tile is halved before it is written, so the full 4x
+    image is never held in memory: a 46 MP frame at 2x needs about 0.5 GB for the output, not 2.2 GB.
+    """
     import torch
 
     if rgb.dtype != np.uint8 or rgb.ndim != 3 or rgb.shape[2] != 3:
         raise ValueError("expected uint8 RGB array of shape (H, W, 3)")
+    if out_scale not in (2, NATIVE_SCALE):
+        raise ValueError(f"out_scale must be 2 or {NATIVE_SCALE}")
     net = _load(data_dir)
     h, w = rgb.shape[:2]
-    s = NATIVE_SCALE
+    s = out_scale
     out = np.empty((h * s, w * s, 3), np.uint8)
     for y in range(0, h, TILE):
         for x in range(0, w, TILE):
@@ -155,6 +161,11 @@ def upscale(rgb: np.ndarray, data_dir: Path) -> np.ndarray:
             with torch.no_grad():
                 res = net(tile)[0].clamp(0, 1).permute(1, 2, 0).numpy()
             res = (res * 255.0 + 0.5).astype(np.uint8)
+            if s != NATIVE_SCALE:
+                from PIL import Image
+
+                half = Image.fromarray(res).resize((res.shape[1] // 2, res.shape[0] // 2), Image.Resampling.LANCZOS)
+                res = np.asarray(half, dtype=np.uint8)
             # Keep only the part of the tile that belongs to this block, not its padding.
             cy, cx = (y - y0) * s, (x - x0) * s
             out[y * s:y_end * s, x * s:x_end * s] = res[cy:cy + (y_end - y) * s, cx:cx + (x_end - x) * s]
