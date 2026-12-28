@@ -195,7 +195,8 @@ class TestFiles(Sandbox):
         result = VerifyResult()
         recheck_from_disk(checker.written, result, self.rep, self.cancel)
         self.assertEqual((result.disk_checked, result.problems), (2, 0))
-        bad.write_bytes(b"x" + bad.read_bytes()[1:])                 # silent corruption after the write
+        data = bad.read_bytes()
+        bad.write_bytes(bytes([data[0] ^ 0xFF]) + data[1:])          # silent corruption after the write (always changes the byte)
         result = VerifyResult()
         recheck_from_disk(checker.written, result, self.rep, self.cancel)
         self.assertEqual((result.disk_checked, result.names[HASH]), (1, ["bad.bin"]))
@@ -399,7 +400,8 @@ class TestVerify(Sandbox):
         self.ingest()
         (next(self.vault.rglob("short.mp4"))).write_bytes(b"b" * 1000)        # truncated
         flip = next(self.vault.rglob("flip.mp4"))
-        flip.write_bytes(b"x" + flip.read_bytes()[1:])                          # same size, corrupt
+        data = flip.read_bytes()
+        flip.write_bytes(bytes([data[0] ^ 0xFF]) + data[1:])                    # same size, corrupt (always changes the byte)
         next(self.vault.rglob("gone.wav")).unlink()                             # missing
         scan = scan_card(self.card / "DCIM", self.cfg)
         v = verify_files(scan.ingest_files(), self.vault, None, self.rep, self.cancel, deep=True)
