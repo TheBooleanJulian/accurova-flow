@@ -1442,6 +1442,7 @@ async function viewDevelop(projectId, assetId) {
           <button class="btn btn--sm btn--ghost" id="dv-crop-cancel" title="Esc">Cancel</button>
           <button class="btn btn--sm btn--primary" id="dv-crop-done" title="Enter">Done</button></div></div>
       <aside class="inspector dev-panel" id="dv-panel">
+        <p class="muted" style="margin:0 0 6px;font-size:12.5px"><b>Next step:</b> set White balance and Tone, then export from Deliver. Advanced holds the rest.</p>
         <div class="dev-scopes">
           <div><h3>Histogram</h3><canvas id="dv-hist" width="320" height="320" class="dev-hist"></canvas>
             <div class="dev-histinfo mono" id="dv-histinfo"></div></div>
@@ -1473,13 +1474,20 @@ async function viewDevelop(projectId, assetId) {
   // ---- sliders
   let collapsed = {};
   try { collapsed = JSON.parse(localStorage.getItem("flow_dev_collapsed") || "null") || { HSL: true, "Colour grading": true, Detail: true, Effects: true, Lens: true, LUT: true, "AI retouch": true }; } catch (e) {}
-  $("#dv-sliders").innerHTML = SLIDER_GROUPS.map(([title, list]) => `<h3 data-group="${title}">${title}</h3>
-    <div class="dev-group ${collapsed[title] ? "is-collapsed" : ""}" data-group="${title}">${list.map(([key, label]) => `
+  const sliderRow = ([key, label]) => `
     <div class="dev-slider" data-key="${key}" id="row-${key}">
       <label for="sl-${key}" title="Double-click to reset">${label}</label>
       <input type="range" id="sl-${key}" data-key="${key}">
       <input class="input input--mono dev-num" id="num-${key}" data-key="${key}">
-    </div>`).join("")}</div>`).join("");
+    </div>`;
+  const sliderGroup = ([title, list]) => `<h3 data-group="${title}">${title}</h3>
+    <div class="dev-group ${collapsed[title] ? "is-collapsed" : ""}" data-group="${title}">${list.map(sliderRow).join("")}</div>`;
+  // The first two groups stay visible. Saturation (in Presence) is shown with them, as the Colour set. The rest sit in one collapsed Advanced section; they stay in the DOM so values save and reset.
+  const SATURATION = SLIDER_GROUPS.find(([t]) => t === "Presence")[1].find(([k]) => k === "saturation");
+  const shown = SLIDER_GROUPS.slice(0, 2).map(([t, l]) => [t, t === "White balance" ? [...l, SATURATION] : l]);
+  const advanced = SLIDER_GROUPS.slice(2).map(([t, l]) => [t, l.filter((s) => s !== SATURATION)]);
+  $("#dv-sliders").innerHTML = shown.map(sliderGroup).join("")
+    + `<details class="dev-adv" style="margin:8px 0"><summary class="label" style="cursor:pointer">Advanced: texture, clarity, colour mixer, grading, detail, effects, geometry, lens, LUT, AI retouch</summary>${advanced.map(sliderGroup).join("")}</details>`;
   setupPanelExtras();
   const heads = [...document.querySelectorAll("#dv-sliders h3")];
   heads.forEach((h) => h.classList.add("dev-h3row"));
