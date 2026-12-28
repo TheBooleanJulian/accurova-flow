@@ -217,7 +217,12 @@ async function viewProjects(showNew) {
         <button class="btn btn--sm btn--danger" data-delete-project="${p.id}" title="Delete this project's records from Platinum (originals are never deleted)">Delete</button>
       </div>
     </div>`;
+  const noPhotos = projects.find((p) => !p.asset_count);
+  const projectNext = !projects.length ? "create your first project (New project)."
+    : noPhotos ? `import photos for ${noPhotos.name} (Ingest).`
+    : "open a project card to continue with its next step.";
   main.innerHTML = `
+    <p class="muted" style="margin:0 0 var(--space-3);font-size:12.5px"><b>Next step:</b> ${projectNext}</p>
     <div class="page-head"><div><h1>Projects</h1><p>One project per shoot or event. Archiving hides a project; deleting removes its Platinum records. <strong>Originals and exported files are never deleted.</strong></p></div>
       <button class="btn btn--primary" id="new-project">New project</button></div>
     ${projects.length ? `<div class="cards">${projects.map(activeCard).join("")}</div>`
