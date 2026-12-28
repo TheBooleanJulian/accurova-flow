@@ -1,7 +1,8 @@
-ï»¿# Changelog
+# Changelog
 
 ## Unreleased
 
+- **Upscale on export (classical):** Deliver's new **Upscale** setting enlarges photos 2x, 3x or 4x with Lanczos resampling, then applies the usual output sharpening. Off by default, so existing exports don't change. No AI model is used. Develop previews and 1:1 zoom still show the frame at 1x. Exports above 200 MP are refused with a message. The AI option is shown greyed out as "non-commercial use only, not built yet".
 - **Sidebar:** removed the greyed-out "Retouch (Phase 3, not built yet)" placeholder. Retouch is in Develop's AI retouch section.
 
 ## 0.40.0 (2026-12-28)
@@ -83,15 +84,15 @@
 
 ## 0.25.0 (2026-12-19)
 
-- **Perspective upright (P1-12d):** Geometry panel gains **Perspective â†•** and **Perspective â†”** sliders (-100..100) correcting converging verticals and horizontals with a homography; the source quad stays inside the photo (slight zoom, no empty corners). Applied before straighten/crop in preview, thumbnails and exports; neutral = untouched. Per-photo geometry is never synced by presets/Adaptive/Full.
+- **Perspective upright (P1-12d):** Geometry panel gains **Perspective ?** and **Perspective ?** sliders (-100..100) correcting converging verticals and horizontals with a homography; the source quad stays inside the photo (slight zoom, no empty corners). Applied before straighten/crop in preview, thumbnails and exports; neutral = untouched. Per-photo geometry is never synced by presets/Adaptive/Full.
 
 ## 0.24.0 (2026-12-19)
 
-- **Lens correction with lensfun** (P1-12b, D23 approved): new **Lens** panel with Distortion, Chromatic aberration and Vignetting sliders (0â€“100). Flow matches the photo's EXIF camera, lens, focal length and aperture to the lensfun database and applies distortion, lateral CA and vignetting correction before rotate/crop; neutral values render exactly as before. Unknown lenses are a safe no-op and the panel says whether a profile matched. `lensfunpy==1.18.0` added to requirements (lensfun LGPL + CC BY-SA database).
+- **Lens correction with lensfun** (P1-12b, D23 approved): new **Lens** panel with Distortion, Chromatic aberration and Vignetting sliders (0–100). Flow matches the photo's EXIF camera, lens, focal length and aperture to the lensfun database and applies distortion, lateral CA and vignetting correction before rotate/crop; neutral values render exactly as before. Unknown lenses are a safe no-op and the panel says whether a profile matched. `lensfunpy==1.18.0` added to requirements (lensfun LGPL + CC BY-SA database).
 
 ## 0.23.0 (2026-12-19)
 
-- **Write ratings back to Lightroom XMP** (P1-22 write side, D25 approved by Julian): Cull gets **Save to XMP** (`POST /api/projects/{id}/xmp/write`). Flow writes/merges its stars, rejects (`Rating=-1`), colour labels and keywords into `.xmp` sidecars next to RAW originals. Existing sidecars keep all other Lightroom/Adobe fields (develop settings, copyright, creator toolâ€¦); only `xmp:Rating`, `xmp:Label` and `dc:subject` are updated. RAW and other original files are never opened for writing. JPEG/TIFF/DNG are skipped because Lightroom keeps their metadata embedded. Writes are atomic and `xmp_mtime` is updated so Flow does not report its own changes.
+- **Write ratings back to Lightroom XMP** (P1-22 write side, D25 approved by Julian): Cull gets **Save to XMP** (`POST /api/projects/{id}/xmp/write`). Flow writes/merges its stars, rejects (`Rating=-1`), colour labels and keywords into `.xmp` sidecars next to RAW originals. Existing sidecars keep all other Lightroom/Adobe fields (develop settings, copyright, creator tool…); only `xmp:Rating`, `xmp:Label` and `dc:subject` are updated. RAW and other original files are never opened for writing. JPEG/TIFF/DNG are skipped because Lightroom keeps their metadata embedded. Writes are atomic and `xmp_mtime` is updated so Flow does not report its own changes.
 
 ## 0.22.0 (2026-12-18)
 
@@ -103,18 +104,18 @@
 
 ## 0.20.0 (2026-12-18)
 
-- **People are delivered in one folder, with no duplicate photos.** The per-person export folders are gone. Any normal export can now include face groups optionally: in **Deliver**, tick **Include face groups for LuxSync (`_people.json`)** (ticked by default when the project has scanned groups), or use **Export with peopleâ€¦** on the People page to queue a single gallery export.
-- The export writes the photos once plus a small `_people.json` manifest listing every visible face group â€” **named or unnamed** â€” with its photo filenames and a cover face box. Hidden groups and rejects are excluded. Renaming exported files then rewriting the manifest keeps `_people.json` in sync.
-- **LuxSync-v3 reads the manifest:** one gallery folder shows a **People** strip of face cards (named, or "Person 1", "Person 2"â€¦), and clicking a card filters the same single grid to photos containing that person for selection or download. Galleries without `_people.json` work exactly as before.
+- **People are delivered in one folder, with no duplicate photos.** The per-person export folders are gone. Any normal export can now include face groups optionally: in **Deliver**, tick **Include face groups for LuxSync (`_people.json`)** (ticked by default when the project has scanned groups), or use **Export with people…** on the People page to queue a single gallery export.
+- The export writes the photos once plus a small `_people.json` manifest listing every visible face group — **named or unnamed** — with its photo filenames and a cover face box. Hidden groups and rejects are excluded. Renaming exported files then rewriting the manifest keeps `_people.json` in sync.
+- **LuxSync-v3 reads the manifest:** one gallery folder shows a **People** strip of face cards (named, or "Person 1", "Person 2"…), and clicking a card filters the same single grid to photos containing that person for selection or download. Galleries without `_people.json` work exactly as before.
 
 ## 0.19.0 (2026-12-18)
 
-- **Culling profiles per genre** (P1-11b): every project now ranks its photos with a 0â€“1 score combining sharpness (log-scaled against the sharpest frame in the project), a penalty for blown highlights and crushed shadows, and balance around a pleasing brightness. Six starter profiles ship per genre (corporate event, concert, portrait, product, general event, convention).
-- **Cull â†’ Profileâ€¦** shows and edits the genre's weights (0â€“100), and changing the project's genre re-ranks the shoot. **Sort** in Cull now offers Capture order, Best first (profile) and Softest first. The inspector shows each photo's profile rank and score.
+- **Culling profiles per genre** (P1-11b): every project now ranks its photos with a 0–1 score combining sharpness (log-scaled against the sharpest frame in the project), a penalty for blown highlights and crushed shadows, and balance around a pleasing brightness. Six starter profiles ship per genre (corporate event, concert, portrait, product, general event, convention).
+- **Cull ? Profile…** shows and edits the genre's weights (0–100), and changing the project's genre re-ranks the shoot. **Sort** in Cull now offers Capture order, Best first (profile) and Softest first. The inspector shows each photo's profile rank and score.
 
 ## 0.18.0 (2026-12-18)
 
-- **People â€” local face recognition and grouping, Google Photos style.** A new People workspace in the sidebar scans a project's ready photos in a background job (progress shown, resumable, new photos only on later scans), detects faces locally with OpenCV YuNet and embeds them with SFace, then groups the same person across photos. First scan downloads the two models (~39 MB) once into `DATA_DIR/models` with SHA-256 verification.
+- **People — local face recognition and grouping, Google Photos style.** A new People workspace in the sidebar scans a project's ready photos in a background job (progress shown, resumable, new photos only on later scans), detects faces locally with OpenCV YuNet and embeds them with SFace, then groups the same person across photos. First scan downloads the two models (~39 MB) once into `DATA_DIR/models` with SHA-256 verification.
 - People are shown as face cards. Open one to name it, merge a duplicate or unnamed group into it, hide it, remove a wrong photo from its group, or see all photos containing that person. Names and merges survive later scans.
 - **Export for LuxSync:** choose a folder once and Flow queues one export per named person under `<root>/<Person Name>/` (default `Export/People/` beside the shoot), skipping rejects and unnamed groups. Upload the root to Google Drive and open it in LuxSync: Folder View shows one folder per person for clients to select photos and download. Existing LuxSync-v3 needs no change.
 - Originals are untouched; face crops live in `DATA_DIR/cache`; SQLite stores only bounding boxes and embeddings.
@@ -127,8 +128,8 @@
 
 ## 0.16.0 (2026-12-18)
 
-- **Batch rename for exports** (P1-18): in Deliver, every finished export has **Renameâ€¦**. It brings over Exifinator's renamer: find and replace, remove text (literal or regular expression), prepend/append, case, the event preset (`<date>_<event>_Photo By <photographer>_<name>`), sequential numbering and extension override.
-- Rename shows a live **Now â†’ After** preview before anything happens. Only files written by that export are renamed; originals are never touched and existing files are never overwritten (conflicts are auto-numbered or skipped). The export's manifest (JSON and CSV) is rewritten with the new names.
+- **Batch rename for exports** (P1-18): in Deliver, every finished export has **Rename…**. It brings over Exifinator's renamer: find and replace, remove text (literal or regular expression), prepend/append, case, the event preset (`<date>_<event>_Photo By <photographer>_<name>`), sequential numbering and extension override.
+- Rename shows a live **Now ? After** preview before anything happens. Only files written by that export are renamed; originals are never touched and existing files are never overwritten (conflicts are auto-numbered or skipped). The export's manifest (JSON and CSV) is rewritten with the new names.
 - **Undo rename** puts back the last renamed batch for that export, even after restarting Flow.
 
 ## 0.15.0 (2026-12-18)
@@ -137,13 +138,13 @@
 
 ## 0.14.0 (2026-12-17)
 
-- **Relink moved originals** (P1-10b): if a shoot folder has moved or a drive letter changed, open the project in Cull and click **Relinkâ€¦**, then choose the folder's new location. Flow matches files by fingerprint, including renamed files, and points each photo at its original again without re-importing. Thumbnails, edits, ratings and full hashes are kept; previews are rebuilt only if the cache was missing. Existing originals are never repointed, and nothing is moved, renamed or written.
+- **Relink moved originals** (P1-10b): if a shoot folder has moved or a drive letter changed, open the project in Cull and click **Relink…**, then choose the folder's new location. Flow matches files by fingerprint, including renamed files, and points each photo at its original again without re-importing. Thumbnails, edits, ratings and full hashes are kept; previews are rebuilt only if the cache was missing. Existing originals are never repointed, and nothing is moved, renamed or written.
 - The project data shows how many originals are missing, and the Dashboard alert now points to Relink.
 
 ## 0.13.0 (2026-12-14)
 
 - **Lightroom ratings come into Flow** (P1-22, read side). On import, Flow reads the XMP that Lightroom saved: the `.xmp` sidecar next to a RAW, or the XMP inside JPEG, TIFF and DNG files. It takes the stars, rejects, colour labels and keywords.
-- **Cull â†’ Lightroomâ€¦** shows which photos changed in Lightroom since, and what would change, before you apply. Flow's Picks are kept: Lightroom stores Picks in its catalogue, not in XMP.
+- **Cull ? Lightroom…** shows which photos changed in Lightroom since, and what would change, before you apply. Flow's Picks are kept: Lightroom stores Picks in its catalogue, not in XMP.
 - Keywords show in Cull's side panel.
 - Nothing is written to your files. Writing Flow's ratings back for Lightroom is waiting on a decision (D25).
 
@@ -158,7 +159,7 @@
 
 Develop tools, part 2 (P1-12b):
 
-- **Crop** (R, or Cropâ€¦ under Geometry): drag the box or its handles on the straightened photo, with rule-of-thirds lines. Aspect presets: Free, Original, 1:1, 4:5, 5:4, 2:3, 3:2, 16:9, 9:16; X swaps portrait and landscape. Enter applies, Esc cancels. A crop is never copied by Sync or presets unless Geometry is chosen.
+- **Crop** (R, or Crop… under Geometry): drag the box or its handles on the straightened photo, with rule-of-thirds lines. Aspect presets: Free, Original, 1:1, 4:5, 5:4, 2:3, 3:2, 16:9, 9:16; X swaps portrait and landscape. Enter applies, Esc cancels. A crop is never copied by Sync or presets unless Geometry is chosen.
 - **Detail:** Sharpening (amount, radius in full-resolution pixels, masking so smooth areas such as skin and sky are spared), Noise (luminance, edge-preserving) and Colour noise. They work at full resolution; the preview shows them scaled down until 1:1 zoom arrives.
 - Vignette and grain now apply after the crop, to the finished frame (post-crop vignette, as in Lightroom).
 - The white-balance eyedropper now picks the right spot on straightened and cropped photos.
@@ -207,7 +208,7 @@ Develop tools, part 1 (P1-12b):
 
 ## 0.7.0 (2026-12-14)
 
-- Bursts in Cull (K): frames taken seconds apart that look the same collapse into one tile showing the sharpest frame, with a Ã—n badge to expand them.
+- Bursts in Cull (K): frames taken seconds apart that look the same collapse into one tile showing the sharpest frame, with a ×n badge to expand them.
 - Pick best: picks the sharpest frame of every burst that has no pick yet. It never rejects anything.
 - Fixed: a photo whose EXIF lacked ISO (and some other tags) failed to import on newer Pillow versions.
 

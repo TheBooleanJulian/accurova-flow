@@ -43,6 +43,8 @@ from .develop import recipe as R
 from .develop.local import HALO, Region, detail_active
 from .develop.render import finish_frame, guide_maps, render
 from .develop.source import Source, full_linear
+from .develop.upscale import SCALES as UPSCALE_SCALES
+from .develop.upscale import upscale
 
 log = logging.getLogger("flow.export")
 STRIP_ROWS = 384
@@ -55,6 +57,8 @@ SHARPEN = {"none": None, "low": (0.8, 60, 2), "standard": (1.0, 90, 2), "high": 
 
 DEFAULT_PROFILE: dict[str, Any] = {
     "format": "jpeg", "quality": 92, "long_edge": None, "sharpen": "standard",
+    # Classical upscale (Lanczos) before output sharpening. 1 = off. Export only.
+    "upscale": 1,
     # Accurova names files after the camera file: 850_8885.NEF -> Accurova_850_8885.jpg.
     "template": "{prefix}_{original}", "prefix": "Accurova", "suffix": "", "seq_digits": 4, "seq_start": 1,
     "artist": "Accurova", "copyright": "Accurova",
@@ -89,6 +93,17 @@ def normalize_profile(p: dict[str, Any] | None) -> dict[str, Any]:
         out["long_edge"] = int(min(20000, max(64, int(out["long_edge"]))))
     if out["sharpen"] not in SHARPEN:
         raise InvalidExport("Sharpening must be none, low, standard or high.")
+    if str(out["upscale"]).strip().lower() == "ai":
+        # Offered in the UI with its licence caveat, but no model is built yet (needs PyTorch and a
+        # decision on research-only training data). Refuse rather than export something else.
+        raise InvalidExport("AI upscale is not built yet. Choose Off, or a classical 2x, 3x or 4x.")
+    try:
+        raw = out["upscale"]
+        out["upscale"] = 1 if raw in (None, "") else int(str(raw).strip())
+    except (TypeError, ValueError):
+        raise InvalidExport("Upscale must be 1x (off), 2x, 3x or 4x.") from None
+    if out["upscale"] not in (1, *UPSCALE_SCALES):
+        raise InvalidExport("Upscale must be 1x (off), 2x, 3x or 4x.")
     out["seq_digits"] = int(min(8, max(1, int(out["seq_digits"]))))
     out["seq_start"] = int(max(0, int(out["seq_start"])))
     tpl = str(out["template"]).strip()
@@ -101,6 +116,10 @@ def normalize_profile(p: dict[str, Any] | None) -> dict[str, Any]:
     for k in ("prefix", "suffix", "artist", "copyright"):
         out[k] = str(out[k] or "").strip()
     out["watermark_text"] = str(out["watermark_text"] or "").strip()
+    # Blank watermark fields (hidden in the UI until there is text) take the defaults.
+    for k in ("watermark_position", "watermark_opacity", "watermark_size"):
+        if out[k] in (None, ""):
+            out[k] = DEFAULT_PROFILE[k]
     if out["watermark_position"] not in WATERMARK_POSITIONS:
         raise InvalidExport(f"Unknown watermark position {out['watermark_position']}.")
     out["watermark_opacity"] = int(min(100, max(0, int(out["watermark_opacity"]))))
@@ -433,7 +452,18 @@ def add_watermark(img: Image.Image, profile: dict) -> Image.Image:
     return Image.alpha_composite(base.convert("RGBA"), overlay).convert("RGB")
 
 
+# Largest output the upscale will make, in pixels (about 600 MB as 8-bit RGB). A 4x of a full
+# D850 frame is about 730 MP, which is refused up front rather than running out of memory.
+UPSCALE_MAX_PIXELS = 200_000_000
+
+
 def encode(img: Image.Image, profile: dict, exif: Image.Exif) -> bytes:
+    scale = int(profile.get("upscale", 1) or 1)
+    if scale > 1:
+        w, h = img.size
+        if w * h * scale * scale > UPSCALE_MAX_PIXELS:
+            raise InvalidExport(f"{scale}x would be {w * scale} x {h * scale} px, above the {UPSCALE_MAX_PIXELS // 1_000_000} MP limit. Use a smaller scale.")
+        img = Image.fromarray(upscale(np.asarray(img.convert("RGB"), dtype=np.uint8), scale, sharpen=0.0), "RGB")
     if profile["long_edge"] and max(img.size) > profile["long_edge"]:
         img = img.copy()
         img.thumbnail((profile["long_edge"], profile["long_edge"]), Image.Resampling.LANCZOS)
