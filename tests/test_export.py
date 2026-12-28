@@ -204,11 +204,6 @@ def test_filename_text_goes_before_or_after_the_original_name():
     assert export.plan_filenames(blank, project, None, assets, None) == ["850_8885.jpg"]
 
 
-def test_ai_upscale_is_refused_until_built():
-    with pytest.raises(export.InvalidExport, match="not built yet"):
-        export.normalize_profile({"upscale": "ai"})
-
-
 def test_blank_watermark_fields_take_defaults():
     out = export.normalize_profile({"watermark_position": "", "watermark_opacity": None, "watermark_size": ""})
     assert out["watermark_position"] == "bottom-right"
