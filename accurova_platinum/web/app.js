@@ -444,6 +444,8 @@ async function viewCull(projectId) {
   let alive = true;
 
   main.innerHTML = `
+    <p class="muted" style="margin:0 0 4px;font-size:12.5px"><b>Next step:</b> press P to pick a shot, X to reject, 1-5 to rate.</p>
+    <p class="mono muted" style="margin:0 0 6px;font-size:11.5px"><span class="kbd">P</span> pick &nbsp; <span class="kbd">X</span> reject &nbsp; <span class="kbd">1</span>-<span class="kbd">5</span> rate &nbsp; <span class="kbd">&larr;</span> <span class="kbd">&rarr;</span> move</p>
     <div class="cull-toolbar cull-toolbar--grouped">
       <div class="cull-toolbar__row">
         <div class="toolbar-group">
@@ -451,17 +453,6 @@ async function viewCull(projectId) {
           <div class="toolbar-group__actions">
             <button class="btn btn--primary btn--sm" id="import" title="Import all photos from a folder on this PC or an external drive (originals stay where they are)">Import folder</button>
             <button class="btn btn--sm" id="relink" title="Originals moved? Point Platinum at their new folder; files are matched by fingerprint and only read.">Relink...</button>
-          </div>
-        </div>
-        <div class="toolbar-group">
-          <span class="toolbar-group__label">Show &amp; filter</span>
-          <div class="toolbar-group__actions">
-            <select class="input select" id="f-flag" title="Show only photos with this flag"><option value="">All photos</option><option value="pick">Picks</option><option value="none">Unflagged</option><option value="reject">Rejects</option></select>
-            <select class="input select" id="f-rating" title="Show photos with at least this star rating"><option value="0">Any rating</option>${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${"\u2605".repeat(n)}+</option>`).join("")}</select>
-            <select class="input select" id="f-batch" title="Show only photos in this batch"></select>
-            <select class="input select" id="sort-mode" title="Sort the grid">
-              <option value="capture">Sort: Capture order</option><option value="rank">Sort: Best first (profile)</option><option value="soft">Sort: Softest first</option>
-            </select>
           </div>
         </div>
         <div class="toolbar-group">
@@ -483,13 +474,6 @@ async function viewCull(projectId) {
           </div>
         </div>
         <div class="toolbar-group">
-          <span class="toolbar-group__label">Apply edits</span>
-          <div class="toolbar-group__actions">
-            <button class="btn btn--sm" id="copy-edits" title="Copy the focused photo's tone, colour, curve, effects and LUT (geometry, lens and retouch are never copied)">Copy edits</button>
-            <button class="btn btn--sm" id="batch-apply" title="Apply a preset or paste copied edits onto the selected photos (or the focused photo if none are selected)">Batch apply...</button>
-          </div>
-        </div>
-        <div class="toolbar-group">
           <span class="toolbar-group__label">Metadata</span>
           <div class="toolbar-group__actions">
             <button class="btn btn--sm" id="lr-read" title="Read ratings, rejects, colour labels and keywords that Lightroom saved to XMP sidecars or embedded XMP">Read Lightroom XMP</button>
@@ -497,17 +481,44 @@ async function viewCull(projectId) {
           </div>
         </div>
         <div class="toolbar-group">
-          <span class="toolbar-group__label">Organise &amp; deliver</span>
+          <span class="toolbar-group__label">Deliver</span>
           <div class="toolbar-group__actions">
-            <button class="btn btn--sm" id="new-batch" title="Create an empty batch (e.g. Highlights) to group photos for delivery">New batch</button>
-            <button class="btn btn--sm" id="to-batch" title="Add the selected photos, or the focused photo, to a batch (B)">Add to batch</button>
             <button class="btn btn--sm" id="to-export" title="Open Deliver for the batch currently shown, or all photos">Export...</button>
           </div>
         </div>
         <span class="queuebar__spacer"></span>
         <span class="muted mono" id="count" style="font-size:11.5px"></span>
       </div>
-      <div class="cull-toolbar__hint muted">Click a photo to focus it &middot; Ctrl/Shift+click to select several &middot; <strong>Double-click a photo to open it in Develop</strong> &middot; Space shows the loupe &middot; Keys: P pick, X reject, 0-5 rating, 6-9 colour label, K bursts.</div>
+      <details style="margin:0"><summary class="label" style="cursor:pointer">Advanced: filters, batch apply, batches</summary>
+      <div class="cull-toolbar__row" style="margin-top:6px">
+        <div class="toolbar-group">
+          <span class="toolbar-group__label">Show &amp; filter</span>
+          <div class="toolbar-group__actions">
+            <select class="input select" id="f-flag" title="Show only photos with this flag"><option value="">All photos</option><option value="pick">Picks</option><option value="none">Unflagged</option><option value="reject">Rejects</option></select>
+            <select class="input select" id="f-rating" title="Show photos with at least this star rating"><option value="0">Any rating</option>${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${"\u2605".repeat(n)}+</option>`).join("")}</select>
+            <select class="input select" id="f-batch" title="Show only photos in this batch"></select>
+            <select class="input select" id="sort-mode" title="Sort the grid">
+              <option value="capture">Sort: Capture order</option><option value="rank">Sort: Best first (profile)</option><option value="soft">Sort: Softest first</option>
+            </select>
+          </div>
+        </div>
+        <div class="toolbar-group">
+          <span class="toolbar-group__label">Apply edits</span>
+          <div class="toolbar-group__actions">
+            <button class="btn btn--sm" id="copy-edits" title="Copy the focused photo's tone, colour, curve, effects and LUT (geometry, lens and retouch are never copied)">Copy edits</button>
+            <button class="btn btn--sm" id="batch-apply" title="Apply a preset or paste copied edits onto the selected photos (or the focused photo if none are selected)">Batch apply...</button>
+          </div>
+        </div>
+        <div class="toolbar-group">
+          <span class="toolbar-group__label">Batches</span>
+          <div class="toolbar-group__actions">
+            <button class="btn btn--sm" id="new-batch" title="Create an empty batch (e.g. Highlights) to group photos for delivery">New batch</button>
+            <button class="btn btn--sm" id="to-batch" title="Add the selected photos, or the focused photo, to a batch (B)">Add to batch</button>
+          </div>
+        </div>
+      </div>
+      </details>
+      <div class="cull-toolbar__hint muted">Click a photo to focus it &middot; Ctrl/Shift+click to select several &middot; <strong>Double-click a photo to open it in Develop</strong> &middot; Space shows the loupe &middot; Keys: 0-5 rating, 6-9 colour label, K bursts.</div>
     </div>
     <div class="cull-body">
       <div class="cull-stage"><div class="grid-wrap" id="grid-wrap"><div class="thumbs" id="thumbs"></div></div></div>
