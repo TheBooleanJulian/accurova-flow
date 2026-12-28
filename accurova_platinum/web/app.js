@@ -118,7 +118,11 @@ async function viewDashboard() {
   const stat = (label, value) => `<div class="panel"><div class="panel__title">${label}</div><div class="stat">${fmt.n(value)}</div></div>`;
   const pct = (n, total) => `${total ? Math.round((n / total) * 100) : 0}%`;
   const batches = d.batches || [], exports = d.recent_exports || [], activeJobs = d.active_jobs || [];
+  const dashNext = d.active_projects === 0 ? "create your first project (New project), then import a card (Ingest)."
+    : batches.length ? "open a batch below to continue its next step."
+    : "import a card (Ingest) or open a project to continue.";
   main.innerHTML = `
+    <p class="muted" style="margin:0 0 var(--space-3);font-size:12.5px"><b>Next step:</b> ${dashNext}</p>
     <div class="page-head"><div><h1>Dashboard</h1><p>Active work across every project on this machine.</p></div>
       <div class="row"><a class="btn" href="#/ingest">Ingest card</a><a class="btn btn--primary" href="#/projects/new">New project</a></div></div>
     <div class="stats">
