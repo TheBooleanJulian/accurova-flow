@@ -5,8 +5,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from accurova_flow.develop import luts, presets, recipe, render
-from accurova_flow.develop.source import Source
+from accurova_platinum.develop import luts, presets, recipe, render
+from accurova_platinum.develop.source import Source
 
 
 def cube_text(size=5, fn=None, domain_min=None, domain_max=None, title="Identity"):
@@ -140,7 +140,7 @@ def test_lut_api_import_list_delete_and_storage(client, conn):
     assert client.post("/api/luts", json={"filename": "bad.cube", "content": "nope"}).status_code == 400
     # The recipe can reference the LUT id, and changing it is undoable.
     from tests.conftest import make_jpeg
-    from accurova_flow import catalogue, jobs, pipeline
+    from accurova_platinum import catalogue, jobs, pipeline
     import tempfile
     from pathlib import Path
     with tempfile.TemporaryDirectory() as tmp:
@@ -148,7 +148,7 @@ def test_lut_api_import_list_delete_and_storage(client, conn):
         make_jpeg(card / "DSC_0001.jpg", seed=1)
         p = catalogue.create_project(conn, "LUT test")
         pipeline.start_import(conn, p["id"], str(card))
-        from accurova_flow import jobs as jobs_mod
+        from accurova_platinum import jobs as jobs_mod
         ctx = jobs_mod.Context(client.app.state.settings)
         jobs_mod.run_pending(ctx)
         aid = catalogue.list_assets(conn, p["id"])[0]["id"]

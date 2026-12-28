@@ -1,4 +1,4 @@
-"""Publish a Flow gallery folder to the live gallery Worker R2 bucket.
+"""Publish a Platinum gallery folder to the live gallery Worker R2 bucket.
 
     python scripts/publish_gallery.py <gallery-folder> [--bucket accurova-gallery] [--dry-run]
 
@@ -38,7 +38,7 @@ class Upload:
 def plan_uploads(folder: Path, *, include_finals: bool = True) -> tuple[str, list[Upload]]:
     config_path = folder / "gallery.json"
     if not config_path.is_file():
-        raise PublishError(f"No gallery.json in {folder}. Point this at a gallery folder made by Flow (Deliver -> Client gallery).")
+        raise PublishError(f"No gallery.json in {folder}. Point this at a gallery folder made by Platinum (Deliver -> Client gallery).")
     try:
         config = json.loads(config_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -120,8 +120,8 @@ def publish(folder: Path, *, bucket: str = DEFAULT_BUCKET, dry_run: bool = False
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Publish a Flow gallery folder to the gallery Worker R2 bucket")
-    parser.add_argument("folder", type=Path, help="Gallery folder made by Flow (contains gallery.json)")
+    parser = argparse.ArgumentParser(description="Publish a Platinum gallery folder to the gallery Worker R2 bucket")
+    parser.add_argument("folder", type=Path, help="Gallery folder made by Platinum (contains gallery.json)")
     parser.add_argument("--bucket", default=DEFAULT_BUCKET)
     parser.add_argument("--dry-run", action="store_true", help="show the uploads without running Wrangler")
     parser.add_argument("--no-finals", action="store_true", help="upload previews only")

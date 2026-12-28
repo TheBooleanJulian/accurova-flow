@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from accurova_flow import catalogue, db, imaging, jobs, pipeline
+from accurova_platinum import catalogue, db, imaging, jobs, pipeline
 from tests.conftest import make_jpeg
 
 

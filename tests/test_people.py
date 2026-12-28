@@ -8,8 +8,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from accurova_flow import catalogue, db, export, jobs, pipeline, rename
-from accurova_flow.ai import faces as faces_mod
+from accurova_platinum import catalogue, db, export, jobs, pipeline, rename
+from accurova_platinum.ai import faces as faces_mod
 
 faces = faces_mod
 

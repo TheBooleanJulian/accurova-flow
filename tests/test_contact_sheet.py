@@ -9,8 +9,8 @@ import cv2
 import numpy as np
 import pytest
 
-from accurova_flow import catalogue, contact_sheet, db, jobs, pipeline
-from accurova_flow.config import Settings
+from accurova_platinum import catalogue, contact_sheet, db, jobs, pipeline
+from accurova_platinum.config import Settings
 from tests.conftest import make_jpeg
 
 

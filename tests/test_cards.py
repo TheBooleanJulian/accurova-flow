@@ -1,4 +1,4 @@
-"""Card ingest through Flow: dry run -> live ingest -> verify -> imported into projects."""
+"""Card ingest through Platinum: dry run -> live ingest -> verify -> imported into projects."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from accurova_flow import jobs
+from accurova_platinum import jobs
 from tests.conftest import make_jpeg
 
 MORNING = datetime(2026, 10, 7, 9, 0).timestamp()
@@ -126,7 +126,7 @@ def test_live_ingest_copies_verifies_and_imports_per_shoot(client, ctx, card, va
     assets = client.get(f"/api/projects/{morning}/assets").json()
     assert sorted(a["original_filename"] for a in assets) == ["850_8880.JPG", "850_8881.JPG", "850_8882.JPG"]
     full = client.get(f"/api/assets/{assets[0]['id']}").json()
-    assert full["original_path"].startswith(str(vault))            # Flow points at the vault copy
+    assert full["original_path"].startswith(str(vault))            # Platinum points at the vault copy
     assert len(client.get(f"/api/projects/{existing}/assets").json()) == 2
 
     # Again: everything is a duplicate, nothing new is copied or imported twice.
@@ -239,7 +239,7 @@ def test_copyright_is_written_into_vault_copies_only(client, ctx, card, vault):
     assert live["safe_to_format"] is True, live["log"][-8:]
     assert live["result"]["verify"]["tagged"] == 5
     assert _digest(card) == before
-    from accurova_flow.vault.exiftool import ExifTool
+    from accurova_platinum.vault.exiftool import ExifTool
 
     exif = ExifTool(EXIFTOOL)
     try:
@@ -349,7 +349,7 @@ def test_manual_merge_across_midnight_uses_one_folder(client, ctx, vault, tmp_pa
 
 
 def test_retry_failed_copies_only_the_files_that_failed(client, ctx, card, vault, monkeypatch):
-    from accurova_flow.vault import ingest as ingest_mod
+    from accurova_platinum.vault import ingest as ingest_mod
 
     real_copy = ingest_mod.copy_file_atomic
     failures = {"850_8881.JPG"}   # fails on the first attempt only, like a flaky card read

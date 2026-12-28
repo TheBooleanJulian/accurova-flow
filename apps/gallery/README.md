@@ -9,9 +9,9 @@ R2 image storage and an optional Supabase record/state store.
 - **Proofing mode:** favourites, comments per photo and client selections with an optional
   selection limit. State is saved per client id (localStorage in local mode, Worker + R2/Supabase
   in hosted mode).
-- **Stable item identity:** Flow owns `gallery_items.id`. `publish_finals` replaces previews
+- **Stable item identity:** Platinum owns `gallery_items.id`. `publish_finals` replaces previews
   with final images under the same item ids, so favourites, comments and selections stay put.
-- **Passwords and expiry:** Flow writes `password_hash` (SHA-256) and `expires_at` into the
+- **Passwords and expiry:** Platinum writes `password_hash` (SHA-256) and `expires_at` into the
   gallery config. The Worker checks both on every request and issues HMAC-signed unlock tokens.
 - **Vanilla JS frontend:** `public/index.html`, `public/app.js`, `public/styles.css` (served by
   Workers Assets; works straight from disk in local/exported mode via `gallery.js`).
@@ -19,7 +19,7 @@ R2 image storage and an optional Supabase record/state store.
   R2, health check. Optional Supabase (PostgREST) storage when `SUPABASE_URL` +
   `SUPABASE_SERVICE_KEY` are set; otherwise gallery configs and state live as JSON in R2.
 
-## Local gallery (from Flow)
+## Local gallery (from Platinum)
 
 Deliver → **Client gallery** → *Publish gallery* writes a folder containing `index.html`,
 `app.js`, `styles.css`, `gallery.js`, `gallery.json`, `previews/*.jpg` and later `finals/*.jpg`.
@@ -48,7 +48,7 @@ The Worker expects gallery files in R2 (or a `galleries` row in Supabase):
 | `finals/<item-id>.jpg` | final bytes |
 | `state/<slug>/<client-id>.json` | fallback client state (favourites, selected, comments) |
 
-To publish a Flow gallery folder to R2, use the one-command tool from the repo root (it runs Wrangler from `apps/gallery/worker` so the pinned account is used, always passes `--remote`, uploads the config plus every preview/final, and keeps item ids):
+To publish a Platinum gallery folder to R2, use the one-command tool from the repo root (it runs Wrangler from `apps/gallery/worker` so the pinned account is used, always passes `--remote`, uploads the config plus every preview/final, and keeps item ids):
 
 ```powershell
 .venv\Scripts\python.exe scripts\publish_gallery.py "<gallery-folder>"
@@ -69,7 +69,7 @@ Then open `https://accurova-gallery.juliancheung.workers.dev/g/<slug>`.
 
 ## Supabase schema
 
-`supabase/schema.sql` creates schema `accurova_flow` with `galleries` and `gallery_state`, enables
+`supabase/schema.sql` creates schema `accurova_platinum` with `galleries` and `gallery_state`, enables
 RLS and revokes public/anon access. The Worker uses the service-role key server-side only;
 never expose that key to the browser.
 

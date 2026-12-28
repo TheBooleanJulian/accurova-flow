@@ -5,7 +5,7 @@ SQLite locally ([D4](TECHNICAL_DECISIONS.md#d4)), designed so the same tables ca
 Conventions:
 - IDs are UUID4 text. Assets keep their ID forever.
 - Timestamps are ISO 8601 UTC strings ending in `Z` and are shown in local time by the UI. `captured_at` is UTC when the camera recorded an offset (D850 writes `OffsetTimeOriginal` when it is set). Without one, it is the camera's local clock with no `Z`.
-- Migrations are numbered SQL files in `accurova_flow/migrations/`, additive only, applied once in a transaction.
+- Migrations are numbered SQL files in `accurova_platinum/migrations/`, additive only, applied once in a transaction.
 - No image bytes in the database. Paths and storage references only.
 
 ## Entity relationships
@@ -43,7 +43,7 @@ erDiagram
 
 ## Tables
 
-**Bold** = built (migrations `0001_initial.sql`, `0002_edit_recipes.sql`, `0003_exports.sql`, `0004_accurova_naming.sql`, `0005_presets.sql`, `0006_burst_stacks.sql`, `0007_card_ingests.sql`, `0008_project_cover.sql`, `0009_xmp.sql`, `0010_people.sql`, `0011_culling_profiles.sql`). Others are designed here and arrive in the migration listed.
+**Bold** = built (migrations `0001_initial.sql`, `0002_edit_recipes.sql`, `0003_exports.sql`, `0004_accurova_naming.sql`, `0005_presets.sql`, `0006_burst_stacks.sql`, `0007_card_ingests.sql`, `0008_project_cover.sql`, `0009_xmp.sql`, `0010_people.sql`, `0011_culling_profiles.sql`, … `0018_masks.sql`). Others are designed here and arrive in the migration listed.
 
 | Table | Purpose | Key columns | Migration |
 |---|---|---|---|
@@ -71,7 +71,7 @@ erDiagram
 | **export_jobs** | One export of a batch or selection; profile copied in | batch_id, dest_dir, profile_json, status, total, manifest_path | 0003 |
 | **export_items** | One file per photo: planned filename, status, size, SHA-256 | export_job_id, asset_id, seq, filename, status, sha256 | 0003 |
 | storage_references | Where a rendition lives outside this machine | asset_version_id, provider (`local`, `r2`, `gdrive`), key, file_id, sha256, verified_at | 0004 |
-| masks | Non-destructive masks linked to a recipe | recipe_id, kind (brush, linear, radial, colour, luminance, ai), params_json, bitmap_ref | Phase 1 (gradients) / 3 (AI) |
+| **masks** | Non-destructive local masks linked to a recipe (D45) | recipe_id, position, name, kind (brush, linear, radial, object_brush, object_lasso; `ai` reserved), enabled, invert, opacity, params_json, adjustments_json, bitmap_ref (path under `DATA_DIR/cache`) | 0018 |
 | selections | Client picks, kept separate from the photographer's flags | gallery_item_id, client label, created_at | Phase 2 |
 | galleries | Preview, proofing or delivery gallery for a batch | project_id, batch_id, mode, slug, password_hash, expires_at, selection_limit, download_policy | Phase 2 |
 | gallery_items | Stable gallery entry per asset; points at the current rendition so finals can replace previews without losing feedback | gallery_id, asset_id, asset_version_id, position | Phase 2 |
@@ -91,4 +91,4 @@ The brief requires that replacing previews with final exports keeps gallery iden
 
 ## Seed data
 
-`python -m accurova_flow.seed` applies pending migrations and ensures the six starter presets (Corporate Neutral, Warm Event, Concert Cinematic, Natural Portrait, Clean Product, Creative / Anime Convention) and the three starter export profiles exist. It is idempotent and never overwrites existing rows. No client or project data is ever seeded.
+`python -m accurova_platinum.seed` applies pending migrations and ensures the six starter presets (Corporate Neutral, Warm Event, Concert Cinematic, Natural Portrait, Clean Product, Creative / Anime Convention) and the three starter export profiles exist. It is idempotent and never overwrites existing rows. No client or project data is ever seeded.

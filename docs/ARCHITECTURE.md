@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
   subgraph WS["Workstation (Windows)"]
-    UI["Browser UI<br/>accurova_flow/web (vanilla JS)"]
+    UI["Browser UI<br/>accurova_platinum/web (vanilla JS)"]
     API["Local API<br/>FastAPI on 127.0.0.1"]
     Q[("Job queue<br/>SQLite jobs table")]
     W["Worker threads<br/>imaging · ai · export"]
@@ -25,7 +25,7 @@ flowchart LR
   end
   subgraph CF["Cloud (Phase 2+)"]
     G["Proofing gallery<br/>apps/gallery on Workers"]
-    SB[("Supabase<br/>schema accurova_flow")]
+    SB[("Supabase<br/>schema accurova_platinum")]
     R2[["R2<br/>watermarked previews"]]
     G --- SB
     G --- R2
@@ -44,7 +44,7 @@ What exists today is everything inside **Workstation** (including exports and th
 
 ## Processes
 
-One process: `python -m accurova_flow`. It runs migrations, starts N worker threads (default: CPU count minus one) and serves the API and UI on a free local port (47615 when free), and opens them in its own window ([D17](TECHNICAL_DECISIONS.md#d17)). Closing it at any point is safe. Unfinished jobs keep their rows and are claimed again on the next start ([D5](TECHNICAL_DECISIONS.md#d5)).
+One process: `python -m accurova_platinum`. It runs migrations, starts N worker threads (default: CPU count minus one) and serves the API and UI on a free local port (47615 when free), and opens them in its own window ([D17](TECHNICAL_DECISIONS.md#d17)). Closing it at any point is safe. Unfinished jobs keep their rows and are claimed again on the next start ([D5](TECHNICAL_DECISIONS.md#d5)).
 
 ## Module boundaries
 
@@ -52,17 +52,17 @@ The brief's package list maps onto Python modules. Each module depends only on t
 
 | Brief package | Module | Responsibility | Depends on | State |
 |---|---|---|---|---|
-| shared | `accurova_flow/db.py`, `config.py` | Connections, migrations, IDs, UTC time, settings | — | Built |
-| workflow | `accurova_flow/jobs.py` | Durable queue, retries, pause, cancel, recovery | db | Built |
-| image-engine | `accurova_flow/imaging.py` | File types, fingerprints, EXIF, decoding, previews, quality metrics | Pillow, rawpy, numpy | Built (browse); develop render in P1-12 |
-| storage | `accurova_flow/pipeline.py` | Import scan, relink, preview and hash jobs, cache layout | imaging, jobs, db | Built |
-| (catalogue) | `accurova_flow/catalogue.py`, `culling.py` | Clients, projects, assets, culling, batches, dashboard; per-genre culling profiles and ranking | db | Built |
-| editing | `accurova_flow/develop/` | Recipes, operations, render pipeline, presets, LUTs, sync modes | imaging, db | P1-12 to P1-16 |
-| export | `accurova_flow/export.py` | Full-res render jobs, formats, naming templates, manifests, ExifTool writes | develop, jobs | P1-17 |
-| ai-engine | `accurova_flow/ai/` | Local face detection/embeddings and people groups (`faces.py`, built v0.18.0); later ONNX sessions, segmentation and inpainting | opencv | Faces built; rest Phase 3 |
-| integrations | `accurova_flow/delivery/` | `DeliveryTarget` interface; `gallery` (Phase 2), `drive` and `luxsync` (Phase 5) adapters | export | Phase 2, 5 |
-| sync | `accurova_flow/sync/` | Push and pull metadata with Supabase; conflict detection | db | Phase 4 |
-| ui | `accurova_flow/web/` | Vanilla JS app, Unified UI tokens | API only | Built (dashboard, projects, ingest, cull, people, develop, deliver, presets, jobs) |
+| shared | `accurova_platinum/db.py`, `config.py` | Connections, migrations, IDs, UTC time, settings | — | Built |
+| workflow | `accurova_platinum/jobs.py` | Durable queue, retries, pause, cancel, recovery | db | Built |
+| image-engine | `accurova_platinum/imaging.py` | File types, fingerprints, EXIF, decoding, previews, quality metrics | Pillow, rawpy, numpy | Built (browse); develop render in P1-12 |
+| storage | `accurova_platinum/pipeline.py` | Import scan, relink, preview and hash jobs, cache layout | imaging, jobs, db | Built |
+| (catalogue) | `accurova_platinum/catalogue.py`, `culling.py` | Clients, projects, assets, culling, batches, dashboard; per-genre culling profiles and ranking | db | Built |
+| editing | `accurova_platinum/develop/` | Recipes, operations, render pipeline, presets, LUTs, sync modes | imaging, db | P1-12 to P1-16 |
+| export | `accurova_platinum/export.py` | Full-res render jobs, formats, naming templates, manifests, ExifTool writes | develop, jobs | P1-17 |
+| ai-engine | `accurova_platinum/ai/` | Local face detection/embeddings and people groups (`faces.py`, built v0.18.0); later ONNX sessions, segmentation and inpainting | opencv | Faces built; rest Phase 3 |
+| integrations | `accurova_platinum/delivery/` | `DeliveryTarget` interface; `gallery` (Phase 2), `drive` and `luxsync` (Phase 5) adapters | export | Phase 2, 5 |
+| sync | `accurova_platinum/sync/` | Push and pull metadata with Supabase; conflict detection | db | Phase 4 |
+| ui | `accurova_platinum/web/` | Vanilla JS app, Unified UI tokens | API only | Built (dashboard, projects, ingest, cull, people, develop, deliver, presets, jobs) |
 | apps/gallery | `apps/gallery/` | Client proofing web app (Workers + Supabase + R2) | Its own API | Phase 2 |
 
 Rules:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from accurova_flow import catalogue, culling, jobs, pipeline
+from accurova_platinum import catalogue, culling, jobs, pipeline
 from tests.conftest import make_jpeg
 
 

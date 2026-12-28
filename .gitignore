@@ -23,7 +23,7 @@ venv/
 dist/
 build/
 
-# Accurova Flow local data (catalogue, previews, logs). Never commit client photos.
+# Accurova Platinum local data (catalogue, previews, logs). Never commit client photos.
 data/
 *.sqlite3
 *.sqlite3-*

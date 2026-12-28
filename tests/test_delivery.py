@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from accurova_flow import catalogue, delivery, export, jobs, pipeline
+from accurova_platinum import catalogue, delivery, export, jobs, pipeline
 from tests.conftest import make_jpeg
 
 

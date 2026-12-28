@@ -1,16 +1,16 @@
 /* Accurova Gallery Worker (Phase 2, D9): static app + gallery API on Workers, R2, optional Supabase.
  *
  * R2 keys:
- *   galleries/<slug>.json       gallery config built by Flow (items with stable ids, preview/final keys)
+ *   galleries/<slug>.json       gallery config built by Platinum (items with stable ids, preview/final keys)
  *   previews/<file>.jpg         preview images
  *   finals/<file>.jpg           final images (replace previews without changing item ids)
  *   state/<slug>/<client>.json  client selections/favourites/comments (fallback when Supabase is unset)
  * Supabase (when SUPABASE_URL + SUPABASE_SERVICE_KEY are set) stores galleries and gallery_state
- * in schema accurova_flow (see ../supabase/schema.sql).
+ * in schema accurova_platinum (see ../supabase/schema.sql).
  */
 
 const JSON_HEADERS = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" };
-const SCHEMA = "accurova_flow";
+const SCHEMA = "accurova_platinum";
 
 function json(data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extra } });
