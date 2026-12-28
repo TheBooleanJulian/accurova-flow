@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.41.0 (2026-12-29)
+
 - **Develop layout:** White balance and Tone stay visible with a Next step line; saturation sits with them. Texture, clarity, colour mixer, grading, detail, effects, geometry, lens, LUT and AI retouch are in a collapsed Advanced section. Masks stay visible and no control was removed.
 - **Cull layout:** a Next step line, and the keys (P pick, X reject, 1-5 rate, arrow keys) are shown on screen above the toolbar. The progress count stays visible. Filters and batch tools are in a collapsed Advanced section; no control was removed.
 - **Presets layout:** a **Next step** line at the top, and each preset row says what it is for in plain words (e.g. Business and corporate work) instead of its category. Use and Edit actions are unchanged.
