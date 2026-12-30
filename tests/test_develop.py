@@ -66,6 +66,18 @@ def test_exposure_does_not_hard_clip_thanks_to_shoulder():
     assert (out[0, :, 1] >= 255).mean() < 0.3  # a hard clip would put about two thirds at 255
 
 
+def test_high_baseline_shoulder_keeps_highlights_recoverable():
+    # Baseline +2.5 EV: an uncapped shoulder exponent (p~24) saturates at once,
+    # so most of the ramp sits at 255 and Highlights -100 barely moves it.
+    ramp = _grey_ramp()
+    src = source.Source(ramp.rgb, 2.5, ramp.full_size, raw=True)
+    out = render.render(src, None)
+    assert (out[0, :, 1] >= 255).mean() < 0.15
+    pulled = render.render(src, {"highlights": -100})
+    assert (pulled[0, :, 1] >= 255).mean() < 0.1
+    assert _luma(pulled) < _luma(out)
+
+
 def test_temperature_warms_and_tint_adds_magenta():
     src = _colour_patch((0.2, 0.2, 0.2))
     warm, cool = render.render(src, {"temperature": 60}), render.render(src, {"temperature": -60})
