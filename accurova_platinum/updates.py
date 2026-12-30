@@ -1,8 +1,12 @@
-"""Check GitHub Releases for a newer Windows build, and download it into DATA_DIR/updates.
+"""Check GitHub Releases for a newer Windows build, download and stage it in DATA_DIR/updates.
 
-Nothing is installed automatically. A download is kept only if its SHA-256 matches the checksum
-published with the same release. That shows the file is the one the release published. It does not
-show who published it: the build is not code-signed, so Windows may warn on first run.
+A download is kept only if its SHA-256 matches the checksum published with the same release,
+and only then is it extracted, into updates/<version>/ beside the running install. The running
+executable is never overwritten (Windows locks it anyway) and the catalogue/data directory is
+never touched: the staged copy gets a .env pointing FLOW_DATA_DIR back at the existing data, so
+closing this app and launching the staged exe is the whole update, and the old version remains
+in place as rollback. That shows the file is the one the release published. It does not show
+who published it: the build is not code-signed, so Windows may warn on first run.
 
 The client never supplies a URL. The server takes the download from the release it checked itself,
 and only from the GitHub hosts in ALLOWED_HOSTS over HTTPS.
@@ -13,7 +17,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 import threading
+import zipfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -153,6 +159,50 @@ def _download(data_dir: Path, info: dict) -> Path:
     return final
 
 
+EXE_REL = Path("Accurova Platinum") / "Accurova Platinum.exe"
+
+
+def _extract(zip_path: Path, data_dir: Path, version: str) -> Path:
+    """Extract a checksum-verified zip to updates/<version>/ and return the staged exe.
+
+    Extraction goes to a .part folder first and is renamed into place only once the exe is
+    verified present, so a partial or corrupt extract never looks like an install. Members
+    that would escape the staging folder (zip-slip) abort the whole extract. A .env beside
+    the staged exe points FLOW_DATA_DIR at the existing catalogue, untouched by the update.
+    """
+    updates = data_dir / "updates"
+    dest = updates / version
+    staging = updates / (version + ".part")
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            root = staging.resolve()
+            for member in zf.infolist():
+                target = (staging / member.filename).resolve()
+                if root not in target.parents and target != root:
+                    raise UpdateError("The update archive contains a path outside its folder, so it was discarded.")
+            zf.extractall(staging)
+        exe = staging / EXE_REL
+        if not exe.is_file():
+            raise UpdateError("The update archive does not contain Accurova Platinum.exe, so it was discarded.")
+        env = exe.parent / ".env"
+        if not env.is_file():
+            env.write_text(f"FLOW_DATA_DIR={data_dir.resolve()}\n", encoding="utf-8")
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    if dest.exists():  # re-download of the same version: swap, keeping the old copy until done
+        old = updates / (version + ".old")
+        shutil.rmtree(old, ignore_errors=True)
+        dest.replace(old)
+        staging.replace(dest)
+        shutil.rmtree(old, ignore_errors=True)
+    else:
+        staging.replace(dest)
+    return dest / EXE_REL
+
+
 def _read_text(url: str) -> str:
     with _open(url) as response:
         return response.read().decode("utf-8", "replace")
@@ -173,7 +223,10 @@ def start_download(data_dir: Path) -> None:
 
     def run() -> None:
         try:
-            path = _download(data_dir, info)
+            zip_path = _download(data_dir, info)  # SHA-256 verified before anything is extracted
+            with _state.lock:
+                _state.message = f"Extracting {info['zip_name']}"
+            exe = _extract(zip_path, data_dir, str(info.get("latest") or "update"))
         except Exception as exc:
             with _state.lock:
                 _state.status = "error"
@@ -181,7 +234,9 @@ def start_download(data_dir: Path) -> None:
             return
         with _state.lock:
             _state.status = "done"
-            _state.path = str(path)
-            _state.message = f"Downloaded to {path}. Close the app and run the new version from there."
+            _state.path = str(exe)
+            _state.message = (f"Update {info.get('latest', '')} extracted to {exe.parent}. "
+                              "Close this app and run the new version from there; your catalogue "
+                              "is untouched and this version remains as rollback.")
 
     threading.Thread(target=run, name="update-download", daemon=True).start()

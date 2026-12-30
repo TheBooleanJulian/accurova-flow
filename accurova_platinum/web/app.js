@@ -4010,7 +4010,7 @@ async function viewSettings() {
       <p class="muted">Change these with the FLOW_DATA_DIR and FLOW_WORKERS environment variables (see .env.example).</p></div>
     <div class="panel" style="margin-top:var(--space-4)">
       <div class="panel__title">Updates</div>
-      <p class="muted" style="margin:0 0 var(--space-3)">Checks GitHub for a newer Windows build and downloads it into your catalogue folder. Nothing is installed automatically. The download is checked against the release's SHA-256 checksum.</p>
+      <p class="muted" style="margin:0 0 var(--space-3)">Checks GitHub for a newer Windows build, downloads it into your catalogue folder and extracts it beside this install after checking the release's SHA-256 checksum. Your catalogue is untouched; close this app and run the new version from the extracted folder.</p>
       <div class="row"><button class="btn" id="upd-check">Check for updates</button><button class="btn btn--primary" id="upd-download" disabled>Download update</button></div>
       <p class="mono muted" id="upd-result" style="margin-top:var(--space-3)"></p>
     </div>`;

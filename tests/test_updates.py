@@ -112,6 +112,38 @@ def test_download_discarded_when_checksum_differs(tmp_path, monkeypatch):
     assert not (tmp_path / "updates" / (ZIP + ".part")).exists()
 
 
+def _make_zip(tmp_path, members):
+    import zipfile
+
+    path = tmp_path / ZIP
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, data in members.items():
+            zf.writestr(name, data)
+    return path
+
+
+def test_extract_stages_exe_and_points_at_existing_catalogue(tmp_path):
+    zip_path = _make_zip(tmp_path, {"Accurova Platinum/Accurova Platinum.exe": b"exe",
+                                    "Accurova Platinum/_internal/lib.dll": b"dll"})
+    exe = updates._extract(zip_path, tmp_path, "0.42.0")
+    assert exe == tmp_path / "updates" / "0.42.0" / "Accurova Platinum" / "Accurova Platinum.exe"
+    assert exe.read_bytes() == b"exe"
+    assert f"FLOW_DATA_DIR={tmp_path.resolve()}" in (exe.parent / ".env").read_text()
+    assert not (tmp_path / "updates" / "0.42.0.part").exists()
+
+
+def test_extract_rejects_zip_slip_and_missing_exe(tmp_path):
+    evil = _make_zip(tmp_path, {"../evil.exe": b"x", "Accurova Platinum/Accurova Platinum.exe": b"exe"})
+    with pytest.raises(updates.UpdateError, match="outside its folder"):
+        updates._extract(evil, tmp_path, "0.42.0")
+    assert not (tmp_path / "evil.exe").exists()
+    assert not (tmp_path / "updates" / "0.42.0").exists()
+    empty = _make_zip(tmp_path, {"readme.txt": b"hi"})
+    with pytest.raises(updates.UpdateError, match="does not contain"):
+        updates._extract(empty, tmp_path, "0.42.0")
+    assert not (tmp_path / "updates" / "0.42.0").exists()
+
+
 def test_download_needs_a_checked_release_first(tmp_path):
     updates._state.reset()
     updates._state.info = None
