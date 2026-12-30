@@ -265,7 +265,11 @@ def render_point(src: Source, r: dict[str, Any]) -> np.ndarray:
     white = max(1.0, gain)
     lum2 = lum
     if white > 1.0:
-        p = (white - SHOULDER_KNEE) / (1 - SHOULDER_KNEE)  # slope 1 at the knee
+        # Slope 1 at the knee would need p=(white-knee)/(1-knee), but at a high
+        # baseline EV that exponent explodes (p~24 at +2.5 EV) and the shoulder
+        # saturates immediately, so Highlights cannot recover anything. Cap p:
+        # sensor white still maps to 1, highlights stay recoverable.
+        p = min((white - SHOULDER_KNEE) / (1 - SHOULDER_KNEE), 3.0)
         t = np.clip((lum - SHOULDER_KNEE) / (white - SHOULDER_KNEE), 0.0, 1.0)
         lum2 = np.where(lum > SHOULDER_KNEE,
                         SHOULDER_KNEE + (1 - SHOULDER_KNEE) * (1 - (1 - t) ** p), lum).astype(np.float32)
